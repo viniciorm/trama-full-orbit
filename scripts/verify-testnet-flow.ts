@@ -1,7 +1,7 @@
 import 'dotenv/config';
 import * as StellarSdk from '@stellar/stellar-sdk';
 import { agreementService } from '../src/core/services/agreement-service';
-import { escrowPortAdapter } from '../src/adapters/escrow/trustless-work-v2-adapter';
+import { escrowPortAdapter } from '../src/adapters/escrow/hybrid-trustless-work-adapter';
 import { reflectorFxAdapter } from '../src/adapters/fx/reflector-sep40-adapter';
 import {
   buildEnableUsdcTrustlineXdr,
@@ -10,8 +10,7 @@ import {
   inspectTestnetAccount,
   submitClassicHorizonTx,
 } from '../src/adapters/stellar/testnet-account-helper';
-import { db, pool } from '../src/db';
-import { agreements } from '../src/db/schema';
+import { pool } from '../src/db';
 
 const NETWORK_PASSPHRASE =
   process.env.NEXT_PUBLIC_STELLAR_NETWORK_PASSPHRASE ||
@@ -28,7 +27,7 @@ function signXdrWithWallet(unsignedXdr: string, kp: StellarSdk.Keypair): string 
 
 async function main() {
   console.log('=== TRAMA · Verificación Real End-to-End en Stellar Testnet + PostgreSQL ===');
-  await db.delete(agreements);
+  // Preserve previous historical agreements and receipts in PostgreSQL
 
   // 1. Live read-only FX reference from Reflector SEP-40
   const fx = await reflectorFxAdapter.getUsdToClpReference();

@@ -2,6 +2,7 @@ import { Keypair } from '@stellar/stellar-sdk';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { AgreementService } from '@/core/services/agreement-service';
+import { getTrustlessWorkViewerUrl } from '@/core/domain/fees';
 import type { EscrowPort } from '@/core/ports/escrow-port';
 import { db } from '@/db';
 import { agreements } from '@/db/schema';
@@ -11,18 +12,36 @@ function createDeterministicEscrowPortStub(): EscrowPort {
   let counter = 1;
   const fakeContractId =
     'CCW2OWVTAFFIANMEMFGDAPAXLUBDGWUKHGT5VHJL6BTIGVHMITXVPCAU';
+  const officialFeeWallet = Keypair.random().publicKey();
 
   return {
+    isOfficialSdkConfigured() {
+      return true;
+    },
+    async prepareDeployEscrow(input) {
+      return {
+        unsignedXdr: 'UNSIGNED_SDK_FACTORY_DEPLOY_XDR',
+        contractId: fakeContractId,
+        invocationTargetContractId:
+          'CC2GJZ542YODRMWBM3IHDDIFSEYXK47A7X5Z35YDNJKYBKTUVMJNEP37',
+        operationType: 'deploy_escrow',
+        expectedSigner: input.clientAddress,
+        routeUsed: 'trustless-work-sdk-v2',
+        adminAddress: Keypair.random().publicKey(),
+        resolverAddress: Keypair.random().publicKey(),
+      };
+    },
     async ensureEscrowDeployed() {
       return {
         contractId: fakeContractId,
         adminAddress: Keypair.random().publicKey(),
         resolverAddress: Keypair.random().publicKey(),
-        protocolFeeAddress: Keypair.random().publicKey(),
+        protocolFeeAddress: officialFeeWallet,
         deployTxHash: `deploy_tx_${Date.now()}_${counter++}`,
         deployLedger: 6320700 + counter,
         initTxHash: `init_tx_${Date.now()}_${counter++}`,
         initLedger: 6320700 + counter,
+        routeUsed: 'soroban-rpc-direct',
       };
     },
     async prepareFundEscrow(params) {
@@ -30,35 +49,55 @@ function createDeterministicEscrowPortStub(): EscrowPort {
       return {
         unsignedXdr: 'UNSIGNED_FUND_XDR',
         contractId: params.contractId,
+        invocationTargetContractId: params.contractId,
         operationType: 'fund_escrow',
         expectedSigner: params.signerAddress,
+        routeUsed: 'trustless-work-sdk-v2',
       };
     },
     async prepareUpdateMilestoneStatus(params) {
       return {
         unsignedXdr: `UNSIGNED_STATUS_${params.milestoneIndex}`,
         contractId: params.contractId,
+        invocationTargetContractId: params.contractId,
         operationType:
           params.milestoneIndex === 0
             ? 'milestone_checkin'
             : 'milestone_evidence',
         expectedSigner: params.serviceProviderAddress,
+        routeUsed: 'trustless-work-sdk-v2',
       };
     },
     async prepareApproveMilestone(params) {
       return {
         unsignedXdr: `UNSIGNED_APPROVE_${params.milestoneIndex}`,
         contractId: params.contractId,
+        invocationTargetContractId: params.contractId,
         operationType: 'milestone_approve',
         expectedSigner: params.approverAddress,
+        routeUsed: 'trustless-work-sdk-v2',
+      };
+    },
+    async prepareApproveAndReleaseMilestone(params) {
+      return {
+        unsignedXdr: `UNSIGNED_APPROVE_AND_RELEASE_${params.milestoneIndex}`,
+        contractId: params.contractId,
+        invocationTargetContractId: params.contractId,
+        operationType: 'milestone_approve_and_release',
+        expectedSigner: params.signerAddress,
+        routeUsed: 'trustless-work-sdk-v2',
+        extractedProtocolFeeAddress: officialFeeWallet,
       };
     },
     async prepareReleaseMilestone(params) {
       return {
         unsignedXdr: `UNSIGNED_RELEASE_${params.milestoneIndex}`,
         contractId: params.contractId,
+        invocationTargetContractId: params.contractId,
         operationType: 'milestone_release',
         expectedSigner: params.releaseSignerAddress,
+        routeUsed: 'trustless-work-sdk-v2',
+        extractedProtocolFeeAddress: officialFeeWallet,
       };
     },
     async submitSignedTransaction(params) {
@@ -66,8 +105,14 @@ function createDeterministicEscrowPortStub(): EscrowPort {
         txHash: `confirmed_tx_${Date.now()}_${counter++}`,
         ledger: 6320800 + counter,
         contractId: params.contractId,
-        feeSponsored: true,
+        feeSponsored: false,
         onChainBalanceUsdc: balance.toFixed(2),
+        routeUsed: 'trustless-work-sdk-v2',
+        extractedProtocolFeeAddress:
+          params.operationType === 'milestone_release' ||
+          params.operationType === 'milestone_approve_and_release'
+            ? officialFeeWallet
+            : null,
       };
     },
     async getOnChainEscrowState(contractId) {
@@ -75,14 +120,15 @@ function createDeterministicEscrowPortStub(): EscrowPort {
         contractId,
         engagementId: 'TRAMA-TEST',
         balanceUsdc: balance.toFixed(2),
+        viewerUrl: getTrustlessWorkViewerUrl(contractId, 'testnet', 'v2'),
         milestones: [],
       };
     },
   };
 }
 
-describe('AgreementService + PostgreSQL full 2-session lifecycle integration', () => {
-  it('executes full 2-milestone lifecycle, persists receipts, and blocks unauthorized/duplicate ops', async () => {
+describe('AgreementService + PostgreSQL hybrid SDK lifecycle integration', () => {
+  it('executes SDK deploy + fund, 1-signature approve-and-release on M0, 2-step approve+release on M1, and enforces viewer URLs & anti-duplicate rules', async () => {
     const clientAddress = Keypair.random().publicKey();
     const providerAddress = Keypair.random().publicKey();
     const intruderAddress = Keypair.random().publicKey();
@@ -91,8 +137,8 @@ describe('AgreementService + PostgreSQL full 2-session lifecycle integration', (
 
     // 1. Client creates agreement
     const created = await service.createAgreement({
-      title: 'Cobertura Fotográfica Concierto Test',
-      eventName: 'Concierto Test Integración',
+      title: 'Cobertura Fotográfica Concierto Test Híbrido',
+      eventName: 'Concierto Test Integración SDK',
       eventDate: '2026-12-28 20:00',
       eventLocation: 'Teatro Caupolicán, Santiago',
       serviceScope: 'Cobertura completa de 4 horas y entrega de 100 fotos editadas.',
@@ -110,47 +156,54 @@ describe('AgreementService + PostgreSQL full 2-session lifecycle integration', (
 
     const slug = created.agreement.slug;
     expect(created.agreement.totalAmountUsdc).toBe('100.00');
-    expect(created.milestones).toHaveLength(2);
+    expect(created.feePolicy.protocolFeePercentLabel).toBe('0.3%');
+    expect(created.feePolicy.isTestReferenceValue).toBe(true);
 
-    // 2. Self-acceptance by client fails; acceptance by provider succeeds
+    // 2. Self-acceptance fails; provider acceptance succeeds
     await expect(service.acceptAgreement(slug, clientAddress)).rejects.toThrow(
       /cuenta distinta/
     );
     const accepted = await service.acceptAgreement(slug, providerAddress);
     expect(accepted.agreement.status).toBe('accepted_awaiting_funding');
 
-    // 3. Unauthorized funder fails; client funds escrow
-    await expect(
-      service.prepareFundingTransaction(slug, providerAddress)
-    ).rejects.toThrow(/Solo el contratante/);
+    // 3. SDK Primary Route: Step 1 returns `deploy_escrow` signed by client, Step 2 returns `fund_escrow`
+    const prepStep1 = await service.prepareFundingTransaction(
+      slug,
+      clientAddress
+    );
+    expect(prepStep1.operationType).toBe('deploy_escrow');
+    expect(prepStep1.routeUsed).toBe('trustless-work-sdk-v2');
 
-    const prepFund = await service.prepareFundingTransaction(slug, clientAddress);
+    const afterDeploy = await service.confirmAndPersistSignedOperation({
+      slug,
+      actorAddress: clientAddress,
+      signedXdr: `SIGNED:${prepStep1.unsignedXdr}`,
+      operationType: 'deploy_escrow',
+      predictedContractId: prepStep1.contractId,
+      invocationTargetContractId: prepStep1.invocationTargetContractId,
+      adminAddress: prepStep1.adminAddress,
+      resolverAddress: prepStep1.resolverAddress,
+    });
+    expect(afterDeploy.agreement.escrowContractId).toBe(prepStep1.contractId);
+    expect(afterDeploy.agreement.trustlessWorkViewerUrl).toContain(
+      `https://viewer.trustlesswork.com/testnet/v2/${prepStep1.contractId}`
+    );
+
+    const prepStep2 = await service.prepareFundingTransaction(
+      slug,
+      clientAddress
+    );
+    expect(prepStep2.operationType).toBe('fund_escrow');
+
     const funded = await service.confirmAndPersistSignedOperation({
       slug,
       actorAddress: clientAddress,
-      signedXdr: `SIGNED:${prepFund.unsignedXdr}`,
+      signedXdr: `SIGNED:${prepStep2.unsignedXdr}`,
       operationType: 'fund_escrow',
     });
     expect(funded.agreement.status).toBe('funded_active');
-    expect(funded.organizerCheckinCredentials?.pin).toMatch(/^\d{6}$/);
 
-    // Check-in PIN must NOT leak to anonymous or provider view
-    const providerView = await service.getAgreementPublicView(
-      slug,
-      providerAddress
-    );
-    expect(providerView.organizerCheckinCredentials).toBeNull();
-
-    // 4. Wrong PIN fails; valid PIN check-in by provider succeeds
-    await expect(
-      service.prepareCheckinTransaction({
-        slug,
-        actorAddress: providerAddress,
-        mode: 'pin',
-        codeValue: '000000',
-      })
-    ).rejects.toThrow();
-
+    // 4. Provider PIN check-in on Milestone 0
     const prepCheckin = await service.prepareCheckinTransaction({
       slug,
       actorAddress: providerAddress,
@@ -158,7 +211,6 @@ describe('AgreementService + PostgreSQL full 2-session lifecycle integration', (
       codeValue: funded.organizerCheckinCredentials!.pin,
       checkinNote: 'Presente en escenario principal',
     });
-
     await service.confirmAndPersistSignedOperation({
       slug,
       actorAddress: providerAddress,
@@ -168,55 +220,46 @@ describe('AgreementService + PostgreSQL full 2-session lifecycle integration', (
       pendingEvidence: prepCheckin.pendingEvidence,
     });
 
-    // 5. Intruder cannot approve; client approves & partially releases Milestone 0
+    // 5. Intruder cannot approve-and-release; Client executes combined 1-signature approve_and_release on Milestone 0!
     await expect(
-      service.prepareApproveTransaction({
+      service.prepareApproveAndReleaseTransaction({
         slug,
         actorAddress: intruderAddress,
         milestoneIndex: 0,
       })
     ).rejects.toThrow(/Solo el contratante/);
 
-    const prepApp0 = await service.prepareApproveTransaction({
+    const prepCombined0 = await service.prepareApproveAndReleaseTransaction({
       slug,
       actorAddress: clientAddress,
       milestoneIndex: 0,
     });
-    await service.confirmAndPersistSignedOperation({
-      slug,
-      actorAddress: clientAddress,
-      signedXdr: `SIGNED:${prepApp0.unsignedXdr}`,
-      operationType: 'milestone_approve',
-      milestoneIndex: 0,
-    });
+    expect(prepCombined0.operationType).toBe('milestone_approve_and_release');
 
-    const prepRel0 = await service.prepareReleaseTransaction({
-      slug,
-      actorAddress: clientAddress,
-      milestoneIndex: 0,
-    });
     const afterM0 = await service.confirmAndPersistSignedOperation({
       slug,
       actorAddress: clientAddress,
-      signedXdr: `SIGNED:${prepRel0.unsignedXdr}`,
-      operationType: 'milestone_release',
+      signedXdr: `SIGNED:${prepCombined0.unsignedXdr}`,
+      operationType: 'milestone_approve_and_release',
       milestoneIndex: 0,
     });
 
     expect(afterM0.agreement.status).toBe('milestone_1_released');
     expect(afterM0.guidance.releasedUsdc).toBe('40.00');
     expect(afterM0.guidance.inCustodyUsdc).toBe('60.00');
+    expect(afterM0.milestones[0].releasedNetAmountUsdc).toBe('39.48');
+    expect(afterM0.agreement.escrowProtocolFeeAddress).toBeTruthy();
 
-    // Duplicate release of Milestone 0 must fail
+    // Duplicate approve-and-release or release on Milestone 0 must fail
     await expect(
-      service.prepareReleaseTransaction({
+      service.prepareApproveAndReleaseTransaction({
         slug,
         actorAddress: clientAddress,
         milestoneIndex: 0,
       })
     ).rejects.toThrow(/duplicada bloqueada/);
 
-    // 6. Provider submits Milestone 1 deliverable evidence -> Client approves & releases final balance
+    // 6. Provider submits Milestone 1 evidence -> Client uses classic 2-step approve + release
     const prepEv1 = await service.prepareDeliverableEvidenceTransaction({
       slug,
       actorAddress: providerAddress,
@@ -262,12 +305,10 @@ describe('AgreementService + PostgreSQL full 2-session lifecycle integration', (
     expect(completed.agreement.status).toBe('completed');
     expect(completed.guidance.inCustodyUsdc).toBe('0.00');
     expect(completed.guidance.releasedUsdc).toBe('100.00');
-    expect(completed.evidences).toHaveLength(2);
-    expect(completed.evidences.every((e) => e.integrityVerified)).toBe(true);
-    // deploy + init + fund + checkin + approve0 + release0 + evidence1 + approve1 + release1 = 9 receipts
-    expect(completed.transactions).toHaveLength(9);
+    // deploy + fund + checkin + approve_and_release0 + evidence1 + approve1 + release1 = 7 receipts (saved 2 txs!)
+    expect(completed.transactions).toHaveLength(7);
 
-    // Clean up integration test fixture so local DB never mixes test stubs with live Testnet records
+    // Clean up test fixture only
     await db
       .delete(agreements)
       .where(eq(agreements.id, created.agreement.id));

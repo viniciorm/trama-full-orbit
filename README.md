@@ -12,11 +12,13 @@ El escenario principal implementado en este núcleo funcional es la **contrataci
 
 1. **Creación de acuerdos con 2 hitos en `USDC`:** formulario mobile-first (*Smart Brief*) con equivalencia referencial `CLP` en tiempo real consultada en solo lectura desde **Reflector (`SEP-40`)**.
 2. **Enlace compartible y aceptación desde sesión independiente:** bloqueo contra auto-contratación y conexión de billeteras no-custodiales mediante **`Stellar Wallets Kit v2`** (`WalletAuthPort`).
-3. **Custodia real con Trustless Work Multi-Release V2 (`USDC` Stellar Testnet):** despliegue, inicialización, fondeo, aprobación por identidad autorizada, liberación parcial (Hito 1) y liberación final (Hito 2), con rechazo de operaciones no autorizadas y protección contra pagos duplicados.
+3. **Custodia real híbrida con Trustless Work Multi-Release V2 (`@trustless-work/escrow-js` + Soroban RPC en Stellar Testnet):**
+   - **Ruta principal mediante SDK oficial `@trustless-work/escrow-js`:** despliegue Factory en 1 transacción atribuida a TRAMA en BackOffice (`X-TW-Platform: trama`), fondeo en `USDC`, actualización de estado/evidencia, aprobación + liberación combinada en **1 sola firma** (`approveAndReleaseMilestones`) o en 2 pasos separados, destinatario oficial del `0.3%` de comisión del protocolo Trustless Work (sin cuentas aleatorias) y comisión de plataforma configurable como parámetro de prueba (`TRAMA_PLATFORM_FEE_PERCENT`).
+   - **Verificación independiente y resiliencia en Soroban RPC:** lectura directa de contrato (`get_escrow` + balance SAC `USDC`), protección anti-duplicados ante lag del indexador (`STELLAR_TX_SUBMITTED_INDEXER_LAGGING`), patrocinio opcional `FeeBumpTransaction` y compatibilidad conservada para futuras Smart Accounts (`C...`).
 4. **Verificación de cumplimiento sin PII on-chain:**
    - **Hito 1:** Check-in presencial validado mediante código **PIN de 6 dígitos o token QR** exclusivo del evento.
    - **Hito 2:** Registro de entrega final con compromiso criptográfico determinista `SHA-256(canonical_payload || salt)`.
-5. **Trazabilidad y comprobantes persistentes:** almacenamiento inmediato en PostgreSQL (`escrow_transactions` y `evidence_records`) para superar la ventana de retención de ~7 días de Stellar RPC, junto con consulta en vivo contra `soroban-testnet.stellar.org` y enlaces directos a Stellar Expert.
+5. **Trazabilidad, Trustless Work Viewer y comprobantes persistentes:** almacenamiento inmediato en PostgreSQL (`escrow_transactions` y `evidence_records`) para superar la ventana de retención de ~7 días de Stellar RPC, junto con auditoría directa en **Trustless Work Escrow Viewer** (`viewer.trustlesswork.com/testnet/v2/<contractId>`), Stellar Expert y consulta en vivo contra `soroban-testnet.stellar.org`.
 
 ---
 
