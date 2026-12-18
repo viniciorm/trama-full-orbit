@@ -1,0 +1,21 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: trama-stellar-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: trama
+      POSTGRES_PASSWORD: trama_local_dev_password
+      POSTGRES_DB: trama_stellar
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - trama_pg_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U trama -d trama_stellar"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  trama_pg_data:

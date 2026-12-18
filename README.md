@@ -1,63 +1,74 @@
 # TRAMA
 
-**Infraestructura operativa de contratación, verificación de cumplimiento y pagos protegidos sobre Stellar.**
+**Plataforma modular de contratación directa, verificación de cumplimiento y custodia de pagos por hitos sobre Stellar.**
 
-TRAMA permite que personas y organizaciones formalicen órdenes de servicio, custodien fondos de forma no-custodial en dólares digitales (`USDC`), registren evidencias verificables de ejecución y liberen pagos por hitos con trazabilidad criptográfica completa, sin exigir conocimientos de blockchain al usuario final.
+TRAMA permite que personas y organizaciones formalicen acuerdos de servicio, compartan condiciones claras mediante un enlace único, custodien fondos de forma no-custodial en dólares digitales (`USDC`), registren evidencias verificables en terreno (QR/PIN y huella criptográfica `SHA-256`) y liberen pagos por hitos sobre **Stellar Testnet** con trazabilidad auditable completa y cero datos personales en blockchain.
 
-Su primer escenario de operación es la **industria de eventos y producción en vivo** (fotógrafos, camarógrafos, sonidistas, iluminadores, artistas, productores y staff técnico), manteniendo un núcleo agnóstico al rubro y preparado para integrarse vía API y webhooks con plataformas externas como **CulturaGO**.
-
----
-
-## Propuesta de valor
-
-1. **Órdenes de trabajo accionables (Smart Briefs):** plantillas operativas con alcance, fechas, política de cancelación e hitos claros compartibles mediante enlace directo (WhatsApp-first).
-2. **Custodia programable por hitos:** fondos protegidos mediante contratos inteligentes auditados de **Trustless Work** sobre **Stellar (Soroban)** en `USDC`.
-3. **Evidencia ligera sin exponer privacidad:** validación presencial mediante QR/PIN y sellado criptográfico (`SHA-256`) de entregables y respaldos tributarios, manteniendo archivos sensibles y datos personales fuera de la blockchain.
-4. **Protección bilateral:** prevención de *no-show* para quien contrata y ventana de silencio positivo / escalamiento auditable contra atrasos o *ghosting* para quien presta el servicio.
-5. **Historial portátil de cumplimiento:** reputación verificable respaldada por acuerdos efectivamente liquidados.
+El escenario principal implementado en este núcleo funcional es la **contratación de un fotógrafo para cubrir un evento** con dos hitos diferenciados de cumplimiento y pago.
 
 ---
 
-## Estado del proyecto
+## Funcionalidades implementadas (Núcleo Funcional MVP)
 
-**Etapa actual:** Definición de producto, arquitectura modular, decisiones técnicas (ADRs) y roadmap priorizado previo al inicio de implementación en **Stellar Testnet**.
-
----
-
-## Documentación
-
-- [AGENTS.md](./AGENTS.md) — Guía operativa, reglas de seguridad, skills y convenciones para agentes de desarrollo.
-- [docs/PRODUCT.md](./docs/PRODUCT.md) — Visión de producto, usuarios objetivo, diferenciación, máquina de estados y definición del MVP (P0/P1/P2).
-- [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) — Arquitectura modular hexagonal, stack tecnológico, frontera on-chain/off-chain y seguridad.
-- [docs/INTEGRATIONS.md](./docs/INTEGRATIONS.md) — Evaluación técnica de Stellar/Soroban, Trustless Work, Smart Wallets/Passkeys, Gaian y Reflector.
-- [docs/DECISIONS.md](./docs/DECISIONS.md) — Registro de decisiones arquitectónicas (ADRs) e incertidumbres técnicas a validar.
-- [docs/ROADMAP.md](./docs/ROADMAP.md) — Plan de construcción por fases, criterios de salida y esfuerzo estimado.
-- [docs/research/PARTY-MODE.md](./docs/research/PARTY-MODE.md) — Evaluación crítica multidisciplinaria (arquitectura, protocolo, wallets, seguridad, UX, producto y negocio).
+1. **Creación de acuerdos con 2 hitos en `USDC`:** formulario mobile-first (*Smart Brief*) con equivalencia referencial `CLP` en tiempo real consultada en solo lectura desde **Reflector (`SEP-40`)**.
+2. **Enlace compartible y aceptación desde sesión independiente:** bloqueo contra auto-contratación y conexión de billeteras no-custodiales mediante **`Stellar Wallets Kit v2`** (`WalletAuthPort`).
+3. **Custodia real con Trustless Work Multi-Release V2 (`USDC` Stellar Testnet):** despliegue, inicialización, fondeo, aprobación por identidad autorizada, liberación parcial (Hito 1) y liberación final (Hito 2), con rechazo de operaciones no autorizadas y protección contra pagos duplicados.
+4. **Verificación de cumplimiento sin PII on-chain:**
+   - **Hito 1:** Check-in presencial validado mediante código **PIN de 6 dígitos o token QR** exclusivo del evento.
+   - **Hito 2:** Registro de entrega final con compromiso criptográfico determinista `SHA-256(canonical_payload || salt)`.
+5. **Trazabilidad y comprobantes persistentes:** almacenamiento inmediato en PostgreSQL (`escrow_transactions` y `evidence_records`) para superar la ventana de retención de ~7 días de Stellar RPC, junto con consulta en vivo contra `soroban-testnet.stellar.org` y enlaces directos a Stellar Expert.
 
 ---
 
-## Estrategia de ramas
+## Requisitos previos
 
-El repositorio utiliza un flujo simple y disciplinado:
-
-- `main`: versión estable y documentación o entregas validadas.
-- `develop`: rama de integración activa del desarrollo.
-- `feature/*`: ramas cortas por funcionalidad, módulo o spike técnico (ej. `feature/wallet-auth-port`, `feature/trustless-work-adapter`), integradas hacia `develop` mediante Pull Request con pruebas automatizadas en verde.
+- **Node.js 22.12+** y **pnpm 10+**
+- **Docker** (para PostgreSQL 16 local)
 
 ---
 
-## Seguridad y secretos
+## Ejecución local reproducible
 
-- **Cero secretos en Git:** nunca subir archivos `.env`, claves privadas Stellar (`S...`), tokens de API ni credenciales de almacenamiento.
-- **Cero PII on-chain:** nombres, documentos de identidad, contratos PDF, fotografías o datos sensibles jamás se escriben en transacciones o almacenamiento de Soroban.
+```bash
+# 1. Configurar variables de entorno locales (sin secretos comprometidos en Git)
+cp .env.example .env
+
+# 2. Iniciar PostgreSQL 16 local (puerto 5434)
+docker compose up -d
+
+# 3. Instalar dependencias
+pnpm install
+
+# 4. Aplicar esquema Drizzle en PostgreSQL
+pnpm db:push
+
+# 5. Iniciar servidor de desarrollo (http://localhost:3000)
+pnpm dev
+```
 
 ---
 
-## Fuentes oficiales de referencia
+## Pruebas automatizadas y verificación en Stellar Testnet
 
-- [Stellar Developer Documentation](https://developers.stellar.org/docs)
-- [JavaScript Stellar SDK (`@stellar/stellar-sdk` v16+)](https://stellar.github.io/js-stellar-sdk/)
-- [Stellar Smart Wallets & Passkeys Guide](https://developers.stellar.org/docs/build/guides/contract-accounts/smart-wallets)
-- [OpenZeppelin Relayer for Stellar](https://developers.stellar.org/docs/tools/openzeppelin-relayer)
-- [Trustless Work Documentation](https://docs.trustlesswork.com/)
-- [Reflector Network Documentation](https://reflector.network/docs)
+```bash
+# Verificación estricta de tipos TypeScript
+pnpm typecheck
+
+# Suite unitaria e integración local (máquina de estados, autorización, anti-duplicados y hashes SHA-256)
+pnpm test
+
+# Verificación end-to-end real en Stellar Testnet + PostgreSQL (ciclo completo de 2 sesiones y 2 hitos con USDC real de prueba)
+pnpm verify:testnet
+```
+
+---
+
+## Documentación técnica
+
+- [AGENTS.md](./AGENTS.md) — Reglas de ingeniería, seguridad y convenciones del proyecto.
+- [docs/PRODUCT.md](./docs/PRODUCT.md) — Visión de producto, flujo operativo y priorización.
+- [docs/ARCHITECTURE.md](./docs/ARCHITECTURE.md) — Arquitectura modular hexagonal, persistencia y seguridad XDR.
+- [docs/INTEGRATIONS.md](./docs/INTEGRATIONS.md) — Validaciones empíricas en Testnet (Trustless Work V2, Smart Accounts `C...`, `FeeBump`, Reflector y Gaian).
+- [docs/DECISIONS.md](./docs/DECISIONS.md) — ADRs actualizados y estado de incertidumbres técnicas.
+- [docs/ROADMAP.md](./docs/ROADMAP.md) — Evolución por etapas (MVP actual y funcionalidades pospuestas P1/P2).
+- [docs/research/PARTY-MODE.md](./docs/research/PARTY-MODE.md) — Evaluación crítica multidisciplinaria inicial.

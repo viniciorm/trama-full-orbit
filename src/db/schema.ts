@@ -1,0 +1,135 @@
+import {
+  boolean,
+  integer,
+  pgTable,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from 'drizzle-orm/pg-core';
+
+export type AgreementStatus =
+  | 'awaiting_acceptance'
+  | 'accepted_awaiting_funding'
+  | 'funded_active'
+  | 'milestone_1_released'
+  | 'completed'
+  | 'cancelled';
+
+export type MilestoneStatus =
+  | 'pending'
+  | 'evidence_submitted'
+  | 'approved'
+  | 'released';
+
+export type MilestoneVerificationType =
+  | 'checkin_pin_qr'
+  | 'deliverable_evidence';
+
+export const agreements = pgTable(
+  'agreements',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    slug: text('slug').notNull(),
+    engagementId: text('engagement_id').notNull(),
+    category: text('category').notNull().default('event_photography'),
+    title: text('title').notNull(),
+    eventName: text('event_name').notNull(),
+    eventDate: text('event_date').notNull(),
+    eventLocation: text('event_location').notNull(),
+    serviceScope: text('service_scope').notNull(),
+    clientLabel: text('client_label').notNull(),
+    providerLabel: text('provider_label').notNull(),
+    clientAddress: text('client_address').notNull(),
+    providerAddress: text('provider_address'),
+    totalAmountUsdc: text('total_amount_usdc').notNull(),
+    referenceClpRate: text('reference_clp_rate'),
+    agreementCommitmentHash: text('agreement_commitment_hash').notNull(),
+    agreementSalt: text('agreement_salt').notNull(),
+    checkinPinEncrypted: text('checkin_pin_encrypted').notNull(),
+    checkinPinHash: text('checkin_pin_hash').notNull(),
+    checkinPinSalt: text('checkin_pin_salt').notNull(),
+    status: text('status').$type<AgreementStatus>().notNull().default('awaiting_acceptance'),
+    escrowContractId: text('escrow_contract_id'),
+    escrowAdminAddress: text('escrow_admin_address'),
+    escrowResolverAddress: text('escrow_resolver_address'),
+    escrowProtocolFeeAddress: text('escrow_protocol_fee_address'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('agreements_slug_idx').on(table.slug),
+    uniqueIndex('agreements_engagement_id_idx').on(table.engagementId),
+  ]
+);
+
+export const milestones = pgTable(
+  'milestones',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    agreementId: uuid('agreement_id')
+      .notNull()
+      .references(() => agreements.id, { onDelete: 'cascade' }),
+    index: integer('index').notNull(),
+    title: text('title').notNull(),
+    description: text('description').notNull(),
+    verificationType: text('verification_type')
+      .$type<MilestoneVerificationType>()
+      .notNull(),
+    amountUsdc: text('amount_usdc').notNull(),
+    status: text('status').$type<MilestoneStatus>().notNull().default('pending'),
+    evidenceCommitmentHash: text('evidence_commitment_hash'),
+    approvedAt: timestamp('approved_at', { withTimezone: true }),
+    releasedAt: timestamp('released_at', { withTimezone: true }),
+    releasedNetAmountUsdc: text('released_net_amount_usdc'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('milestones_agreement_index_idx').on(table.agreementId, table.index),
+  ]
+);
+
+export const evidenceRecords = pgTable('evidence_records', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  agreementId: uuid('agreement_id')
+    .notNull()
+    .references(() => agreements.id, { onDelete: 'cascade' }),
+  milestoneIndex: integer('milestone_index').notNull(),
+  submittedByAddress: text('submitted_by_address').notNull(),
+  verificationMethod: text('verification_method').notNull(),
+  summary: text('summary').notNull(),
+  deliveryUrl: text('delivery_url'),
+  deliverableCount: integer('deliverable_count'),
+  canonicalPayload: text('canonical_payload').notNull(),
+  salt: text('salt').notNull(),
+  sha256Commitment: text('sha256_commitment').notNull(),
+  onChainTxHash: text('on_chain_tx_hash'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const escrowTransactions = pgTable(
+  'escrow_transactions',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    agreementId: uuid('agreement_id')
+      .notNull()
+      .references(() => agreements.id, { onDelete: 'cascade' }),
+    contractId: text('contract_id').notNull(),
+    txHash: text('tx_hash').notNull(),
+    ledger: integer('ledger').notNull(),
+    operationType: text('operation_type').notNull(),
+    milestoneIndex: integer('milestone_index'),
+    signerAddress: text('signer_address').notNull(),
+    amountUsdc: text('amount_usdc'),
+    feeSponsored: boolean('fee_sponsored').notNull().default(false),
+    network: text('network').notNull().default('testnet'),
+    receiptSummaryJson: text('receipt_summary_json').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex('escrow_transactions_tx_hash_idx').on(table.txHash)]
+);
+
+export type AgreementRow = typeof agreements.$inferSelect;
+export type MilestoneRow = typeof milestones.$inferSelect;
+export type EvidenceRecordRow = typeof evidenceRecords.$inferSelect;
+export type EscrowTransactionRow = typeof escrowTransactions.$inferSelect;
