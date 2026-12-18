@@ -1,0 +1,59 @@
+# Dependencies
+node_modules/
+.pnp
+.pnp.js
+
+# Next.js / Web builds
+.next/
+out/
+build/
+dist/
+coverage/
+
+# Environment variables, secrets & credentials (NEVER COMMIT)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+secrets/
+credentials/
+*secret*
+!docs/**
+
+# Stellar / Soroban local keys & artifacts
+.stellar/
+.soroban/
+target/
+*.wasm
+
+# Databases & local storage
+*.sqlite
+*.sqlite3
+*.db
+docker-data/
+minio-data/
+postgres-data/
+
+# Testing & Playwright
+test-results/
+playwright-report/
+blob-report/
+playwright/.cache/
+
+# Logs & OS / IDE files
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo
