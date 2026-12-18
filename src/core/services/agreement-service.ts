@@ -1,0 +1,883 @@
+import crypto from 'node:crypto';
+import { asc, desc, eq } from 'drizzle-orm';
+import { z } from 'zod';
+import { db } from '@/db';
+import {
+  agreements,
+  escrowTransactions,
+  evidenceRecords,
+  milestones,
+} from '@/db/schema';
+import {
+  createCheckinQrToken,
+  createSaltedCommitment,
+  generateCheckinPin,
+  verifyCheckinPin,
+  verifyCheckinQrToken,
+  verifySaltedCommitment,
+} from '@/core/domain/hashing';
+import {
+  DomainRuleError,
+  assertCanAcceptAgreement,
+  assertCanApproveMilestone,
+  assertCanFundAgreement,
+  assertCanReleaseMilestone,
+  assertCanSubmitMilestoneEvidence,
+  computeAgreementGuidance,
+  formatStroopsToUsdc,
+  isValidClassicStellarAddress,
+  parseUsdcToStroops,
+} from '@/core/domain/state-machine';
+import type { EscrowPort } from '@/core/ports/escrow-port';
+import { escrowPortAdapter } from '@/adapters/escrow/trustless-work-v2-adapter';
+
+export const createAgreementSchema = z.object({
+  title: z.string().trim().min(5).max(160),
+  eventName: z.string().trim().min(3).max(140),
+  eventDate: z.string().trim().min(4).max(40),
+  eventLocation: z.string().trim().min(3).max(160),
+  serviceScope: z.string().trim().min(10).max(1500),
+  clientLabel: z.string().trim().min(2).max(100),
+  providerLabel: z.string().trim().min(2).max(100),
+  clientAddress: z.string().trim(),
+  milestone1Title: z.string().trim().min(4).max(140),
+  milestone1Description: z.string().trim().min(6).max(500),
+  milestone1AmountUsdc: z.string().trim(),
+  milestone2Title: z.string().trim().min(4).max(140),
+  milestone2Description: z.string().trim().min(6).max(500),
+  milestone2AmountUsdc: z.string().trim(),
+  referenceClpRate: z.string().optional(),
+});
+
+export type CreateAgreementInput = z.infer<typeof createAgreementSchema>;
+
+function slugifyTitle(title: string): string {
+  const clean = title
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 28);
+  const suffix = crypto.randomBytes(3).toString('hex');
+  return `${clean || 'acuerdo'}-${suffix}`;
+}
+
+export class AgreementService {
+  constructor(private readonly escrowPort: EscrowPort = escrowPortAdapter) {}
+
+  async createAgreement(rawInput: CreateAgreementInput) {
+    const input = createAgreementSchema.parse(rawInput);
+
+    if (!isValidClassicStellarAddress(input.clientAddress)) {
+      throw new DomainRuleError(
+        'INVALID_CLIENT_ADDRESS',
+        'Conecta una cuenta Stellar válida (G...) como contratante.',
+        400
+      );
+    }
+
+    const m1Stroops = parseUsdcToStroops(input.milestone1AmountUsdc);
+    const m2Stroops = parseUsdcToStroops(input.milestone2AmountUsdc);
+    const totalStroops = m1Stroops + m2Stroops;
+
+    const m1Formatted = formatStroopsToUsdc(m1Stroops);
+    const m2Formatted = formatStroopsToUsdc(m2Stroops);
+    const totalFormatted = formatStroopsToUsdc(totalStroops);
+
+    const slug = slugifyTitle(input.eventName);
+    const engagementId = `TRAMA-${Date.now().toString(36).toUpperCase()}-${crypto
+      .randomBytes(2)
+      .toString('hex')
+      .toUpperCase()}`;
+
+    const agreementCommitment = createSaltedCommitment({
+      engagementId,
+      title: input.title,
+      eventDate: input.eventDate,
+      clientAddress: input.clientAddress,
+      totalAmountUsdc: totalFormatted,
+      milestones: [
+        { index: 0, amountUsdc: m1Formatted },
+        { index: 1, amountUsdc: m2Formatted },
+      ],
+    });
+
+    const pinData = generateCheckinPin();
+
+    const created = await db.transaction(async (tx) => {
+      const [agreement] = await tx
+        .insert(agreements)
+        .values({
+          slug,
+          engagementId,
+          category: 'event_photography',
+          title: input.title,
+          eventName: input.eventName,
+          eventDate: input.eventDate,
+          eventLocation: input.eventLocation,
+          serviceScope: input.serviceScope,
+          clientLabel: input.clientLabel,
+          providerLabel: input.providerLabel,
+          clientAddress: input.clientAddress,
+          totalAmountUsdc: totalFormatted,
+          referenceClpRate: input.referenceClpRate ?? null,
+          agreementCommitmentHash: agreementCommitment.commitment,
+          agreementSalt: agreementCommitment.salt,
+          checkinPinEncrypted: pinData.pin,
+          checkinPinHash: pinData.pinHash,
+          checkinPinSalt: pinData.salt,
+          status: 'awaiting_acceptance',
+        })
+        .returning();
+
+      const insertedMilestones = await tx
+        .insert(milestones)
+        .values([
+          {
+            agreementId: agreement.id,
+            index: 0,
+            title: input.milestone1Title,
+            description: input.milestone1Description,
+            verificationType: 'checkin_pin_qr',
+            amountUsdc: m1Formatted,
+            status: 'pending',
+          },
+          {
+            agreementId: agreement.id,
+            index: 1,
+            title: input.milestone2Title,
+            description: input.milestone2Description,
+            verificationType: 'deliverable_evidence',
+            amountUsdc: m2Formatted,
+            status: 'pending',
+          },
+        ])
+        .returning();
+
+      return { agreement, milestones: insertedMilestones };
+    });
+
+    return this.getAgreementPublicView(created.agreement.slug, input.clientAddress);
+  }
+
+  async listRecentAgreements(limit = 10) {
+    const rows = await db
+      .select()
+      .from(agreements)
+      .orderBy(desc(agreements.createdAt))
+      .limit(limit);
+
+    return rows.map((row) => ({
+      slug: row.slug,
+      engagementId: row.engagementId,
+      title: row.title,
+      eventName: row.eventName,
+      eventDate: row.eventDate,
+      totalAmountUsdc: row.totalAmountUsdc,
+      status: row.status,
+      escrowContractId: row.escrowContractId,
+      createdAt: row.createdAt.toISOString(),
+    }));
+  }
+
+  async getAgreementPublicView(slug: string, viewerAddress?: string | null) {
+    const [agreement] = await db
+      .select()
+      .from(agreements)
+      .where(eq(agreements.slug, slug))
+      .limit(1);
+
+    if (!agreement) {
+      throw new DomainRuleError(
+        'AGREEMENT_NOT_FOUND',
+        'No se encontró el acuerdo solicitado.',
+        404
+      );
+    }
+
+    const [milestoneRows, evidenceRows, txRows] = await Promise.all([
+      db
+        .select()
+        .from(milestones)
+        .where(eq(milestones.agreementId, agreement.id))
+        .orderBy(asc(milestones.index)),
+      db
+        .select()
+        .from(evidenceRecords)
+        .where(eq(evidenceRecords.agreementId, agreement.id))
+        .orderBy(asc(evidenceRecords.createdAt)),
+      db
+        .select()
+        .from(escrowTransactions)
+        .where(eq(escrowTransactions.agreementId, agreement.id))
+        .orderBy(asc(escrowTransactions.createdAt)),
+    ]);
+
+    const guidance = computeAgreementGuidance(agreement, milestoneRows);
+    const isClientViewer =
+      Boolean(viewerAddress) && viewerAddress === agreement.clientAddress;
+
+    // Only expose the venue check-in PIN & QR token to the authenticated Contracting Client once funded!
+    const organizerCheckinCredentials =
+      isClientViewer &&
+      (agreement.status === 'funded_active' ||
+        agreement.status === 'milestone_1_released' ||
+        agreement.status === 'completed')
+        ? {
+            pin: agreement.checkinPinEncrypted,
+            qrToken: createCheckinQrToken(
+              agreement.slug,
+              agreement.checkinPinEncrypted,
+              agreement.checkinPinSalt
+            ),
+          }
+        : null;
+
+    return {
+      agreement: {
+        id: agreement.id,
+        slug: agreement.slug,
+        engagementId: agreement.engagementId,
+        category: agreement.category,
+        title: agreement.title,
+        eventName: agreement.eventName,
+        eventDate: agreement.eventDate,
+        eventLocation: agreement.eventLocation,
+        serviceScope: agreement.serviceScope,
+        clientLabel: agreement.clientLabel,
+        providerLabel: agreement.providerLabel,
+        clientAddress: agreement.clientAddress,
+        providerAddress: agreement.providerAddress,
+        totalAmountUsdc: agreement.totalAmountUsdc,
+        referenceClpRate: agreement.referenceClpRate,
+        agreementCommitmentHash: agreement.agreementCommitmentHash,
+        status: agreement.status,
+        escrowContractId: agreement.escrowContractId,
+        createdAt: agreement.createdAt.toISOString(),
+        updatedAt: agreement.updatedAt.toISOString(),
+      },
+      milestones: milestoneRows.map((m) => ({
+        id: m.id,
+        index: m.index,
+        title: m.title,
+        description: m.description,
+        verificationType: m.verificationType,
+        amountUsdc: m.amountUsdc,
+        status: m.status,
+        evidenceCommitmentHash: m.evidenceCommitmentHash,
+        approvedAt: m.approvedAt?.toISOString() ?? null,
+        releasedAt: m.releasedAt?.toISOString() ?? null,
+        releasedNetAmountUsdc: m.releasedNetAmountUsdc,
+      })),
+      evidences: evidenceRows.map((ev) => ({
+        id: ev.id,
+        milestoneIndex: ev.milestoneIndex,
+        submittedByAddress: ev.submittedByAddress,
+        verificationMethod: ev.verificationMethod,
+        summary: ev.summary,
+        deliveryUrl: ev.deliveryUrl,
+        deliverableCount: ev.deliverableCount,
+        sha256Commitment: ev.sha256Commitment,
+        integrityVerified: verifySaltedCommitment(
+          ev.canonicalPayload,
+          ev.salt,
+          ev.sha256Commitment
+        ),
+        onChainTxHash: ev.onChainTxHash,
+        createdAt: ev.createdAt.toISOString(),
+      })),
+      transactions: txRows.map((tx) => ({
+        id: tx.id,
+        contractId: tx.contractId,
+        txHash: tx.txHash,
+        ledger: tx.ledger,
+        operationType: tx.operationType,
+        milestoneIndex: tx.milestoneIndex,
+        signerAddress: tx.signerAddress,
+        amountUsdc: tx.amountUsdc,
+        feeSponsored: tx.feeSponsored,
+        network: tx.network,
+        explorerUrl: `https://stellar.expert/explorer/testnet/tx/${tx.txHash}`,
+        contractExplorerUrl: `https://stellar.expert/explorer/testnet/contract/${tx.contractId}`,
+        createdAt: tx.createdAt.toISOString(),
+      })),
+      guidance,
+      organizerCheckinCredentials,
+    };
+  }
+
+  async acceptAgreement(slug: string, providerAddress: string) {
+    const [agreement] = await db
+      .select()
+      .from(agreements)
+      .where(eq(agreements.slug, slug))
+      .limit(1);
+
+    if (!agreement) {
+      throw new DomainRuleError('AGREEMENT_NOT_FOUND', 'Acuerdo no encontrado.', 404);
+    }
+
+    assertCanAcceptAgreement(agreement, providerAddress);
+
+    await db
+      .update(agreements)
+      .set({
+        providerAddress,
+        status: 'accepted_awaiting_funding',
+        updatedAt: new Date(),
+      })
+      .where(eq(agreements.id, agreement.id));
+
+    return this.getAgreementPublicView(slug, providerAddress);
+  }
+
+  async prepareFundingTransaction(slug: string, actorAddress: string) {
+    const [agreement] = await db
+      .select()
+      .from(agreements)
+      .where(eq(agreements.slug, slug))
+      .limit(1);
+
+    if (!agreement) {
+      throw new DomainRuleError('AGREEMENT_NOT_FOUND', 'Acuerdo no encontrado.', 404);
+    }
+
+    assertCanFundAgreement(agreement, actorAddress);
+
+    const milestoneRows = await db
+      .select()
+      .from(milestones)
+      .where(eq(milestones.agreementId, agreement.id))
+      .orderBy(asc(milestones.index));
+
+    if (milestoneRows.length !== 2 || !agreement.providerAddress) {
+      throw new DomainRuleError(
+        'INVALID_MILESTONE_SETUP',
+        'El acuerdo requiere 2 hitos y prestador confirmado.',
+        422
+      );
+    }
+
+    let contractId = agreement.escrowContractId;
+
+    if (!contractId) {
+      const provisioned = await this.escrowPort.ensureEscrowDeployed({
+        engagementId: agreement.engagementId,
+        title: agreement.title,
+        agreementCommitmentHash: agreement.agreementCommitmentHash,
+        clientAddress: agreement.clientAddress,
+        providerAddress: agreement.providerAddress,
+        milestones: [
+          {
+            index: 0,
+            description: milestoneRows[0].title,
+            amountUsdc: milestoneRows[0].amountUsdc,
+            receiverAddress: agreement.providerAddress,
+          },
+          {
+            index: 1,
+            description: milestoneRows[1].title,
+            amountUsdc: milestoneRows[1].amountUsdc,
+            receiverAddress: agreement.providerAddress,
+          },
+        ],
+      });
+
+      contractId = provisioned.contractId;
+
+      await db.transaction(async (tx) => {
+        await tx
+          .update(agreements)
+          .set({
+            escrowContractId: provisioned.contractId,
+            escrowAdminAddress: provisioned.adminAddress,
+            escrowResolverAddress: provisioned.resolverAddress,
+            escrowProtocolFeeAddress: provisioned.protocolFeeAddress,
+            updatedAt: new Date(),
+          })
+          .where(eq(agreements.id, agreement.id));
+
+        await tx
+          .insert(escrowTransactions)
+          .values({
+            agreementId: agreement.id,
+            contractId: provisioned.contractId,
+            txHash: provisioned.deployTxHash,
+            ledger: provisioned.deployLedger,
+            operationType: 'deploy_escrow',
+            signerAddress: provisioned.adminAddress,
+            amountUsdc: null,
+            feeSponsored: true,
+            receiptSummaryJson: JSON.stringify({
+              step: 'deploy_escrow',
+              wasm: 'Trustless Work Multi-Release V2',
+            }),
+          })
+          .onConflictDoNothing();
+
+        if (provisioned.initTxHash && provisioned.initLedger) {
+          await tx
+            .insert(escrowTransactions)
+            .values({
+              agreementId: agreement.id,
+              contractId: provisioned.contractId,
+              txHash: provisioned.initTxHash,
+              ledger: provisioned.initLedger,
+              operationType: 'initialize_escrow',
+              signerAddress: provisioned.adminAddress,
+              amountUsdc: agreement.totalAmountUsdc,
+              feeSponsored: true,
+              receiptSummaryJson: JSON.stringify({
+                step: 'initialize_escrow',
+                engagementId: agreement.engagementId,
+              }),
+            })
+            .onConflictDoNothing();
+        }
+      });
+    }
+
+    return this.escrowPort.prepareFundEscrow({
+      contractId,
+      signerAddress: actorAddress,
+      amountUsdc: agreement.totalAmountUsdc,
+    });
+  }
+
+  async prepareCheckinTransaction(params: {
+    slug: string;
+    actorAddress: string;
+    mode: 'pin' | 'qr';
+    codeValue: string;
+    checkinNote?: string;
+  }) {
+    const [agreement] = await db
+      .select()
+      .from(agreements)
+      .where(eq(agreements.slug, params.slug))
+      .limit(1);
+
+    if (!agreement || !agreement.escrowContractId) {
+      throw new DomainRuleError(
+        'ESCROW_NOT_READY',
+        'El acuerdo aún no tiene custodia desplegada.',
+        409
+      );
+    }
+
+    const milestoneRows = await db
+      .select()
+      .from(milestones)
+      .where(eq(milestones.agreementId, agreement.id))
+      .orderBy(asc(milestones.index));
+
+    assertCanSubmitMilestoneEvidence(
+      agreement,
+      milestoneRows,
+      0,
+      params.actorAddress
+    );
+
+    const isValidCode =
+      params.mode === 'qr'
+        ? verifyCheckinQrToken(
+            params.codeValue,
+            agreement.slug,
+            agreement.checkinPinEncrypted,
+            agreement.checkinPinSalt
+          )
+        : verifyCheckinPin(
+            params.codeValue,
+            agreement.checkinPinSalt,
+            agreement.checkinPinHash
+          );
+
+    if (!isValidCode) {
+      throw new DomainRuleError(
+        'INVALID_CHECKIN_CODE',
+        'El código PIN o QR de presencia no coincide con el evento activo.',
+        403
+      );
+    }
+
+    const commitment = createSaltedCommitment({
+      agreementSlug: agreement.slug,
+      engagementId: agreement.engagementId,
+      milestoneIndex: 0,
+      verificationMethod: params.mode === 'qr' ? 'checkin_qr' : 'checkin_pin',
+      providerAddress: params.actorAddress,
+      verifiedAtIso: new Date().toISOString(),
+    });
+
+    const prepared = await this.escrowPort.prepareUpdateMilestoneStatus({
+      contractId: agreement.escrowContractId,
+      serviceProviderAddress: params.actorAddress,
+      milestoneIndex: 0,
+      newStatus: 'checked_in',
+      evidenceCommitmentHash: commitment.commitment,
+    });
+
+    return {
+      ...prepared,
+      pendingEvidence: {
+        milestoneIndex: 0,
+        verificationMethod: params.mode === 'qr' ? 'checkin_qr' : 'checkin_pin',
+        summary:
+          params.checkinNote?.trim() ||
+          `Check-in presencial validado mediante ${params.mode.toUpperCase()} en recinto.`,
+        deliveryUrl: null,
+        deliverableCount: null,
+        canonicalPayload: commitment.canonicalPayload,
+        salt: commitment.salt,
+        sha256Commitment: commitment.commitment,
+      },
+    };
+  }
+
+  async prepareDeliverableEvidenceTransaction(params: {
+    slug: string;
+    actorAddress: string;
+    summary: string;
+    deliveryUrl: string;
+    deliverableCount: number;
+  }) {
+    const [agreement] = await db
+      .select()
+      .from(agreements)
+      .where(eq(agreements.slug, params.slug))
+      .limit(1);
+
+    if (!agreement || !agreement.escrowContractId) {
+      throw new DomainRuleError('ESCROW_NOT_READY', 'Custodia no activa.', 409);
+    }
+
+    const milestoneRows = await db
+      .select()
+      .from(milestones)
+      .where(eq(milestones.agreementId, agreement.id))
+      .orderBy(asc(milestones.index));
+
+    assertCanSubmitMilestoneEvidence(
+      agreement,
+      milestoneRows,
+      1,
+      params.actorAddress
+    );
+
+    if (!params.summary.trim() || params.summary.trim().length < 8) {
+      throw new DomainRuleError(
+        'INVALID_EVIDENCE_SUMMARY',
+        'Describe el entregable fotográfico registrado (mínimo 8 caracteres).',
+        400
+      );
+    }
+
+    const commitment = createSaltedCommitment({
+      agreementSlug: agreement.slug,
+      engagementId: agreement.engagementId,
+      milestoneIndex: 1,
+      verificationMethod: 'photo_delivery_sha256',
+      providerAddress: params.actorAddress,
+      deliverableCount: params.deliverableCount,
+      deliveryUrlDigest: crypto
+        .createHash('sha256')
+        .update(params.deliveryUrl.trim(), 'utf8')
+        .digest('hex'),
+      summaryDigest: crypto
+        .createHash('sha256')
+        .update(params.summary.trim(), 'utf8')
+        .digest('hex'),
+    });
+
+    const prepared = await this.escrowPort.prepareUpdateMilestoneStatus({
+      contractId: agreement.escrowContractId,
+      serviceProviderAddress: params.actorAddress,
+      milestoneIndex: 1,
+      newStatus: 'evidence_submitted',
+      evidenceCommitmentHash: commitment.commitment,
+    });
+
+    return {
+      ...prepared,
+      pendingEvidence: {
+        milestoneIndex: 1,
+        verificationMethod: 'photo_delivery_sha256',
+        summary: params.summary.trim(),
+        deliveryUrl: params.deliveryUrl.trim() || null,
+        deliverableCount: params.deliverableCount,
+        canonicalPayload: commitment.canonicalPayload,
+        salt: commitment.salt,
+        sha256Commitment: commitment.commitment,
+      },
+    };
+  }
+
+  async prepareApproveTransaction(params: {
+    slug: string;
+    actorAddress: string;
+    milestoneIndex: number;
+  }) {
+    const [agreement] = await db
+      .select()
+      .from(agreements)
+      .where(eq(agreements.slug, params.slug))
+      .limit(1);
+
+    if (!agreement || !agreement.escrowContractId) {
+      throw new DomainRuleError('ESCROW_NOT_READY', 'Custodia no activa.', 409);
+    }
+
+    const milestoneRows = await db
+      .select()
+      .from(milestones)
+      .where(eq(milestones.agreementId, agreement.id))
+      .orderBy(asc(milestones.index));
+
+    assertCanApproveMilestone(
+      agreement,
+      milestoneRows,
+      params.milestoneIndex,
+      params.actorAddress
+    );
+
+    return this.escrowPort.prepareApproveMilestone({
+      contractId: agreement.escrowContractId,
+      approverAddress: params.actorAddress,
+      milestoneIndex: params.milestoneIndex,
+    });
+  }
+
+  async prepareReleaseTransaction(params: {
+    slug: string;
+    actorAddress: string;
+    milestoneIndex: number;
+  }) {
+    const [agreement] = await db
+      .select()
+      .from(agreements)
+      .where(eq(agreements.slug, params.slug))
+      .limit(1);
+
+    if (
+      !agreement ||
+      !agreement.escrowContractId ||
+      !agreement.escrowProtocolFeeAddress
+    ) {
+      throw new DomainRuleError('ESCROW_NOT_READY', 'Custodia no activa.', 409);
+    }
+
+    const milestoneRows = await db
+      .select()
+      .from(milestones)
+      .where(eq(milestones.agreementId, agreement.id))
+      .orderBy(asc(milestones.index));
+
+    assertCanReleaseMilestone(
+      agreement,
+      milestoneRows,
+      params.milestoneIndex,
+      params.actorAddress
+    );
+
+    return this.escrowPort.prepareReleaseMilestone({
+      contractId: agreement.escrowContractId,
+      releaseSignerAddress: params.actorAddress,
+      protocolFeeAddress: agreement.escrowProtocolFeeAddress,
+      milestoneIndex: params.milestoneIndex,
+    });
+  }
+
+  async confirmAndPersistSignedOperation(params: {
+    slug: string;
+    actorAddress: string;
+    signedXdr: string;
+    operationType:
+      | 'fund_escrow'
+      | 'milestone_checkin'
+      | 'milestone_evidence'
+      | 'milestone_approve'
+      | 'milestone_release';
+    milestoneIndex?: number;
+    pendingEvidence?: {
+      milestoneIndex: number;
+      verificationMethod: string;
+      summary: string;
+      deliveryUrl: string | null;
+      deliverableCount: number | null;
+      canonicalPayload: string;
+      salt: string;
+      sha256Commitment: string;
+    };
+  }) {
+    const [agreement] = await db
+      .select()
+      .from(agreements)
+      .where(eq(agreements.slug, params.slug))
+      .limit(1);
+
+    if (!agreement || !agreement.escrowContractId) {
+      throw new DomainRuleError('ESCROW_NOT_READY', 'Custodia no activa.', 409);
+    }
+
+    const milestoneRows = await db
+      .select()
+      .from(milestones)
+      .where(eq(milestones.agreementId, agreement.id))
+      .orderBy(asc(milestones.index));
+
+    // Re-validate state & authorization right before broadcasting to Stellar RPC
+    if (params.operationType === 'fund_escrow') {
+      assertCanFundAgreement(agreement, params.actorAddress);
+    } else if (
+      params.operationType === 'milestone_checkin' ||
+      params.operationType === 'milestone_evidence'
+    ) {
+      const idx = params.operationType === 'milestone_checkin' ? 0 : 1;
+      assertCanSubmitMilestoneEvidence(
+        agreement,
+        milestoneRows,
+        idx,
+        params.actorAddress
+      );
+    } else if (params.operationType === 'milestone_approve') {
+      if (params.milestoneIndex === undefined) {
+        throw new DomainRuleError('MISSING_MILESTONE', 'Falta índice de hito.', 400);
+      }
+      assertCanApproveMilestone(
+        agreement,
+        milestoneRows,
+        params.milestoneIndex,
+        params.actorAddress
+      );
+    } else if (params.operationType === 'milestone_release') {
+      if (params.milestoneIndex === undefined) {
+        throw new DomainRuleError('MISSING_MILESTONE', 'Falta índice de hito.', 400);
+      }
+      assertCanReleaseMilestone(
+        agreement,
+        milestoneRows,
+        params.milestoneIndex,
+        params.actorAddress
+      );
+    }
+
+    const receipt = await this.escrowPort.submitSignedTransaction({
+      signedXdr: params.signedXdr,
+      contractId: agreement.escrowContractId,
+      expectedSigner: params.actorAddress,
+    });
+
+    await db.transaction(async (tx) => {
+      let txAmountUsdc: string | null = null;
+
+      if (params.operationType === 'fund_escrow') {
+        txAmountUsdc = agreement.totalAmountUsdc;
+        await tx
+          .update(agreements)
+          .set({ status: 'funded_active', updatedAt: new Date() })
+          .where(eq(agreements.id, agreement.id));
+      } else if (
+        (params.operationType === 'milestone_checkin' ||
+          params.operationType === 'milestone_evidence') &&
+        params.pendingEvidence
+      ) {
+        const idx = params.pendingEvidence.milestoneIndex;
+        const targetM = milestoneRows.find((m) => m.index === idx);
+        if (targetM) {
+          await tx
+            .update(milestones)
+            .set({
+              status: 'evidence_submitted',
+              evidenceCommitmentHash: params.pendingEvidence.sha256Commitment,
+            })
+            .where(eq(milestones.id, targetM.id));
+        }
+
+        await tx.insert(evidenceRecords).values({
+          agreementId: agreement.id,
+          milestoneIndex: idx,
+          submittedByAddress: params.actorAddress,
+          verificationMethod: params.pendingEvidence.verificationMethod,
+          summary: params.pendingEvidence.summary,
+          deliveryUrl: params.pendingEvidence.deliveryUrl,
+          deliverableCount: params.pendingEvidence.deliverableCount,
+          canonicalPayload: params.pendingEvidence.canonicalPayload,
+          salt: params.pendingEvidence.salt,
+          sha256Commitment: params.pendingEvidence.sha256Commitment,
+          onChainTxHash: receipt.txHash,
+        });
+      } else if (
+        params.operationType === 'milestone_approve' &&
+        params.milestoneIndex !== undefined
+      ) {
+        const targetM = milestoneRows.find(
+          (m) => m.index === params.milestoneIndex
+        );
+        if (targetM) {
+          await tx
+            .update(milestones)
+            .set({
+              status: 'approved',
+              approvedAt: new Date(),
+            })
+            .where(eq(milestones.id, targetM.id));
+        }
+      } else if (
+        params.operationType === 'milestone_release' &&
+        params.milestoneIndex !== undefined
+      ) {
+        const targetM = milestoneRows.find(
+          (m) => m.index === params.milestoneIndex
+        );
+        if (targetM) {
+          txAmountUsdc = targetM.amountUsdc;
+          // 1.0% platform fee + 0.3% TW protocol fee = 98.7% net to provider
+          const grossStroops = parseUsdcToStroops(targetM.amountUsdc);
+          const netStroops = (grossStroops * 9870n) / 10000n;
+          await tx
+            .update(milestones)
+            .set({
+              status: 'released',
+              releasedAt: new Date(),
+              releasedNetAmountUsdc: formatStroopsToUsdc(netStroops),
+            })
+            .where(eq(milestones.id, targetM.id));
+        }
+
+        const otherReleased = milestoneRows
+          .filter((m) => m.index !== params.milestoneIndex)
+          .every((m) => m.status === 'released');
+
+        await tx
+          .update(agreements)
+          .set({
+            status: otherReleased ? 'completed' : 'milestone_1_released',
+            updatedAt: new Date(),
+          })
+          .where(eq(agreements.id, agreement.id));
+      }
+
+      await tx.insert(escrowTransactions).values({
+        agreementId: agreement.id,
+        contractId: receipt.contractId,
+        txHash: receipt.txHash,
+        ledger: receipt.ledger,
+        operationType: params.operationType,
+        milestoneIndex: params.milestoneIndex ?? params.pendingEvidence?.milestoneIndex ?? null,
+        signerAddress: params.actorAddress,
+        amountUsdc: txAmountUsdc,
+        feeSponsored: receipt.feeSponsored,
+        receiptSummaryJson: JSON.stringify({
+          operationType: params.operationType,
+          onChainBalanceAfterUsdc: receipt.onChainBalanceUsdc,
+          feeSponsored: receipt.feeSponsored,
+        }),
+      });
+    });
+
+    return this.getAgreementPublicView(params.slug, params.actorAddress);
+  }
+}
+
+export const agreementService = new AgreementService();
