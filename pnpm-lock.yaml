@@ -14,6 +14,9 @@ importers:
       '@stellar/stellar-sdk':
         specifier: ^17.5.0
         version: 17.5.0
+      '@trustless-work/escrow-js':
+        specifier: 1.0.0-beta.4
+        version: 1.0.0-beta.4
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
@@ -1748,6 +1751,10 @@ packages:
     resolution: {integrity: sha512-ctYcledlp3PRTeQluR2JG5t9eeGa678kUIZjR+1/vPgjM3D1Hd/54BY0is1SytkG3LXb0MDvi0OKpP5ZG+fSFw==}
     peerDependencies:
       tslib: ^2.6.2
+
+  '@trustless-work/escrow-js@1.0.0-beta.4':
+    resolution: {integrity: sha512-6jcgSWi/RFHMbYK22mKiS0mFnUcgfFmuZlIXR/H+EIpwCgXKBU1PZBhNeSBiWcVgZ4MHIhQRAlTshVf70UobDA==}
+    engines: {node: '>=18'}
 
   '@twind/core@1.1.3':
     resolution: {integrity: sha512-/B/aNFerMb2IeyjSJy3SJxqVxhrT77gBDknLMiZqXIRr4vNJqiuhx7KqUSRzDCwUmyGuogkamz+aOLzN6MeSLw==}
@@ -5496,6 +5503,8 @@ snapshots:
     transitivePeerDependencies:
       - bufferutil
       - utf-8-validate
+
+  '@trustless-work/escrow-js@1.0.0-beta.4': {}
 
   '@twind/core@1.1.3(typescript@5.9.3)':
     dependencies:

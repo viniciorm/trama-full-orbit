@@ -1,3 +1,16 @@
+export type EscrowIntegrationRoute =
+  | 'trustless-work-sdk-v2'
+  | 'soroban-rpc-direct';
+
+export type EscrowOperationType =
+  | 'deploy_escrow'
+  | 'fund_escrow'
+  | 'milestone_checkin'
+  | 'milestone_evidence'
+  | 'milestone_approve'
+  | 'milestone_release'
+  | 'milestone_approve_and_release';
+
 export interface EscrowMilestoneDefinition {
   index: number;
   description: string;
@@ -7,10 +20,12 @@ export interface EscrowMilestoneDefinition {
 
 export interface ProvisionEscrowInput {
   engagementId: string;
+  slug?: string;
   title: string;
   agreementCommitmentHash: string;
   clientAddress: string;
   providerAddress: string;
+  platformFeeBps?: number;
   milestones: [EscrowMilestoneDefinition, EscrowMilestoneDefinition];
 }
 
@@ -18,23 +33,29 @@ export interface ProvisionedEscrowResult {
   contractId: string;
   adminAddress: string;
   resolverAddress: string;
-  protocolFeeAddress: string;
+  protocolFeeAddress: string | null;
   deployTxHash: string;
   deployLedger: number;
   initTxHash?: string;
   initLedger?: number;
+  routeUsed: EscrowIntegrationRoute;
 }
 
 export interface PreparedEscrowTx {
   unsignedXdr: string;
   contractId: string;
-  operationType:
-    | 'fund_escrow'
-    | 'milestone_checkin'
-    | 'milestone_evidence'
-    | 'milestone_approve'
-    | 'milestone_release';
+  /**
+   * Contract invoked directly by `InvokeHostFunction` in `unsignedXdr`.
+   * Equal to `contractId` for all operations except SDK Factory `deploy_escrow`
+   * (where the invoked contract is the official Trustless Work V2 Factory).
+   */
+  invocationTargetContractId: string;
+  operationType: EscrowOperationType;
   expectedSigner: string;
+  routeUsed: EscrowIntegrationRoute;
+  adminAddress?: string;
+  resolverAddress?: string;
+  extractedProtocolFeeAddress?: string | null;
 }
 
 export interface SubmittedEscrowReceipt {
@@ -43,12 +64,27 @@ export interface SubmittedEscrowReceipt {
   contractId: string;
   feeSponsored: boolean;
   onChainBalanceUsdc: string;
+  routeUsed: EscrowIntegrationRoute;
+  indexerLagging?: boolean;
+  alreadyConfirmedOnChain?: boolean;
+  extractedProtocolFeeAddress?: string | null;
+}
+
+export interface OfficialIndexerSnapshot {
+  available: boolean;
+  indexedInBackofficeMine: boolean;
+  status: string | null;
+  balanceUsdc: string | null;
+  eventsCount: number;
+  engagementId: string | null;
 }
 
 export interface OnChainEscrowState {
   contractId: string;
   engagementId: string;
   balanceUsdc: string;
+  platformFeeBps?: number;
+  viewerUrl: string;
   milestones: Array<{
     index: number;
     amountUsdc: string;
@@ -59,9 +95,12 @@ export interface OnChainEscrowState {
     released: boolean;
     receiver: string;
   }>;
+  officialIndexer?: OfficialIndexerSnapshot;
 }
 
 export interface EscrowPort {
+  isOfficialSdkConfigured(): boolean;
+  prepareDeployEscrow?(input: ProvisionEscrowInput): Promise<PreparedEscrowTx>;
   ensureEscrowDeployed(input: ProvisionEscrowInput): Promise<ProvisionedEscrowResult>;
   prepareFundEscrow(params: {
     contractId: string;
@@ -80,16 +119,25 @@ export interface EscrowPort {
     approverAddress: string;
     milestoneIndex: number;
   }): Promise<PreparedEscrowTx>;
+  prepareApproveAndReleaseMilestone(params: {
+    contractId: string;
+    signerAddress: string;
+    protocolFeeAddress?: string | null;
+    milestoneIndex: number;
+  }): Promise<PreparedEscrowTx>;
   prepareReleaseMilestone(params: {
     contractId: string;
     releaseSignerAddress: string;
-    protocolFeeAddress: string;
+    protocolFeeAddress?: string | null;
     milestoneIndex: number;
   }): Promise<PreparedEscrowTx>;
   submitSignedTransaction(params: {
     signedXdr: string;
     contractId: string;
+    invocationTargetContractId?: string;
+    operationType?: EscrowOperationType;
     expectedSigner: string;
+    preferOfficialSdkSubmit?: boolean;
   }): Promise<SubmittedEscrowReceipt>;
   getOnChainEscrowState(contractId: string): Promise<OnChainEscrowState>;
 }
