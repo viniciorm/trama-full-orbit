@@ -236,10 +236,10 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
         502
       );
     }
-    return spec.funcResToNative('get_escrow', sim.result.retval) as Record<
-      string,
-      unknown
-    >;
+    const decoded = spec.funcResToNative('get_escrow', sim.result.retval) as {
+      unwrap?: () => Record<string, unknown>;
+    } & Record<string, unknown>;
+    return typeof decoded.unwrap === 'function' ? decoded.unwrap() : decoded;
   }
 
   private async readUsdcContractBalanceStroops(contractId: string): Promise<bigint> {
@@ -586,8 +586,8 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
     const hasValidSig = innerTx.signatures.some((sig) => {
       try {
         return expectedKeypair.verify(
-          txHashBytes,
-          Buffer.from(sig.signature.toXDR('raw'))
+          Buffer.from(txHashBytes),
+          Buffer.from(sig.signature.value)
         );
       } catch {
         return false;

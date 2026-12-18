@@ -22,11 +22,24 @@ declare global {
 let kitInitialized = false;
 
 async function ensureStellarWalletsKit() {
-  const swk = await import('@creit-tech/stellar-wallets-kit');
-  const utils = await import('@creit-tech/stellar-wallets-kit/modules/utils');
+  const [swk, varialMod, albedoMod, xbullMod, lobstrMod, rabetMod] =
+    await Promise.all([
+      import('@creit-tech/stellar-wallets-kit'),
+      import('@creit-tech/stellar-wallets-kit/modules/varial'),
+      import('@creit-tech/stellar-wallets-kit/modules/albedo'),
+      import('@creit-tech/stellar-wallets-kit/modules/xbull'),
+      import('@creit-tech/stellar-wallets-kit/modules/lobstr'),
+      import('@creit-tech/stellar-wallets-kit/modules/rabet'),
+    ]);
   if (!kitInitialized) {
     swk.StellarWalletsKit.init({
-      modules: utils.defaultModules(),
+      modules: [
+        new varialMod.VarialModule(),
+        new albedoMod.AlbedoModule(),
+        new xbullMod.xBullModule(),
+        new lobstrMod.LobstrModule(),
+        new rabetMod.RabetModule(),
+      ],
       network: swk.Networks.TESTNET,
     });
     kitInitialized = true;

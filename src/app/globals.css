@@ -14,6 +14,8 @@
   --amber: #d97706;
   --amber-soft: #fffbeb;
   --amber-border: #fde68a;
+  --font-manrope: "Manrope", system-ui, -apple-system, sans-serif;
+  --font-inter: "Inter", system-ui, -apple-system, sans-serif;
 }
 
 body {

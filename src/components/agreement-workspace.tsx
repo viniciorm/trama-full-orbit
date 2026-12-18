@@ -1387,7 +1387,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                       Compromiso: {ev.sha256Commitment}
                     </p>
                     {ev.onChainTxHash && (
-                      <p className="mt-1 font-mono text-[11px] text-[#059669]">
+                      <p className="mt-1 break-all font-mono text-[11px] text-[#059669]">
                         Tx anclada: {ev.onChainTxHash}
                       </p>
                     )}
@@ -1421,7 +1421,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                           ? ` (Hito ${tx.milestoneIndex + 1})`
                           : ''}
                       </p>
-                      <p className="mt-0.5 font-mono text-[11px] text-[#64748B]">
+                      <p className="mt-0.5 break-all font-mono text-[11px] text-[#64748B]">
                         Tx: {tx.txHash}
                       </p>
                       <p className="mt-0.5 text-[11px] text-[#64748B]">
