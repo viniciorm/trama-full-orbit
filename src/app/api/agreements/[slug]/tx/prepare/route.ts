@@ -1,0 +1,90 @@
+import { NextRequest, NextResponse } from 'next/server';
+import { DomainRuleError } from '@/core/domain/state-machine';
+import { agreementService } from '@/core/services/agreement-service';
+import { handleApiError } from '@/lib/api-error';
+
+export async function POST(
+  request: NextRequest,
+  context: { params: Promise<{ slug: string }> }
+) {
+  try {
+    const { slug } = await context.params;
+    const body = (await request.json()) as {
+      action:
+        | 'fund_escrow'
+        | 'milestone_checkin'
+        | 'milestone_evidence'
+        | 'milestone_approve'
+        | 'milestone_release';
+      actorAddress: string;
+      milestoneIndex?: number;
+      checkinMode?: 'pin' | 'qr';
+      checkinCode?: string;
+      checkinNote?: string;
+      summary?: string;
+      deliveryUrl?: string;
+      deliverableCount?: number;
+    };
+
+    const actorAddress = body.actorAddress?.trim() || '';
+
+    if (body.action === 'fund_escrow') {
+      const prepared = await agreementService.prepareFundingTransaction(
+        slug,
+        actorAddress
+      );
+      return NextResponse.json(prepared);
+    }
+
+    if (body.action === 'milestone_checkin') {
+      const prepared = await agreementService.prepareCheckinTransaction({
+        slug,
+        actorAddress,
+        mode: body.checkinMode === 'qr' ? 'qr' : 'pin',
+        codeValue: body.checkinCode || '',
+        checkinNote: body.checkinNote,
+      });
+      return NextResponse.json(prepared);
+    }
+
+    if (body.action === 'milestone_evidence') {
+      const prepared =
+        await agreementService.prepareDeliverableEvidenceTransaction({
+          slug,
+          actorAddress,
+          summary: body.summary || '',
+          deliveryUrl: body.deliveryUrl || '',
+          deliverableCount: Number(body.deliverableCount || 0),
+        });
+      return NextResponse.json(prepared);
+    }
+
+    if (body.action === 'milestone_approve') {
+      if (body.milestoneIndex === undefined) {
+        throw new DomainRuleError('MISSING_MILESTONE', 'Falta índice de hito.', 400);
+      }
+      const prepared = await agreementService.prepareApproveTransaction({
+        slug,
+        actorAddress,
+        milestoneIndex: body.milestoneIndex,
+      });
+      return NextResponse.json(prepared);
+    }
+
+    if (body.action === 'milestone_release') {
+      if (body.milestoneIndex === undefined) {
+        throw new DomainRuleError('MISSING_MILESTONE', 'Falta índice de hito.', 400);
+      }
+      const prepared = await agreementService.prepareReleaseTransaction({
+        slug,
+        actorAddress,
+        milestoneIndex: body.milestoneIndex,
+      });
+      return NextResponse.json(prepared);
+    }
+
+    throw new DomainRuleError('UNKNOWN_ACTION', 'Operación no soportada.', 400);
+  } catch (error) {
+    return handleApiError(error);
+  }
+}

@@ -585,7 +585,10 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
     const txHashBytes = innerTx.hash();
     const hasValidSig = innerTx.signatures.some((sig) => {
       try {
-        return expectedKeypair.verify(txHashBytes, Buffer.from(sig.signature()));
+        return expectedKeypair.verify(
+          txHashBytes,
+          Buffer.from(sig.signature.toXDR('raw'))
+        );
       } catch {
         return false;
       }
@@ -601,9 +604,15 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
 
     // Verify target contract inside InvokeHostFunction matches this agreement's escrowContractId
     const invokeOp = innerTx.operations[0] as StellarSdk.Operation.InvokeHostFunction;
-    const invokeArgs = invokeOp.func.invokeContract();
+    if (invokeOp.func.type !== 'hostFunctionTypeInvokeContract') {
+      throw new DomainRuleError(
+        'XDR_OPERATION_FORBIDDEN',
+        'Solo se permiten invocaciones al contrato de custodia del acuerdo.',
+        403
+      );
+    }
     const invokedContractId = StellarSdk.Address.fromScAddress(
-      invokeArgs.contractAddress()
+      invokeOp.func.value.contractAddress
     ).toString();
 
     if (invokedContractId !== params.contractId) {

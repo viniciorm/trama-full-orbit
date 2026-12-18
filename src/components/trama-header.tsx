@@ -1,0 +1,226 @@
+'use client';
+
+import React, { useState } from 'react';
+import Link from 'next/link';
+import {
+  CheckCircle2,
+  ChevronDown,
+  LogOut,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  Sparkles,
+  Wallet,
+} from 'lucide-react';
+import { useWallet } from './wallet-provider';
+
+function shortAddress(addr: string): string {
+  return `${addr.slice(0, 5)}…${addr.slice(-4)}`;
+}
+
+export function TramaHeader() {
+  const {
+    session,
+    readiness,
+    loadingReadiness,
+    busyAction,
+    connect,
+    disconnect,
+    refreshReadiness,
+    prepareTestnetAccount,
+  } = useWallet();
+  const [openMenu, setOpenMenu] = useState(false);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  const handleConnect = async () => {
+    setErrorMsg(null);
+    try {
+      await connect();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'No se pudo conectar la billetera.'
+      );
+    }
+  };
+
+  const handlePrepare = async (amount?: string) => {
+    setErrorMsg(null);
+    try {
+      await prepareTestnetAccount(amount);
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Error al preparar cuenta en Testnet.'
+      );
+    }
+  };
+
+  const formattedUsdc = readiness
+    ? Number(readiness.usdcBalance).toFixed(2)
+    : '0.00';
+
+  return (
+    <header className="sticky top-0 z-30 border-b border-[#E2E8F0] bg-white/95 backdrop-blur">
+      <div className="mx-auto flex max-w-5xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+        <div className="flex items-center gap-3">
+          <Link href="/" className="flex items-center gap-2.5">
+            <span className="flex h-9 w-9 items-center justify-center rounded-lg bg-[#059669] text-white shadow-xs">
+              <ShieldCheck className="h-5 w-5" />
+            </span>
+            <div>
+              <span className="font-heading block text-lg font-bold tracking-tight text-[#0F172A]">
+                TRAMA
+              </span>
+              <span className="hidden text-[11px] font-medium text-[#64748B] sm:block">
+                Acuerdos y pagos protegidos
+              </span>
+            </div>
+          </Link>
+          <span className="rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#059669]">
+            Testnet
+          </span>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Link
+            href="/nuevo"
+            className="hidden items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-xs font-semibold text-[#0F172A] transition hover:bg-[#F8FAF9] sm:inline-flex"
+          >
+            <Plus className="h-3.5 w-3.5 text-[#059669]" />
+            Nuevo acuerdo
+          </Link>
+
+          {!session ? (
+            <button
+              type="button"
+              onClick={handleConnect}
+              data-testid="connect-wallet-btn"
+              className="inline-flex min-h-[40px] items-center gap-2 rounded-lg bg-[#059669] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#047857]"
+            >
+              <Wallet className="h-4 w-4" />
+              Conectar cuenta
+            </button>
+          ) : (
+            <div className="relative">
+              <button
+                type="button"
+                onClick={() => setOpenMenu((v) => !v)}
+                data-testid="connected-account-btn"
+                className="inline-flex min-h-[40px] items-center gap-2 rounded-lg border border-[#E2E8F0] bg-white px-3 py-1.5 text-xs font-semibold text-[#0F172A] transition hover:bg-[#F8FAF9]"
+              >
+                <span className="h-2 w-2 rounded-full bg-[#059669]" />
+                <span className="tabular-nums font-semibold text-[#059669]">
+                  {formattedUsdc} USDC
+                </span>
+                <span className="text-[#64748B]">·</span>
+                <span className="font-mono text-[11px] text-[#475569]">
+                  {shortAddress(session.address)}
+                </span>
+                <ChevronDown className="h-3.5 w-3.5 text-[#64748B]" />
+              </button>
+
+              {openMenu && (
+                <div className="absolute right-0 mt-2 w-80 rounded-2xl border border-[#E2E8F0] bg-white p-4 shadow-lg">
+                  <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
+                    <div>
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
+                        Cuenta conectada
+                      </p>
+                      <p className="mt-0.5 font-mono text-xs font-medium text-[#0F172A]">
+                        {shortAddress(session.address)}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void refreshReadiness()}
+                      className="rounded-lg border border-[#E2E8F0] p-1.5 text-[#64748B] hover:text-[#0F172A]"
+                      title="Actualizar saldo"
+                    >
+                      <RefreshCw
+                        className={`h-3.5 w-3.5 ${loadingReadiness ? 'animate-spin' : ''}`}
+                      />
+                    </button>
+                  </div>
+
+                  <div className="mt-3 rounded-xl bg-[#F8FAF9] p-3">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-[#475569]">Saldo disponible</span>
+                      <span className="tabular-nums font-bold text-[#0F172A]">
+                        {formattedUsdc} USDC
+                      </span>
+                    </div>
+                    <div className="mt-1.5 flex items-center justify-between text-[11px]">
+                      <span className="text-[#64748B]">Recepción USDC</span>
+                      {readiness?.hasUsdcTrustline ? (
+                        <span className="inline-flex items-center gap-1 font-semibold text-[#059669]">
+                          <CheckCircle2 className="h-3 w-3" /> Habilitada
+                        </span>
+                      ) : (
+                        <span className="font-semibold text-[#D97706]">
+                          Requiere activación
+                        </span>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="mt-3 space-y-2">
+                    {!readiness?.hasUsdcTrustline && (
+                      <button
+                        type="button"
+                        disabled={Boolean(busyAction)}
+                        onClick={() => void handlePrepare()}
+                        className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#059669] px-3 py-2 text-xs font-semibold text-white hover:bg-[#047857] disabled:opacity-50"
+                      >
+                        <Sparkles className="h-3.5 w-3.5" />
+                        Activar recepción de USDC (Testnet)
+                      </button>
+                    )}
+
+                    <button
+                      type="button"
+                      disabled={Boolean(busyAction)}
+                      onClick={() => void handlePrepare('5')}
+                      className="flex w-full items-center justify-center gap-1.5 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-2 text-xs font-semibold text-[#059669] hover:bg-[#D1FAE5] disabled:opacity-50"
+                    >
+                      <Sparkles className="h-3.5 w-3.5" />
+                      Obtener +5.00 USDC de prueba
+                    </button>
+
+                    {busyAction && (
+                      <p className="text-center text-[11px] font-medium text-[#059669]">
+                        {busyAction}
+                      </p>
+                    )}
+
+                    {errorMsg && (
+                      <p className="rounded-lg bg-red-50 p-2 text-[11px] text-red-700">
+                        {errorMsg}
+                      </p>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setOpenMenu(false);
+                      void disconnect();
+                    }}
+                    className="mt-3 flex w-full items-center justify-center gap-1.5 border-t border-[#E2E8F0] pt-3 text-xs font-medium text-[#64748B] hover:text-red-600"
+                  >
+                    <LogOut className="h-3.5 w-3.5" />
+                    Desconectar cuenta
+                  </button>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {errorMsg && !openMenu && (
+        <div className="border-t border-red-200 bg-red-50 px-4 py-2 text-center text-xs text-red-700">
+          {errorMsg}
+        </div>
+      )}
+    </header>
+  );
+}
