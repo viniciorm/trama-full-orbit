@@ -9,6 +9,8 @@ out/
 build/
 dist/
 coverage/
+next-env.d.ts
+*.tsbuildinfo
 
 # Environment variables, secrets & credentials (NEVER COMMIT)
 .env
