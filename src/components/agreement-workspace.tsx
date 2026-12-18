@@ -38,11 +38,26 @@ interface AgreementViewPayload {
     clientAddress: string;
     providerAddress: string | null;
     totalAmountUsdc: string;
+    platformFeeBps?: number;
     referenceClpRate: string | null;
     agreementCommitmentHash: string;
     status: string;
     escrowContractId: string | null;
+    escrowIntegrationMode?: string;
+    escrowProtocolFeeAddress?: string | null;
+    trustlessWorkViewerUrl?: string | null;
+    contractExplorerUrl?: string | null;
     createdAt: string;
+  };
+  feePolicy?: {
+    protocolFeePercentLabel: string;
+    protocolFeeBps: number;
+    protocolFeeTotalUsdc: string;
+    platformFeePercentLabel: string;
+    platformFeeBps: number;
+    platformFeeTotalUsdc: string;
+    estimatedNetProviderTotalUsdc: string;
+    isTestReferenceValue: boolean;
   };
   milestones: Array<{
     id: string;
@@ -51,6 +66,9 @@ interface AgreementViewPayload {
     description: string;
     verificationType: 'checkin_pin_qr' | 'deliverable_evidence';
     amountUsdc: string;
+    estimatedNetUsdc?: string;
+    protocolFeeUsdc?: string;
+    platformFeeUsdc?: string;
     status: 'pending' | 'evidence_submitted' | 'approved' | 'released';
     evidenceCommitmentHash: string | null;
     approvedAt: string | null;
@@ -80,8 +98,10 @@ interface AgreementViewPayload {
     signerAddress: string;
     amountUsdc: string | null;
     feeSponsored: boolean;
+    routeUsed?: string;
     explorerUrl: string;
     contractExplorerUrl: string;
+    trustlessWorkViewerUrl?: string;
     createdAt: string;
   }>;
   guidance: {
@@ -104,6 +124,7 @@ interface LiveOnChainState {
   contractId: string;
   engagementId: string;
   balanceUsdc: string;
+  viewerUrl?: string;
   milestones: Array<{
     index: number;
     amountUsdc: string;
@@ -114,6 +135,14 @@ interface LiveOnChainState {
     released: boolean;
     receiver: string;
   }>;
+  officialIndexer?: {
+    available: boolean;
+    indexedInBackofficeMine: boolean;
+    status: string | null;
+    balanceUsdc: string | null;
+    eventsCount: number;
+    engagementId: string | null;
+  };
 }
 
 const OP_LABELS: Record<string, string> = {
@@ -122,6 +151,8 @@ const OP_LABELS: Record<string, string> = {
   fund_escrow: 'Depósito de fondos USDC en custodia',
   milestone_checkin: 'Registro verificable de Check-in presencial (Hito 1)',
   milestone_approve: 'Aprobación de cumplimiento de hito',
+  milestone_approve_and_release:
+    'Aprobación y liberación combinada de pago (1 firma)',
   milestone_release: 'Liberación de pago en USDC al prestador',
   milestone_evidence: 'Registro de evidencia fotográfica SHA-256 (Hito 2)',
 };
@@ -294,50 +325,79 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
 
     setActionBusy(busyLabel);
     try {
-      // 1. Prepare unsigned XDR
-      const prepRes = await fetch(
-        `/api/agreements/${encodeURIComponent(slug)}/tx/prepare`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            ...preparePayload,
-            actorAddress: session.address,
-            milestoneIndex,
-          }),
-        }
-      );
-      const prepBody = await prepRes.json();
-      if (!prepRes.ok) {
-        throw new Error(
-          prepBody.error?.message || 'No se pudo preparar la operación.'
+      // 1. Prepare unsigned XDR (via @trustless-work/escrow-js primary route)
+      const runSinglePrepareSignSubmit = async (
+        payload: Record<string, unknown>,
+        stepLabelPrefix = ''
+      ) => {
+        const prepRes = await fetch(
+          `/api/agreements/${encodeURIComponent(slug)}/tx/prepare`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              ...payload,
+              actorAddress: session.address,
+              milestoneIndex,
+            }),
+          }
         );
-      }
-
-      // 2. Sign client-side via WalletAuthPort
-      setActionBusy('Esperando confirmación en tu billetera...');
-      const signedXdr = await signTransaction(prepBody.unsignedXdr);
-
-      // 3. Submit to Stellar Testnet RPC & persist verifiable receipt in PostgreSQL
-      setActionBusy('Confirmando transacción en Stellar Testnet...');
-      const subRes = await fetch(
-        `/api/agreements/${encodeURIComponent(slug)}/tx/submit`,
-        {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            actorAddress: session.address,
-            signedXdr,
-            operationType: prepBody.operationType,
-            milestoneIndex,
-            pendingEvidence: prepBody.pendingEvidence,
-          }),
+        const prepBody = await prepRes.json();
+        if (!prepRes.ok) {
+          throw new Error(
+            prepBody.error?.message || 'No se pudo preparar la operación.'
+          );
         }
-      );
-      const subBody = await subRes.json();
-      if (!subRes.ok) {
-        throw new Error(
-          subBody.error?.message || 'La red rechazó la operación.'
+
+        setActionBusy(
+          `${stepLabelPrefix}Esperando confirmación en tu billetera...`
+        );
+        const signedXdr = await signTransaction(prepBody.unsignedXdr);
+
+        setActionBusy(
+          `${stepLabelPrefix}Confirmando transacción en Stellar Testnet...`
+        );
+        const subRes = await fetch(
+          `/api/agreements/${encodeURIComponent(slug)}/tx/submit`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              actorAddress: session.address,
+              signedXdr,
+              operationType: prepBody.operationType,
+              predictedContractId: prepBody.contractId,
+              invocationTargetContractId: prepBody.invocationTargetContractId,
+              adminAddress: prepBody.adminAddress,
+              resolverAddress: prepBody.resolverAddress,
+              milestoneIndex,
+              pendingEvidence: prepBody.pendingEvidence,
+            }),
+          }
+        );
+        const subBody = await subRes.json();
+        if (!subRes.ok) {
+          throw new Error(
+            subBody.error?.message || 'La red rechazó la operación.'
+          );
+        }
+        return prepBody.operationType as string;
+      };
+
+      const executedOp = await runSinglePrepareSignSubmit(preparePayload);
+
+      // Seamless 2-step flow when official @trustless-work/escrow-js Factory deploy
+      // completes first (`deploy_escrow`) before `fund_escrow`:
+      if (
+        preparePayload.action === 'fund_escrow' &&
+        executedOp === 'deploy_escrow'
+      ) {
+        setActionBusy(
+          'Paso 2/2: Preparando depósito de USDC en el contrato oficial...'
+        );
+        await runSinglePrepareSignSubmit(
+          { action: 'fund_escrow' },
+          'Paso 2/2 · '
         );
       }
 
@@ -909,10 +969,16 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                           CLP ref.
                         </p>
                       )}
-                      {m.releasedNetAmountUsdc && (
+                      {m.releasedNetAmountUsdc ? (
                         <p className="tabular-nums mt-0.5 text-[11px] font-semibold text-[#059669]">
                           Neto recibido: {m.releasedNetAmountUsdc} USDC
                         </p>
+                      ) : (
+                        m.estimatedNetUsdc && (
+                          <p className="tabular-nums mt-0.5 text-[11px] text-[#64748B]">
+                            Neto est. al liberar: {m.estimatedNetUsdc} USDC
+                          </p>
+                        )
                       )}
                     </div>
                   </div>
@@ -1122,9 +1188,27 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                     </div>
                   )}
 
-                  {/* Steps 7, 8, 10: Client Approve & Release Actions */}
+                  {/* Steps 7, 8, 10: Client Approve & Release Actions (1-Signature Combined + 2-Step Option) */}
                   {canClientApprove && (
-                    <div className="mt-5">
+                    <div className="mt-5 flex flex-col gap-2.5 sm:flex-row">
+                      <button
+                        type="button"
+                        disabled={Boolean(actionBusy)}
+                        onClick={() =>
+                          void executeSignedSorobanFlow(
+                            `Aprobando y liberando ${m.amountUsdc} USDC del Hito ${m.index + 1} en una sola firma...`,
+                            `Hito ${m.index + 1} aprobado y pago de ${m.amountUsdc} USDC liberado en una sola operación.`,
+                            { action: 'milestone_approve_and_release' },
+                            m.index
+                          )
+                        }
+                        data-testid={`approve-and-release-milestone-${m.index}-btn`}
+                        className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-lg bg-[#059669] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#047857] disabled:opacity-60"
+                      >
+                        <ShieldCheck className="h-4 w-4" />
+                        Aprobar y liberar {m.amountUsdc} USDC (1 firma)
+                      </button>
+
                       <button
                         type="button"
                         disabled={Boolean(actionBusy)}
@@ -1137,10 +1221,10 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                           )
                         }
                         data-testid={`approve-milestone-${m.index}-btn`}
-                        className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[#059669] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#047857] disabled:opacity-60"
+                        className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-[#CBD5E1] bg-white px-4 py-2.5 text-xs font-semibold text-[#0F172A] hover:bg-[#F8FAF9] disabled:opacity-60"
                       >
-                        <CheckCircle2 className="h-4 w-4" />
-                        Aprobar Hito {m.index + 1} ({m.amountUsdc} USDC)
+                        <CheckCircle2 className="h-4 w-4 text-[#059669]" />
+                        Solo aprobar hito
                       </button>
                     </div>
                   )}
@@ -1216,6 +1300,41 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                     <dd className="mt-0.5 break-all font-mono text-[11px] text-[#059669]">
                       {shortHash(agreement.escrowContractId, 10, 8)}
                     </dd>
+                    {agreement.trustlessWorkViewerUrl && (
+                      <dd className="mt-1.5">
+                        <a
+                          href={agreement.trustlessWorkViewerUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          data-testid="sidebar-tw-viewer-link"
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#059669] hover:underline"
+                        >
+                          Auditar en Trustless Work Viewer
+                          <ExternalLink className="h-3 w-3" />
+                        </a>
+                      </dd>
+                    )}
+                  </div>
+                )}
+
+                {data.feePolicy && (
+                  <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] p-3">
+                    <dt className="font-semibold text-[#0F172A]">
+                      Desglose transparente al liberar
+                    </dt>
+                    <dd className="mt-1 text-[11px] text-[#475569]">
+                      Protocolo Trustless Work:{' '}
+                      <strong>{data.feePolicy.protocolFeePercentLabel}</strong> (
+                      {data.feePolicy.protocolFeeTotalUsdc} USDC) · Parámetro
+                      configurable prueba TRAMA:{' '}
+                      <strong>{data.feePolicy.platformFeePercentLabel}</strong> (
+                      {data.feePolicy.platformFeeTotalUsdc} USDC, valor referencial
+                      no definitivo).
+                    </dd>
+                    <dd className="tabular-nums mt-1 text-[11px] font-semibold text-[#059669]">
+                      Neto total prestador:{' '}
+                      {data.feePolicy.estimatedNetProviderTotalUsdc} USDC
+                    </dd>
                   </div>
                 )}
               </dl>
@@ -1287,18 +1406,32 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                 </p>
               </div>
               {agreement.escrowContractId && (
-                <button
-                  type="button"
-                  disabled={verifyingChain}
-                  onClick={() => void handleVerifyLiveOnChain()}
-                  data-testid="verify-live-onchain-btn"
-                  className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-3.5 py-2 text-xs font-semibold text-[#059669] hover:bg-[#D1FAE5]"
-                >
-                  <RefreshCw
-                    className={`h-3.5 w-3.5 ${verifyingChain ? 'animate-spin' : ''}`}
-                  />
-                  Consultar contrato en vivo (Stellar RPC)
-                </button>
+                <div className="flex flex-wrap items-center gap-2">
+                  {agreement.trustlessWorkViewerUrl && (
+                    <a
+                      href={agreement.trustlessWorkViewerUrl}
+                      target="_blank"
+                      rel="noreferrer"
+                      data-testid="audit-tw-viewer-btn"
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3.5 py-2 text-xs font-semibold text-[#0F172A] hover:border-[#059669]"
+                    >
+                      Trustless Work Viewer
+                      <ExternalLink className="h-3.5 w-3.5 text-[#059669]" />
+                    </a>
+                  )}
+                  <button
+                    type="button"
+                    disabled={verifyingChain}
+                    onClick={() => void handleVerifyLiveOnChain()}
+                    data-testid="verify-live-onchain-btn"
+                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-3.5 py-2 text-xs font-semibold text-[#059669] hover:bg-[#D1FAE5]"
+                  >
+                    <RefreshCw
+                      className={`h-3.5 w-3.5 ${verifyingChain ? 'animate-spin' : ''}`}
+                    />
+                    Consultar contrato en vivo (Stellar RPC)
+                  </button>
+                </div>
               )}
             </div>
 
@@ -1334,6 +1467,20 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                   <strong>{liveOnChain.balanceUsdc} USDC</strong> · Engagement ID:{' '}
                   <code>{liveOnChain.engagementId}</code>
                 </p>
+                {liveOnChain.officialIndexer?.available && (
+                  <p className="mt-1 text-[11px] text-[#047857]">
+                    Indexador oficial Trustless Work:{' '}
+                    <strong>
+                      {liveOnChain.officialIndexer.indexedInBackofficeMine
+                        ? 'Asociado a TRAMA en BackOffice (scope: mine)'
+                        : 'Indexado en Read Model global'}
+                    </strong>
+                    {liveOnChain.officialIndexer.status
+                      ? ` · Estado API: ${liveOnChain.officialIndexer.status}`
+                      : ''}
+                    {` · Eventos indexados: ${liveOnChain.officialIndexer.eventsCount}`}
+                  </p>
+                )}
                 <div className="mt-2 grid gap-2 sm:grid-cols-2">
                   {liveOnChain.milestones.map((lm) => (
                     <div
@@ -1425,14 +1572,28 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                         Tx: {tx.txHash}
                       </p>
                       <p className="mt-0.5 text-[11px] text-[#64748B]">
-                        Ledger #{tx.ledger} · Firmante: {shortHash(tx.signerAddress, 6, 5)}
+                        Ledger #{tx.ledger} · Firmante:{' '}
+                        {shortHash(tx.signerAddress, 6, 5)} · Vía:{' '}
+                        {tx.routeUsed === 'trustless-work-sdk-v2'
+                          ? 'SDK oficial Trustless Work'
+                          : 'Soroban RPC directo'}
                       </p>
                     </div>
-                    <div className="flex items-center gap-3">
+                    <div className="flex flex-wrap items-center gap-2">
                       {tx.amountUsdc && (
                         <span className="tabular-nums text-sm font-bold text-[#059669]">
                           {tx.amountUsdc} USDC
                         </span>
+                      )}
+                      {tx.trustlessWorkViewerUrl && (
+                        <a
+                          href={tx.trustlessWorkViewerUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 font-semibold text-[#059669] hover:border-[#059669]"
+                        >
+                          TW Viewer <ExternalLink className="h-3 w-3" />
+                        </a>
                       )}
                       <a
                         href={tx.explorerUrl}
