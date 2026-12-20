@@ -10,7 +10,13 @@ export async function GET(
   try {
     const { slug } = await context.params;
     const viewer = request.nextUrl.searchParams.get('viewer');
-    const view = await agreementService.getAgreementPublicView(slug, viewer);
+    const organizerAccessToken = request.headers.get(
+      'x-trama-organizer-token'
+    );
+    const view = await agreementService.getAgreementPublicView(slug, {
+      viewerAddress: viewer,
+      organizerAccessToken,
+    });
 
     let checkinQrDataUrl: string | null = null;
     if (view.organizerCheckinCredentials) {

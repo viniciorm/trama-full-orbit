@@ -3,9 +3,13 @@ import {
   canonicalizeJson,
   createCheckinQrToken,
   createSaltedCommitment,
+  decryptCheckinPinAtRest,
+  encryptCheckinPinAtRest,
   generateCheckinPin,
+  generateOrganizerAccessToken,
   verifyCheckinPin,
   verifyCheckinQrToken,
+  verifyOrganizerAccessToken,
   verifySaltedCommitment,
 } from '@/core/domain/hashing';
 
@@ -55,5 +59,21 @@ describe('SHA-256 commitments and Check-in PIN/QR verification', () => {
     const qrToken = createCheckinQrToken('festival-fauna', pin, salt);
     expect(verifyCheckinQrToken(qrToken, 'festival-fauna', pin, salt)).toBe(true);
     expect(verifyCheckinQrToken(qrToken, 'otro-evento', pin, salt)).toBe(false);
+  });
+
+  it('encrypts Check-in PINs at rest with AES-256-GCM and verifies organizer access tokens', () => {
+    const { pin } = generateCheckinPin();
+    const cipher = encryptCheckinPinAtRest(pin);
+    expect(cipher.startsWith('enc:v1:')).toBe(true);
+    expect(cipher).not.toContain(pin);
+    expect(decryptCheckinPinAtRest(cipher)).toBe(pin);
+
+    // Tampered GCM ciphertext must fail decryption authentication
+    const tampered = cipher.slice(0, -2) + (cipher.endsWith('00') ? 'ff' : '00');
+    expect(() => decryptCheckinPinAtRest(tampered)).toThrow();
+
+    const { token, tokenHash } = generateOrganizerAccessToken();
+    expect(verifyOrganizerAccessToken(token, tokenHash)).toBe(true);
+    expect(verifyOrganizerAccessToken('forged-token', tokenHash)).toBe(false);
   });
 });

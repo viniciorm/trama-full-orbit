@@ -10,7 +10,9 @@ import {
   CheckCircle2,
   Copy,
   ExternalLink,
+  Eye,
   FileCheck2,
+  KeyRound,
   Lock,
   MapPin,
   QrCode,
@@ -42,6 +44,7 @@ interface AgreementViewPayload {
     referenceClpRate: string | null;
     agreementCommitmentHash: string;
     status: string;
+    isDemo?: boolean;
     escrowContractId: string | null;
     escrowIntegrationMode?: string;
     escrowProtocolFeeAddress?: string | null;
@@ -203,14 +206,24 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
   const [liveOnChain, setLiveOnChain] = useState<LiveOnChainState | null>(null);
   const [verifyingChain, setVerifyingChain] = useState(false);
 
+  const getStoredOrganizerToken = useCallback(() => {
+    if (typeof window === 'undefined') return null;
+    return window.localStorage.getItem(`trama:org-token:${slug}`);
+  }, [slug]);
+
   const fetchAgreement = useCallback(
-    async (viewerAddr?: string | null) => {
+    async (viewerAddr?: string | null, explicitOrgToken?: string | null) => {
       const addr = viewerAddr ?? session?.address ?? '';
+      const orgToken = explicitOrgToken ?? getStoredOrganizerToken();
+      const headers: Record<string, string> = {};
+      if (orgToken) {
+        headers['x-trama-organizer-token'] = orgToken;
+      }
       const res = await fetch(
         `/api/agreements/${encodeURIComponent(slug)}${
           addr ? `?viewer=${encodeURIComponent(addr)}` : ''
         }`,
-        { cache: 'no-store' }
+        { cache: 'no-store', headers }
       );
       const body = await res.json();
       if (!res.ok) {
@@ -218,7 +231,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
       }
       setData(body as AgreementViewPayload);
     },
-    [session?.address, slug]
+    [getStoredOrganizerToken, session?.address, slug]
   );
 
   useEffect(() => {
@@ -266,6 +279,68 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
       );
     } finally {
       setVerifyingChain(false);
+    }
+  };
+
+  const handleRevealOrganizerCredentials = async () => {
+    if (!session) {
+      setErrorMsg('Conecta primero la cuenta contratante del acuerdo.');
+      return;
+    }
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    setActionBusy('Verificando titularidad de cuenta contratante...');
+    try {
+      const chalRes = await fetch(
+        `/api/agreements/${encodeURIComponent(
+          slug
+        )}/checkin-credentials?address=${encodeURIComponent(session.address)}`,
+        { cache: 'no-store' }
+      );
+      const chalBody = await chalRes.json();
+      if (!chalRes.ok) {
+        throw new Error(
+          chalBody.error?.message || 'No se pudo iniciar la verificación.'
+        );
+      }
+
+      setActionBusy('Confirma en tu billetera para mostrar PIN y QR de recinto...');
+      const signedChallengeXdr = await signTransaction(chalBody.challengeXdr);
+
+      const revRes = await fetch(
+        `/api/agreements/${encodeURIComponent(slug)}/checkin-credentials`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            actorAddress: session.address,
+            signedChallengeXdr,
+          }),
+        }
+      );
+      const revBody = await revRes.json();
+      if (!revRes.ok) {
+        throw new Error(
+          revBody.error?.message || 'No se pudo verificar la cuenta contratante.'
+        );
+      }
+
+      if (typeof window !== 'undefined' && revBody.organizerAccessToken) {
+        window.localStorage.setItem(
+          `trama:org-token:${slug}`,
+          String(revBody.organizerAccessToken)
+        );
+      }
+      await fetchAgreement(session.address, revBody.organizerAccessToken);
+      setSuccessMsg('PIN y código QR de organizador verificados para este dispositivo.');
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'Error al revelar credenciales de Check-in.'
+      );
+    } finally {
+      setActionBusy(null);
     }
   };
 
@@ -440,8 +515,10 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
   }
 
   const { agreement, milestones, evidences, transactions, guidance } = data;
-  const isClient = session?.address === agreement.clientAddress;
+  const isReadOnlyDemo = Boolean(agreement.isDemo);
+  const isClient = !isReadOnlyDemo && session?.address === agreement.clientAddress;
   const isProvider =
+    !isReadOnlyDemo &&
     Boolean(agreement.providerAddress) &&
     session?.address === agreement.providerAddress;
 
@@ -476,6 +553,12 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
         </Link>
 
         <div className="flex flex-wrap items-center gap-2">
+          {isReadOnlyDemo && (
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1 text-xs font-semibold text-[#059669]">
+              <Eye className="h-3.5 w-3.5" />
+              Demo pública · Solo lectura
+            </span>
+          )}
           {isClient && (
             <span className="rounded-full border border-[#CBD5E1] bg-white px-3 py-1 text-xs font-semibold text-[#0F172A]">
               Tu rol: Contratante
@@ -506,6 +589,53 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
           </button>
         </div>
       </div>
+
+      {/* Read-Only Public Demo Guided Switcher Banner */}
+      {isReadOnlyDemo && (
+        <section
+          data-testid="readonly-demo-banner"
+          className="rounded-2xl border border-[#A7F3D0] bg-[#ECFDF5] p-4 sm:p-5"
+        >
+          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+            <div>
+              <p className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#047857]">
+                <Eye className="h-3.5 w-3.5" />
+                Experiencia A · Demostración pública sin necesidad de wallet
+              </p>
+              <p className="mt-1 text-xs leading-relaxed text-[#0F172A]">
+                Estás recorriendo un acuerdo real ejecutado en{' '}
+                <strong>Stellar Testnet</strong> mediante el SDK oficial de{' '}
+                <strong>Trustless Work V2</strong>. Está protegido en modo de solo
+                lectura para preservar su trazabilidad pública.
+              </p>
+            </div>
+            <div className="flex flex-wrap items-center gap-2">
+              {slug !== 'feria-diseno-barrio-italia-1a0314' && (
+                <Link
+                  href="/acuerdos/feria-diseno-barrio-italia-1a0314"
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#A7F3D0] bg-white px-3 py-1.5 text-xs font-semibold text-[#047857] hover:border-[#059669]"
+                >
+                  Ver caso con fondos en custodia (0.65 USDC)
+                </Link>
+              )}
+              {slug !== 'encuentro-escenico-gam-a1f8de' && (
+                <Link
+                  href="/acuerdos/encuentro-escenico-gam-a1f8de"
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#A7F3D0] bg-white px-3 py-1.5 text-xs font-semibold text-[#047857] hover:border-[#059669]"
+                >
+                  Ver caso 100% liquidado
+                </Link>
+              )}
+              <Link
+                href="/nuevo"
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#059669] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#047857]"
+              >
+                Probar con mi propia cuenta
+              </Link>
+            </div>
+          </div>
+        </section>
+      )}
 
       {/* Custody Vault Summary Card (Stitch TRAMA Design System) */}
       <section className="rounded-2xl border border-[#E2E8F0] bg-white p-6 sm:p-7">
@@ -739,7 +869,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
             )}
 
             {/* Step 4: Provider Acceptance Card (Shareable View) */}
-            {agreement.status === 'awaiting_acceptance' && (
+            {!isReadOnlyDemo && agreement.status === 'awaiting_acceptance' && (
               <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6">
                 <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#059669]">
                   <UserCheck className="h-4 w-4" />
@@ -767,7 +897,8 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
             )}
 
             {/* Step 5: Client Escrow Funding Card */}
-            {agreement.status === 'accepted_awaiting_funding' && (
+            {!isReadOnlyDemo &&
+              agreement.status === 'accepted_awaiting_funding' && (
               <div className="rounded-2xl border border-[#A7F3D0] bg-white p-6">
                 <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#059669]">
                   <ShieldCheck className="h-4 w-4" />
@@ -832,7 +963,38 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
               </div>
             )}
 
-            {/* Organizer Venue Check-in QR & PIN Card (Shown ONLY to Client when funded & M0 pending) */}
+            {/* Organizer Venue Check-in QR & PIN Card (Shown ONLY to authenticated Client when funded & M0 pending) */}
+            {isClient &&
+              !data.organizerCheckinCredentials &&
+              (agreement.status === 'funded_active' ||
+                agreement.status === 'milestone_1_released') &&
+              milestones[0]?.status === 'pending' && (
+                <div
+                  data-testid="organizer-reveal-credentials-card"
+                  className="rounded-2xl border border-[#A7F3D0] bg-white p-6"
+                >
+                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#059669]">
+                    <KeyRound className="h-4 w-4" />
+                    Credencial de Check-in protegida para el Contratante
+                  </div>
+                  <p className="mt-1.5 text-xs text-[#475569]">
+                    Por seguridad, el PIN de 6 dígitos y el código QR presencial están
+                    cifrados y nunca se exponen públicamente. Confirma con tu billetera
+                    contratante para mostrarlos en este dispositivo.
+                  </p>
+                  <button
+                    type="button"
+                    disabled={Boolean(actionBusy)}
+                    onClick={() => void handleRevealOrganizerCredentials()}
+                    data-testid="reveal-checkin-credentials-btn"
+                    className="mt-4 inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#059669] px-4 py-2 text-xs font-semibold text-white hover:bg-[#047857] disabled:opacity-60"
+                  >
+                    <QrCode className="h-4 w-4" />
+                    Mostrar PIN y código QR de organizador
+                  </button>
+                </div>
+              )}
+
             {data.organizerCheckinCredentials &&
               milestones[0]?.status === 'pending' && (
                 <div

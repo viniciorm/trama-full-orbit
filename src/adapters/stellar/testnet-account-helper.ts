@@ -1,11 +1,10 @@
 import * as StellarSdk from '@stellar/stellar-sdk';
+import { DomainRuleError } from '@/core/domain/state-machine';
 
 const HORIZON_URL =
   process.env.NEXT_PUBLIC_STELLAR_HORIZON_URL ||
   'https://horizon-testnet.stellar.org';
-const NETWORK_PASSPHRASE =
-  process.env.NEXT_PUBLIC_STELLAR_NETWORK_PASSPHRASE ||
-  StellarSdk.Networks.TESTNET;
+const NETWORK_PASSPHRASE = StellarSdk.Networks.TESTNET;
 const USDC_ISSUER =
   process.env.NEXT_PUBLIC_USDC_ISSUER ||
   'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
@@ -131,12 +130,96 @@ export async function buildTestnetDexUsdcSwapXdr(
   return builder.setTimeout(120).build().toXDR();
 }
 
-export async function submitClassicHorizonTx(signedXdr: string): Promise<{
+export async function submitClassicHorizonTx(
+  signedXdr: string,
+  expectedAddress?: string
+): Promise<{
   txHash: string;
   ledger: number;
 }> {
+  const tx = StellarSdk.TransactionBuilder.fromXDR(
+    signedXdr,
+    NETWORK_PASSPHRASE
+  );
+  if (tx instanceof StellarSdk.FeeBumpTransaction) {
+    throw new DomainRuleError(
+      'CLASSIC_FEE_BUMP_FORBIDDEN',
+      'Solo se permiten transacciones clásicas directas de preparación en Testnet.',
+      403
+    );
+  }
+
+  if (expectedAddress && tx.source !== expectedAddress) {
+    throw new DomainRuleError(
+      'CLASSIC_SOURCE_MISMATCH',
+      'La cuenta firmante no coincide con la cuenta solicitada.',
+      403
+    );
+  }
+
+  const kp = StellarSdk.Keypair.fromPublicKey(tx.source);
+  const hashBytes = Buffer.from(tx.hash());
+  const validSig = tx.signatures.some((sig) => {
+    try {
+      return kp.verify(hashBytes, Buffer.from(sig.signature.value));
+    } catch {
+      return false;
+    }
+  });
+  if (!validSig) {
+    throw new DomainRuleError(
+      'CLASSIC_SIGNATURE_INVALID',
+      'La firma de la transacción de preparación en Testnet no es válida.',
+      403
+    );
+  }
+
+  if (tx.operations.length === 0 || tx.operations.length > 2) {
+    throw new DomainRuleError(
+      'CLASSIC_OPS_FORBIDDEN',
+      'Cantidad de operaciones no permitida en asistente Testnet.',
+      403
+    );
+  }
+
+  for (const op of tx.operations) {
+    if (op.type === 'changeTrust') {
+      const line = op.line;
+      if (
+        !('code' in line) ||
+        line.code !== 'USDC' ||
+        line.issuer !== USDC_ISSUER
+      ) {
+        throw new DomainRuleError(
+          'CLASSIC_ASSET_FORBIDDEN',
+          'Solo se permite habilitar la trustline oficial de USDC en Testnet.',
+          403
+        );
+      }
+      continue;
+    }
+    if (op.type === 'pathPaymentStrictReceive') {
+      if (
+        op.destination !== tx.source ||
+        op.destAsset.getCode() !== 'USDC' ||
+        op.destAsset.getIssuer() !== USDC_ISSUER
+      ) {
+        throw new DomainRuleError(
+          'CLASSIC_SWAP_FORBIDDEN',
+          'Solo se permite convertir XLM de prueba a USDC hacia la misma cuenta firmante.',
+          403
+        );
+      }
+      continue;
+    }
+    throw new DomainRuleError(
+      'CLASSIC_OP_TYPE_FORBIDDEN',
+      `Operación clásica no permitida en asistente Testnet: ${op.type}.`,
+      403
+    );
+  }
+
   const horizon = new StellarSdk.Horizon.Server(HORIZON_URL);
-  const tx = StellarSdk.TransactionBuilder.fromXDR(signedXdr, NETWORK_PASSPHRASE);
   const res = await horizon.submitTransaction(tx);
   return {
     txHash: res.hash,

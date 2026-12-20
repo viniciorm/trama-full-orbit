@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import * as StellarSdk from '@stellar/stellar-sdk';
 import {
@@ -32,9 +33,22 @@ export const RPC_URL =
 export const HORIZON_URL =
   process.env.NEXT_PUBLIC_STELLAR_HORIZON_URL ||
   'https://horizon-testnet.stellar.org';
-export const NETWORK_PASSPHRASE =
-  process.env.NEXT_PUBLIC_STELLAR_NETWORK_PASSPHRASE ||
-  StellarSdk.Networks.TESTNET;
+export const NETWORK_PASSPHRASE: string = StellarSdk.Networks.TESTNET;
+
+export function assertTestnetOnlyEnvironment(): void {
+  const configuredPassphrase =
+    process.env.NEXT_PUBLIC_STELLAR_NETWORK_PASSPHRASE?.trim();
+  if (
+    configuredPassphrase &&
+    configuredPassphrase !== StellarSdk.Networks.TESTNET
+  ) {
+    throw new DomainRuleError(
+      'NON_TESTNET_FORBIDDEN',
+      'Esta versión de TRAMA opera exclusivamente sobre Stellar Testnet.',
+      403
+    );
+  }
+}
 export const USDC_SAC =
   process.env.NEXT_PUBLIC_USDC_SAC ||
   'CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA';
@@ -131,6 +145,46 @@ export function truncateUtf8Bytes(input: string, maxBytes: number): string {
 }
 
 /**
+ * Normalizes Spanish labels sent into Soroban `String` fields to clean printable ASCII
+ * so external XDR viewers (such as Trustless Work Escrow Viewer) never display raw
+ * `\xc3\xa1` UTF-8 hex escapes, while full Spanish accents remain preserved in TRAMA's DB.
+ */
+export function toCleanSorobanAscii(input: string, maxBytes = 90): string {
+  const ascii = input
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[—–]/g, '-')
+    .replace(/[·•]/g, '-')
+    .replace(/[^\x20-\x7E]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return truncateUtf8Bytes(ascii || 'TRAMA Escrow', maxBytes);
+}
+
+const ALLOWED_SOROBAN_FUNCTIONS_BY_OP: Partial<
+  Record<EscrowOperationType, ReadonlyArray<string>>
+> = {
+  deploy_escrow: [
+    'deploy',
+    'deploy_escrow',
+    'deploy_multi_release',
+    'deploy_multi_release_escrow',
+    'create_escrow',
+    'initialize_escrow',
+  ],
+  fund_escrow: ['fund_escrow'],
+  milestone_checkin: ['change_milestone_status'],
+  milestone_evidence: ['change_milestone_status'],
+  milestone_approve: [
+    'approve_milestone',
+    'approve_milestones',
+    'change_milestone_approved_flag',
+  ],
+  milestone_approve_and_release: ['approve_and_release_milestones'],
+  milestone_release: ['release_funds', 'release_milestones'],
+};
+
+/**
  * Extracts the invoked target contract ID and (for `release_funds` /
  * `approve_and_release_milestones`) the official `trustless_work_address`
  * (`args[1]`) from an unsigned or signed Soroban XDR.
@@ -210,13 +264,16 @@ export function verifySignedEscrowXdrFirewall(params: {
   signedXdr: string;
   expectedSigner: string;
   expectedTargetContractId: string;
+  expectedOperationType?: EscrowOperationType;
 }): {
   parsed: StellarSdk.Transaction | StellarSdk.FeeBumpTransaction;
   innerTx: StellarSdk.Transaction;
   outerTxHash: string;
   innerTxHash: string;
+  functionName: string;
   extractedProtocolFeeAddress: string | null;
 } {
+  assertTestnetOnlyEnvironment();
   const parsed = StellarSdk.TransactionBuilder.fromXDR(
     params.signedXdr,
     NETWORK_PASSPHRASE
@@ -268,11 +325,24 @@ export function verifySignedEscrowXdrFirewall(params: {
     );
   }
 
+  if (params.expectedOperationType) {
+    const allowedFns =
+      ALLOWED_SOROBAN_FUNCTIONS_BY_OP[params.expectedOperationType];
+    if (allowedFns && !allowedFns.includes(meta.functionName)) {
+      throw new DomainRuleError(
+        'XDR_FUNCTION_MISMATCH',
+        `La función Soroban firmada (${meta.functionName}) no corresponde a la operación autorizada (${params.expectedOperationType}).`,
+        403
+      );
+    }
+  }
+
   return {
     parsed,
     innerTx,
     outerTxHash: Buffer.from(parsed.hash()).toString('hex'),
     innerTxHash: Buffer.from(innerTx.hash()).toString('hex'),
+    functionName: meta.functionName,
     extractedProtocolFeeAddress: meta.extractedProtocolFeeAddress,
   };
 }
@@ -372,14 +442,21 @@ export async function getOrBootstrapTramaRoleInfra(): Promise<TestnetRoleInfraKe
       };
     }
 
-    const cacheDir = path.join(process.cwd(), '.stellar');
+    const cacheDir =
+      process.env.VERCEL === '1'
+        ? path.join(os.tmpdir(), 'trama-stellar')
+        : path.join(process.cwd(), '.stellar');
     const cacheFile = path.join(cacheDir, 'testnet-infra.json');
 
     let stored: Partial<TestnetRoleInfraKeys> = {};
-    if (fs.existsSync(cacheFile)) {
-      stored = JSON.parse(
-        fs.readFileSync(cacheFile, 'utf8')
-      ) as Partial<TestnetRoleInfraKeys>;
+    try {
+      if (fs.existsSync(cacheFile)) {
+        stored = JSON.parse(
+          fs.readFileSync(cacheFile, 'utf8')
+        ) as Partial<TestnetRoleInfraKeys>;
+      }
+    } catch {
+      stored = {};
     }
 
     const adminKp = stored.adminSecret
@@ -402,10 +479,14 @@ export async function getOrBootstrapTramaRoleInfra(): Promise<TestnetRoleInfraKe
       resolverPublic: resolverKp.publicKey(),
     };
 
-    fs.mkdirSync(cacheDir, { recursive: true });
-    fs.writeFileSync(cacheFile, JSON.stringify(cleanRecord, null, 2), {
-      mode: 0o600,
-    });
+    try {
+      fs.mkdirSync(cacheDir, { recursive: true });
+      fs.writeFileSync(cacheFile, JSON.stringify(cleanRecord, null, 2), {
+        mode: 0o600,
+      });
+    } catch {
+      // Read-only serverless filesystem fallback: keys remain cached in memory
+    }
 
     await Promise.all([
       ensureClassicTestnetAccountWithUsdcTrustline(adminKp),
@@ -936,6 +1017,7 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
       signedXdr: params.signedXdr,
       expectedSigner: params.expectedSigner,
       expectedTargetContractId: targetContract,
+      expectedOperationType: params.operationType,
     });
 
     // Pre-broadcast on-chain idempotency check: never duplicate an already confirmed tx

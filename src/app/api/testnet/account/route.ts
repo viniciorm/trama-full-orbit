@@ -46,9 +46,17 @@ export async function POST(request: NextRequest) {
       if (!body.signedXdr) {
         throw new DomainRuleError('MISSING_XDR', 'Falta transacción firmada.', 400);
       }
-      const result = await submitClassicHorizonTx(body.signedXdr);
-      const readiness = body.address
-        ? await inspectTestnetAccount(body.address)
+      const expectedAddr = body.address?.trim() || undefined;
+      if (expectedAddr && !isValidClassicStellarAddress(expectedAddr)) {
+        throw new DomainRuleError(
+          'INVALID_ADDRESS',
+          'Dirección Stellar inválida.',
+          400
+        );
+      }
+      const result = await submitClassicHorizonTx(body.signedXdr, expectedAddr);
+      const readiness = expectedAddr
+        ? await inspectTestnetAccount(expectedAddr)
         : null;
       return NextResponse.json({ result, readiness });
     }

@@ -13,6 +13,7 @@
     "typecheck": "tsc --noEmit",
     "db:push": "drizzle-kit push",
     "db:generate": "drizzle-kit generate",
+    "db:seed-showcase": "tsx scripts/seed-public-demo-showcase.ts",
     "test": "vitest run",
     "test:testnet": "vitest run tests/testnet",
     "verify:testnet": "tsx scripts/verify-testnet-flow.ts",
