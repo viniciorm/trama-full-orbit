@@ -134,6 +134,16 @@ export default function NewAgreementPage() {
       if (!res.ok) {
         throw new Error(body.error?.message || 'No se pudo crear el acuerdo.');
       }
+      if (
+        typeof window !== 'undefined' &&
+        body.organizerAccessToken &&
+        body.agreement?.slug
+      ) {
+        window.localStorage.setItem(
+          `trama:org-token:${body.agreement.slug}`,
+          String(body.organizerAccessToken)
+        );
+      }
       router.push(`/acuerdos/${body.agreement.slug}`);
     } catch (err) {
       setErrorMsg(

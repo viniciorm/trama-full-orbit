@@ -6,7 +6,8 @@ import type { TrustlessWorkMultiReleaseV2Adapter } from '@/adapters/escrow/trust
 
 function buildSignedDummyInvokeXdr(
   signerKp: StellarSdk.Keypair,
-  contractId: string
+  contractId: string,
+  fnName = 'approve_milestones'
 ): { signedXdr: string; txHash: string } {
   const account = new StellarSdk.Account(signerKp.publicKey(), '100');
   const contract = new StellarSdk.Contract(contractId);
@@ -14,7 +15,7 @@ function buildSignedDummyInvokeXdr(
     fee: '10000',
     networkPassphrase: StellarSdk.Networks.TESTNET,
   })
-    .addOperation(contract.call('approve_milestones'))
+    .addOperation(contract.call(fnName))
     .setTimeout(60)
     .build();
   tx.sign(signerKp);
@@ -142,7 +143,8 @@ describe('HybridTrustlessWorkV2Adapter anti-duplicate & indexer-lag protection',
     const signer = StellarSdk.Keypair.random();
     const { signedXdr, txHash } = buildSignedDummyInvokeXdr(
       signer,
-      sampleContractId
+      sampleContractId,
+      'release_funds'
     );
 
     const sorobanSubmitSpy = vi.fn();
@@ -189,5 +191,31 @@ describe('HybridTrustlessWorkV2Adapter anti-duplicate & indexer-lag protection',
       if (prevKey === undefined) delete process.env.TRUSTLESS_WORK_API_KEY;
       else process.env.TRUSTLESS_WORK_API_KEY = prevKey;
     }
+  });
+
+  it('blocks spoofed XDR when signed Soroban function does not match expected operationType', async () => {
+    const signer = StellarSdk.Keypair.random();
+    // Attacker signs approve_milestones but submits claiming operationType = fund_escrow
+    const { signedXdr } = buildSignedDummyInvokeXdr(
+      signer,
+      sampleContractId,
+      'approve_milestones'
+    );
+
+    const mockSorobanEngine = {
+      findTransactionOnChain: vi.fn(),
+      shouldSponsorGasForSigner: vi.fn(),
+      submitSignedTransaction: vi.fn(),
+    } as unknown as TrustlessWorkMultiReleaseV2Adapter;
+
+    const adapter = new HybridTrustlessWorkV2Adapter(mockSorobanEngine);
+    await expect(
+      adapter.submitSignedTransaction({
+        signedXdr,
+        contractId: sampleContractId,
+        expectedSigner: signer.publicKey(),
+        operationType: 'fund_escrow',
+      })
+    ).rejects.toThrow(/no corresponde a la operación autorizada/);
   });
 });

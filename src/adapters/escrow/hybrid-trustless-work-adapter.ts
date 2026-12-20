@@ -31,6 +31,7 @@ import {
   getOrBootstrapTramaRoleInfra,
   inspectSorobanInvokeXdr,
   sorobanDirectEscrowAdapter,
+  toCleanSorobanAscii,
   truncateUtf8Bytes,
   verifySignedEscrowXdrFirewall,
 } from '@/adapters/escrow/trustless-work-v2-adapter';
@@ -182,7 +183,7 @@ export class HybridTrustlessWorkV2Adapter implements EscrowPort {
         {
           signer: input.clientAddress,
           engagementId: truncateUtf8Bytes(input.engagementId, 96),
-          title: truncateUtf8Bytes(input.title, 90),
+          title: toCleanSorobanAscii(input.title, 90),
           description: input.agreementCommitmentHash,
           platformFee: platformFeePercent,
           roles: {
@@ -199,7 +200,7 @@ export class HybridTrustlessWorkV2Adapter implements EscrowPort {
             symbol: 'USDC',
           },
           milestones: input.milestones.map((m) => ({
-            description: truncateUtf8Bytes(
+            description: toCleanSorobanAscii(
               m.description || `Hito ${m.index + 1}`,
               90
             ),
@@ -509,6 +510,7 @@ export class HybridTrustlessWorkV2Adapter implements EscrowPort {
       signedXdr: params.signedXdr,
       expectedSigner: params.expectedSigner,
       expectedTargetContractId: targetContract,
+      expectedOperationType: params.operationType,
     });
 
     // 1. Pre-broadcast idempotency check on Soroban RPC (read-only)

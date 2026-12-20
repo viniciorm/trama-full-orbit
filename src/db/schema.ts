@@ -58,6 +58,8 @@ export const agreements = pgTable(
     escrowAdminAddress: text('escrow_admin_address'),
     escrowResolverAddress: text('escrow_resolver_address'),
     escrowProtocolFeeAddress: text('escrow_protocol_fee_address'),
+    organizerTokenHash: text('organizer_token_hash'),
+    isDemo: boolean('is_demo').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },

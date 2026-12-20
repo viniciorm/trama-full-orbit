@@ -1,4 +1,4 @@
-import { Keypair } from '@stellar/stellar-sdk';
+import { Keypair, Networks, TransactionBuilder } from '@stellar/stellar-sdk';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
 import { AgreementService } from '@/core/services/agreement-service';
@@ -129,9 +129,11 @@ function createDeterministicEscrowPortStub(): EscrowPort {
 
 describe('AgreementService + PostgreSQL hybrid SDK lifecycle integration', () => {
   it('executes SDK deploy + fund, 1-signature approve-and-release on M0, 2-step approve+release on M1, and enforces viewer URLs & anti-duplicate rules', async () => {
-    const clientAddress = Keypair.random().publicKey();
+    const clientKp = Keypair.random();
+    const clientAddress = clientKp.publicKey();
     const providerAddress = Keypair.random().publicKey();
-    const intruderAddress = Keypair.random().publicKey();
+    const intruderKp = Keypair.random();
+    const intruderAddress = intruderKp.publicKey();
 
     const service = new AgreementService(createDeterministicEscrowPortStub());
 
@@ -202,6 +204,54 @@ describe('AgreementService + PostgreSQL hybrid SDK lifecycle integration', () =>
       operationType: 'fund_escrow',
     });
     expect(funded.agreement.status).toBe('funded_active');
+    // Unauthenticated public view spoofing `?viewer=clientAddress` MUST NOT leak PIN/QR
+    const unauthSpoofView = await service.getAgreementPublicView(
+      slug,
+      clientAddress
+    );
+    expect(unauthSpoofView.organizerCheckinCredentials).toBeNull();
+
+    // Valid organizerAccessToken issued at creation unlocks PIN/QR
+    const tokenAuthView = await service.getAgreementPublicView(slug, {
+      viewerAddress: clientAddress,
+      organizerAccessToken: created.organizerAccessToken,
+    });
+    expect(tokenAuthView.organizerCheckinCredentials?.pin).toBe(
+      funded.organizerCheckinCredentials!.pin
+    );
+
+    // Cryptographically signed wallet challenge recovers PIN/QR on a second device (and blocks intruder)
+    const challenge = service.buildOrganizerRevealChallenge({
+      slug,
+      actorAddress: clientAddress,
+    });
+    const badTx = TransactionBuilder.fromXDR(
+      challenge.challengeXdr,
+      Networks.TESTNET
+    );
+    badTx.sign(intruderKp);
+    await expect(
+      service.revealOrganizerCheckinCredentialsWithChallenge({
+        slug,
+        actorAddress: clientAddress,
+        signedChallengeXdr: badTx.toXDR(),
+      })
+    ).rejects.toThrow(/firma no corresponde/);
+
+    const goodTx = TransactionBuilder.fromXDR(
+      challenge.challengeXdr,
+      Networks.TESTNET
+    );
+    goodTx.sign(clientKp);
+    const revealed =
+      await service.revealOrganizerCheckinCredentialsWithChallenge({
+        slug,
+        actorAddress: clientAddress,
+        signedChallengeXdr: goodTx.toXDR(),
+      });
+    expect(revealed.organizerCheckinCredentials.pin).toBe(
+      funded.organizerCheckinCredentials!.pin
+    );
 
     // 4. Provider PIN check-in on Milestone 0
     const prepCheckin = await service.prepareCheckinTransaction({
@@ -307,6 +357,24 @@ describe('AgreementService + PostgreSQL hybrid SDK lifecycle integration', () =>
     expect(completed.guidance.releasedUsdc).toBe('100.00');
     // deploy + fund + checkin + approve_and_release0 + evidence1 + approve1 + release1 = 7 receipts (saved 2 txs!)
     expect(completed.transactions).toHaveLength(7);
+
+    // 7. Read-only Demo flag (`isDemo = true`) blocks all mutations and hides PIN/QR
+    await db
+      .update(agreements)
+      .set({ isDemo: true })
+      .where(eq(agreements.id, created.agreement.id));
+
+    const demoView = await service.getAgreementPublicView(slug, {
+      viewerAddress: clientAddress,
+      organizerAccessToken: revealed.organizerAccessToken,
+      verifiedWalletProof: true,
+    });
+    expect(demoView.agreement.isDemo).toBe(true);
+    expect(demoView.organizerCheckinCredentials).toBeNull();
+
+    await expect(
+      service.prepareFundingTransaction(slug, clientAddress)
+    ).rejects.toThrow(/solo lectura/);
 
     // Clean up test fixture only
     await db

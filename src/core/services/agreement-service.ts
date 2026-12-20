@@ -2,24 +2,34 @@ import crypto from 'node:crypto';
 import * as StellarSdk from '@stellar/stellar-sdk';
 import { asc, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { db } from '@/db';
+import { db, isDatabaseConfigured } from '@/db';
 import {
   agreements,
   escrowTransactions,
   evidenceRecords,
   milestones,
+  type AgreementRow,
+  type EscrowTransactionRow,
+  type EvidenceRecordRow,
+  type MilestoneRow,
 } from '@/db/schema';
+import publicDemoShowcase from '@/db/public-demo-showcase.json';
 import {
   calculateEscrowFeeBreakdown,
   getTrustlessWorkViewerUrl,
   resolveConfiguredTramaPlatformFee,
 } from '@/core/domain/fees';
 import {
+  createChallengeMac,
   createCheckinQrToken,
   createSaltedCommitment,
+  decryptCheckinPinAtRest,
+  encryptCheckinPinAtRest,
   generateCheckinPin,
+  generateOrganizerAccessToken,
   verifyCheckinPin,
   verifyCheckinQrToken,
+  verifyOrganizerAccessToken,
   verifySaltedCommitment,
 } from '@/core/domain/hashing';
 import {
@@ -84,10 +94,73 @@ function tryComputeSignedTxHash(signedXdr: string): string | null {
   }
 }
 
+export interface AgreementViewAuthOptions {
+  viewerAddress?: string | null;
+  organizerAccessToken?: string | null;
+  verifiedWalletProof?: boolean;
+}
+
+function assertNotReadOnlyDemo(agreement: { isDemo: boolean; slug: string }): void {
+  if (agreement.isDemo) {
+    throw new DomainRuleError(
+      'DEMO_AGREEMENT_READ_ONLY',
+      'Este acuerdo forma parte de la demostración pública verificable de TRAMA y es de solo lectura. Crea un nuevo acuerdo para probar el flujo interactivo con tu propia cuenta.',
+      403
+    );
+  }
+}
+
+function assertDatabaseAvailableForWrite(): void {
+  if (!isDatabaseConfigured()) {
+    throw new DomainRuleError(
+      'CLOUD_DATABASE_PENDING',
+      'La persistencia PostgreSQL en la nube está pendiente de vinculación (DATABASE_URL) para registrar nuevos acuerdos en esta URL pública. Puedes explorar todos los acuerdos reales verificables de la Experiencia A o probar la creación interactiva en el entorno local.',
+      503
+    );
+  }
+}
+
+function loadStaticShowcaseRows() {
+  const agreementRows: AgreementRow[] = publicDemoShowcase.agreements.map(
+    (ag) => ({
+      ...ag,
+      status: ag.status as AgreementRow['status'],
+      organizerTokenHash: null,
+      isDemo: true,
+      createdAt: new Date(ag.createdAt),
+      updatedAt: new Date(ag.updatedAt),
+    })
+  );
+  const milestoneRows: MilestoneRow[] = publicDemoShowcase.milestones.map(
+    (m) => ({
+      ...m,
+      verificationType: m.verificationType as MilestoneRow['verificationType'],
+      status: m.status as MilestoneRow['status'],
+      approvedAt: m.approvedAt ? new Date(m.approvedAt) : null,
+      releasedAt: m.releasedAt ? new Date(m.releasedAt) : null,
+      createdAt: new Date(m.createdAt),
+    })
+  );
+  const evidenceRows: EvidenceRecordRow[] = publicDemoShowcase.evidences.map(
+    (ev) => ({
+      ...ev,
+      createdAt: new Date(ev.createdAt),
+    })
+  );
+  const txRows: EscrowTransactionRow[] = publicDemoShowcase.transactions.map(
+    (tx) => ({
+      ...tx,
+      createdAt: new Date(tx.createdAt),
+    })
+  );
+  return { agreementRows, milestoneRows, evidenceRows, txRows };
+}
+
 export class AgreementService {
   constructor(private readonly escrowPort: EscrowPort = escrowPortAdapter) {}
 
   async createAgreement(rawInput: CreateAgreementInput) {
+    assertDatabaseAvailableForWrite();
     const input = createAgreementSchema.parse(rawInput);
 
     if (!isValidClassicStellarAddress(input.clientAddress)) {
@@ -128,6 +201,8 @@ export class AgreementService {
     });
 
     const pinData = generateCheckinPin();
+    const encryptedPin = encryptCheckinPinAtRest(pinData.pin);
+    const organizerAccess = generateOrganizerAccessToken();
 
     const created = await db.transaction(async (tx) => {
       const [agreement] = await tx
@@ -149,9 +224,11 @@ export class AgreementService {
           referenceClpRate: input.referenceClpRate ?? null,
           agreementCommitmentHash: agreementCommitment.commitment,
           agreementSalt: agreementCommitment.salt,
-          checkinPinEncrypted: pinData.pin,
+          checkinPinEncrypted: encryptedPin,
           checkinPinHash: pinData.pinHash,
           checkinPinSalt: pinData.salt,
+          organizerTokenHash: organizerAccess.tokenHash,
+          isDemo: false,
           status: 'awaiting_acceptance',
           escrowIntegrationMode: this.escrowPort.isOfficialSdkConfigured()
             ? 'trustless-work-sdk-v2'
@@ -186,15 +263,39 @@ export class AgreementService {
       return { agreement, milestones: insertedMilestones };
     });
 
-    return this.getAgreementPublicView(created.agreement.slug, input.clientAddress);
+    const view = await this.getAgreementPublicView(created.agreement.slug, {
+      viewerAddress: input.clientAddress,
+      organizerAccessToken: organizerAccess.token,
+    });
+    return {
+      ...view,
+      organizerAccessToken: organizerAccess.token,
+    };
   }
 
   async listRecentAgreements(limit = 10) {
-    const rows = await db
-      .select()
-      .from(agreements)
-      .orderBy(desc(agreements.createdAt))
-      .limit(limit);
+    let rows: AgreementRow[];
+    if (isDatabaseConfigured()) {
+      try {
+        rows = await db
+          .select()
+          .from(agreements)
+          .orderBy(desc(agreements.createdAt))
+          .limit(limit);
+      } catch {
+        rows = loadStaticShowcaseRows()
+          .agreementRows.sort(
+            (a, b) => b.createdAt.getTime() - a.createdAt.getTime()
+          )
+          .slice(0, limit);
+      }
+    } else {
+      rows = loadStaticShowcaseRows()
+        .agreementRows.sort(
+          (a, b) => b.createdAt.getTime() - a.createdAt.getTime()
+        )
+        .slice(0, limit);
+    }
 
     return rows.map((row) => ({
       slug: row.slug,
@@ -204,6 +305,7 @@ export class AgreementService {
       eventDate: row.eventDate,
       totalAmountUsdc: row.totalAmountUsdc,
       status: row.status,
+      isDemo: row.isDemo,
       escrowContractId: row.escrowContractId,
       escrowIntegrationMode: row.escrowIntegrationMode,
       trustlessWorkViewerUrl: row.escrowContractId
@@ -213,12 +315,81 @@ export class AgreementService {
     }));
   }
 
-  async getAgreementPublicView(slug: string, viewerAddress?: string | null) {
-    const [agreement] = await db
-      .select()
-      .from(agreements)
-      .where(eq(agreements.slug, slug))
-      .limit(1);
+  async getAgreementPublicView(
+    slug: string,
+    viewerOrOptions?: string | null | AgreementViewAuthOptions
+  ) {
+    const authOpts: AgreementViewAuthOptions =
+      typeof viewerOrOptions === 'string' || viewerOrOptions == null
+        ? { viewerAddress: viewerOrOptions }
+        : viewerOrOptions;
+    let agreement: AgreementRow | undefined;
+    let milestoneRows: MilestoneRow[] = [];
+    let evidenceRows: EvidenceRecordRow[] = [];
+    let txRows: EscrowTransactionRow[] = [];
+
+    let loadedFromDb = false;
+    if (isDatabaseConfigured()) {
+      try {
+        const [found] = await db
+          .select()
+          .from(agreements)
+          .where(eq(agreements.slug, slug))
+          .limit(1);
+        if (!found) {
+          throw new DomainRuleError(
+            'AGREEMENT_NOT_FOUND',
+            'No se encontró el acuerdo solicitado.',
+            404
+          );
+        }
+        agreement = found;
+        [milestoneRows, evidenceRows, txRows] = await Promise.all([
+          db
+            .select()
+            .from(milestones)
+            .where(eq(milestones.agreementId, agreement.id))
+            .orderBy(asc(milestones.index)),
+          db
+            .select()
+            .from(evidenceRecords)
+            .where(eq(evidenceRecords.agreementId, agreement.id))
+            .orderBy(asc(evidenceRecords.createdAt)),
+          db
+            .select()
+            .from(escrowTransactions)
+            .where(eq(escrowTransactions.agreementId, agreement.id))
+            .orderBy(asc(escrowTransactions.createdAt)),
+        ]);
+        loadedFromDb = true;
+      } catch (err) {
+        if (err instanceof DomainRuleError) {
+          throw err;
+        }
+        loadedFromDb = false;
+      }
+    }
+
+    if (!loadedFromDb) {
+      const staticData = loadStaticShowcaseRows();
+      agreement = staticData.agreementRows.find((a) => a.slug === slug);
+      if (!agreement) {
+        throw new DomainRuleError(
+          'AGREEMENT_NOT_FOUND',
+          'No se encontró el acuerdo solicitado.',
+          404
+        );
+      }
+      milestoneRows = staticData.milestoneRows
+        .filter((m) => m.agreementId === agreement!.id)
+        .sort((a, b) => a.index - b.index);
+      evidenceRows = staticData.evidenceRows
+        .filter((e) => e.agreementId === agreement!.id)
+        .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+      txRows = staticData.txRows
+        .filter((t) => t.agreementId === agreement!.id)
+        .sort((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
+    }
 
     if (!agreement) {
       throw new DomainRuleError(
@@ -228,42 +399,38 @@ export class AgreementService {
       );
     }
 
-    const [milestoneRows, evidenceRows, txRows] = await Promise.all([
-      db
-        .select()
-        .from(milestones)
-        .where(eq(milestones.agreementId, agreement.id))
-        .orderBy(asc(milestones.index)),
-      db
-        .select()
-        .from(evidenceRecords)
-        .where(eq(evidenceRecords.agreementId, agreement.id))
-        .orderBy(asc(evidenceRecords.createdAt)),
-      db
-        .select()
-        .from(escrowTransactions)
-        .where(eq(escrowTransactions.agreementId, agreement.id))
-        .orderBy(asc(escrowTransactions.createdAt)),
-    ]);
-
     const guidance = computeAgreementGuidance(agreement, milestoneRows);
     const totalFeeBreakdown = calculateEscrowFeeBreakdown(
       agreement.totalAmountUsdc,
       agreement.platformFeeBps
     );
-    const isClientViewer =
-      Boolean(viewerAddress) && viewerAddress === agreement.clientAddress;
+    const hasValidOrganizerToken = verifyOrganizerAccessToken(
+      authOpts.organizerAccessToken,
+      agreement.organizerTokenHash
+    );
+    const hasVerifiedWalletProof =
+      Boolean(authOpts.verifiedWalletProof) &&
+      Boolean(authOpts.viewerAddress) &&
+      authOpts.viewerAddress === agreement.clientAddress;
 
-    const organizerCheckinCredentials =
-      isClientViewer &&
+    const canRevealCheckinCredentials =
+      !agreement.isDemo &&
+      (hasValidOrganizerToken || hasVerifiedWalletProof) &&
       (agreement.status === 'funded_active' ||
         agreement.status === 'milestone_1_released' ||
-        agreement.status === 'completed')
+        agreement.status === 'completed');
+
+    const plainCheckinPin = canRevealCheckinCredentials
+      ? decryptCheckinPinAtRest(agreement.checkinPinEncrypted)
+      : null;
+
+    const organizerCheckinCredentials =
+      canRevealCheckinCredentials && plainCheckinPin
         ? {
-            pin: agreement.checkinPinEncrypted,
+            pin: plainCheckinPin,
             qrToken: createCheckinQrToken(
               agreement.slug,
-              agreement.checkinPinEncrypted,
+              plainCheckinPin,
               agreement.checkinPinSalt
             ),
           }
@@ -289,6 +456,7 @@ export class AgreementService {
         referenceClpRate: agreement.referenceClpRate,
         agreementCommitmentHash: agreement.agreementCommitmentHash,
         status: agreement.status,
+        isDemo: agreement.isDemo,
         escrowContractId: agreement.escrowContractId,
         escrowIntegrationMode: agreement.escrowIntegrationMode,
         escrowProtocolFeeAddress: agreement.escrowProtocolFeeAddress,
@@ -390,6 +558,168 @@ export class AgreementService {
     };
   }
 
+  buildOrganizerRevealChallenge(params: {
+    slug: string;
+    actorAddress: string;
+  }): { challengeXdr: string; expiresInSeconds: number } {
+    if (!isValidClassicStellarAddress(params.actorAddress)) {
+      throw new DomainRuleError(
+        'INVALID_ADDRESS',
+        'Cuenta Stellar G... inválida.',
+        400
+      );
+    }
+    const issuedAt = Math.floor(Date.now() / 1000);
+    const mac = createChallengeMac(params.slug, params.actorAddress, issuedAt);
+    // Sequence "0" ensures this challenge XDR can NEVER be broadcast on-chain (SEP-10 pattern)
+    const challengeAccount = new StellarSdk.Account(params.actorAddress, '0');
+    const tx = new StellarSdk.TransactionBuilder(challengeAccount, {
+      fee: '0',
+      networkPassphrase: NETWORK_PASSPHRASE,
+      timebounds: {
+        minTime: issuedAt - 30,
+        maxTime: issuedAt + 300,
+      },
+    })
+      .addOperation(
+        StellarSdk.Operation.manageData({
+          name: 'trama_checkin_auth',
+          value: `${issuedAt}:${mac}`,
+        })
+      )
+      .build();
+
+    return {
+      challengeXdr: tx.toXDR(),
+      expiresInSeconds: 300,
+    };
+  }
+
+  async revealOrganizerCheckinCredentialsWithChallenge(params: {
+    slug: string;
+    actorAddress: string;
+    signedChallengeXdr: string;
+  }) {
+    const [agreement] = await db
+      .select()
+      .from(agreements)
+      .where(eq(agreements.slug, params.slug))
+      .limit(1);
+
+    if (!agreement) {
+      throw new DomainRuleError('AGREEMENT_NOT_FOUND', 'Acuerdo no encontrado.', 404);
+    }
+
+    assertNotReadOnlyDemo(agreement);
+
+    if (params.actorAddress !== agreement.clientAddress) {
+      throw new DomainRuleError(
+        'UNAUTHORIZED_ORGANIZER',
+        'Solo la cuenta contratante del acuerdo puede revelar las credenciales de Check-in.',
+        403
+      );
+    }
+
+    const parsed = StellarSdk.TransactionBuilder.fromXDR(
+      params.signedChallengeXdr,
+      NETWORK_PASSPHRASE
+    );
+    if (
+      parsed instanceof StellarSdk.FeeBumpTransaction ||
+      parsed.sequence !== '1' ||
+      parsed.source !== agreement.clientAddress ||
+      parsed.operations.length !== 1 ||
+      parsed.operations[0].type !== 'manageData'
+    ) {
+      throw new DomainRuleError(
+        'INVALID_CHALLENGE_STRUCTURE',
+        'El desafío de verificación firmado no es válido.',
+        403
+      );
+    }
+
+    const op = parsed.operations[0];
+    if (op.name !== 'trama_checkin_auth' || !op.value) {
+      throw new DomainRuleError(
+        'INVALID_CHALLENGE_PAYLOAD',
+        'Datos de verificación inválidos.',
+        403
+      );
+    }
+
+    const decodedVal = Buffer.from(op.value).toString('utf8');
+    const [issuedStr, mac] = decodedVal.split(':');
+    const issuedAt = Number(issuedStr);
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (
+      !Number.isInteger(issuedAt) ||
+      Math.abs(nowSec - issuedAt) > 330 ||
+      !mac
+    ) {
+      throw new DomainRuleError(
+        'CHALLENGE_EXPIRED',
+        'El desafío de verificación expiró. Intenta nuevamente.',
+        403
+      );
+    }
+
+    const expectedMac = createChallengeMac(
+      agreement.slug,
+      agreement.clientAddress,
+      issuedAt
+    );
+    if (
+      mac.length !== expectedMac.length ||
+      !crypto.timingSafeEqual(Buffer.from(mac, 'utf8'), Buffer.from(expectedMac, 'utf8'))
+    ) {
+      throw new DomainRuleError(
+        'INVALID_CHALLENGE_MAC',
+        'El código de desafío no corresponde a este acuerdo.',
+        403
+      );
+    }
+
+    const kp = StellarSdk.Keypair.fromPublicKey(agreement.clientAddress);
+    const txHash = Buffer.from(parsed.hash());
+    const validSig = parsed.signatures.some((sig) => {
+      try {
+        return kp.verify(txHash, Buffer.from(sig.signature.value));
+      } catch {
+        return false;
+      }
+    });
+    if (!validSig) {
+      throw new DomainRuleError(
+        'INVALID_CHALLENGE_SIGNATURE',
+        'La firma no corresponde a la billetera contratante del acuerdo.',
+        403
+      );
+    }
+
+    // Rotate/issue fresh organizer token hash so subsequent loads on this device stay authenticated
+    const freshAccess = generateOrganizerAccessToken();
+    await db
+      .update(agreements)
+      .set({
+        organizerTokenHash: freshAccess.tokenHash,
+        updatedAt: new Date(),
+      })
+      .where(eq(agreements.id, agreement.id));
+
+    const plainPin = decryptCheckinPinAtRest(agreement.checkinPinEncrypted);
+    return {
+      organizerAccessToken: freshAccess.token,
+      organizerCheckinCredentials: {
+        pin: plainPin,
+        qrToken: createCheckinQrToken(
+          agreement.slug,
+          plainPin,
+          agreement.checkinPinSalt
+        ),
+      },
+    };
+  }
+
   async acceptAgreement(slug: string, providerAddress: string) {
     const [agreement] = await db
       .select()
@@ -401,6 +731,7 @@ export class AgreementService {
       throw new DomainRuleError('AGREEMENT_NOT_FOUND', 'Acuerdo no encontrado.', 404);
     }
 
+    assertNotReadOnlyDemo(agreement);
     assertCanAcceptAgreement(agreement, providerAddress);
 
     await db
@@ -426,6 +757,7 @@ export class AgreementService {
       throw new DomainRuleError('AGREEMENT_NOT_FOUND', 'Acuerdo no encontrado.', 404);
     }
 
+    assertNotReadOnlyDemo(agreement);
     assertCanDeployAgreementEscrow(agreement, actorAddress);
 
     const milestoneRows = await db
@@ -486,6 +818,7 @@ export class AgreementService {
       throw new DomainRuleError('AGREEMENT_NOT_FOUND', 'Acuerdo no encontrado.', 404);
     }
 
+    assertNotReadOnlyDemo(agreement);
     assertCanFundAgreement(agreement, actorAddress);
 
     const milestoneRows = await db
@@ -648,6 +981,8 @@ export class AgreementService {
       );
     }
 
+    assertNotReadOnlyDemo(agreement);
+
     const milestoneRows = await db
       .select()
       .from(milestones)
@@ -661,12 +996,16 @@ export class AgreementService {
       params.actorAddress
     );
 
+    const plainCheckinPin = decryptCheckinPinAtRest(
+      agreement.checkinPinEncrypted
+    );
+
     const isValidCode =
       params.mode === 'qr'
         ? verifyCheckinQrToken(
             params.codeValue,
             agreement.slug,
-            agreement.checkinPinEncrypted,
+            plainCheckinPin,
             agreement.checkinPinSalt
           )
         : verifyCheckinPin(
@@ -733,6 +1072,8 @@ export class AgreementService {
     if (!agreement || !agreement.escrowContractId) {
       throw new DomainRuleError('ESCROW_NOT_READY', 'Custodia no activa.', 409);
     }
+
+    assertNotReadOnlyDemo(agreement);
 
     const milestoneRows = await db
       .select()
@@ -810,6 +1151,8 @@ export class AgreementService {
       throw new DomainRuleError('ESCROW_NOT_READY', 'Custodia no activa.', 409);
     }
 
+    assertNotReadOnlyDemo(agreement);
+
     const milestoneRows = await db
       .select()
       .from(milestones)
@@ -844,6 +1187,8 @@ export class AgreementService {
     if (!agreement || !agreement.escrowContractId) {
       throw new DomainRuleError('ESCROW_NOT_READY', 'Custodia no activa.', 409);
     }
+
+    assertNotReadOnlyDemo(agreement);
 
     const milestoneRows = await db
       .select()
@@ -895,6 +1240,8 @@ export class AgreementService {
     if (!agreement || !agreement.escrowContractId) {
       throw new DomainRuleError('ESCROW_NOT_READY', 'Custodia no activa.', 409);
     }
+
+    assertNotReadOnlyDemo(agreement);
 
     const milestoneRows = await db
       .select()
@@ -963,6 +1310,8 @@ export class AgreementService {
       throw new DomainRuleError('AGREEMENT_NOT_FOUND', 'Acuerdo no encontrado.', 404);
     }
 
+    assertNotReadOnlyDemo(agreement);
+
     // Database-level idempotency check by deterministic transaction hash
     const candidateHash = tryComputeSignedTxHash(params.signedXdr);
     if (candidateHash) {
@@ -972,7 +1321,10 @@ export class AgreementService {
         .where(eq(escrowTransactions.txHash, candidateHash))
         .limit(1);
       if (alreadyRecorded) {
-        return this.getAgreementPublicView(params.slug, params.actorAddress);
+        return this.getAgreementPublicView(params.slug, {
+          viewerAddress: params.actorAddress,
+          verifiedWalletProof: true,
+        });
       }
     }
 
@@ -1032,7 +1384,10 @@ export class AgreementService {
           .onConflictDoNothing();
       });
 
-      return this.getAgreementPublicView(params.slug, params.actorAddress);
+      return this.getAgreementPublicView(params.slug, {
+        viewerAddress: params.actorAddress,
+        verifiedWalletProof: true,
+      });
     }
 
     if (!agreement.escrowContractId) {
@@ -1090,14 +1445,25 @@ export class AgreementService {
       );
     }
 
+    // Security rule: NEVER trust client-supplied invocationTargetContractId on post-deploy ops.
     const receipt = await this.escrowPort.submitSignedTransaction({
       signedXdr: params.signedXdr,
       contractId: agreement.escrowContractId,
-      invocationTargetContractId:
-        params.invocationTargetContractId || agreement.escrowContractId,
+      invocationTargetContractId: agreement.escrowContractId,
       operationType: params.operationType,
       expectedSigner: params.actorAddress,
     });
+
+    if (
+      params.operationType === 'fund_escrow' &&
+      parseUsdcToStroops(receipt.onChainBalanceUsdc) <= 0n
+    ) {
+      throw new DomainRuleError(
+        'ONCHAIN_FUNDING_BALANCE_ZERO',
+        'Consistencia bloqueada: el contrato de custodia en Stellar Testnet no refleja saldo USDC tras la operación.',
+        422
+      );
+    }
 
     await db.transaction(async (tx) => {
       let txAmountUsdc: string | null = null;
@@ -1236,7 +1602,10 @@ export class AgreementService {
         .onConflictDoNothing();
     });
 
-    return this.getAgreementPublicView(params.slug, params.actorAddress);
+    return this.getAgreementPublicView(params.slug, {
+      viewerAddress: params.actorAddress,
+      verifiedWalletProof: true,
+    });
   }
 }
 
