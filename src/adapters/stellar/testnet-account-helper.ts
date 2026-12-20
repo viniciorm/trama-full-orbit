@@ -92,8 +92,12 @@ export async function buildTestnetDexUsdcSwapXdr(
   const horizon = new StellarSdk.Horizon.Server(HORIZON_URL);
   const account = await horizon.loadAccount(address);
   const numericAmount = Number(targetUsdcAmount);
-  if (!Number.isFinite(numericAmount) || numericAmount <= 0 || numericAmount > 500) {
-    throw new Error('Solicita un monto de prueba entre 0.50 y 500 USDC.');
+  if (!Number.isFinite(numericAmount) || numericAmount < 0.5 || numericAmount > 25) {
+    throw new DomainRuleError(
+      'TESTNET_USDC_CAP_EXCEEDED',
+      'Solicita un monto de prueba entre 0.50 y 25.00 USDC por operación.',
+      400
+    );
   }
   const destAmount = numericAmount.toFixed(7);
   // Conservative max XLM cap (~25 XLM per USDC on Testnet DEX)

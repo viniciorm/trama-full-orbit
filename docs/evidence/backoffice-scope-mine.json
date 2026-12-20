@@ -1,10 +1,20 @@
 {
-  "verifiedAtUtc": "2026-12-20T03:42:34.502Z",
+  "verifiedAtUtc": "2026-12-20T04:07:54.063Z",
   "endpoint": "GET https://beta.api.trustlesswork.com/escrows?scope=mine",
   "platformAttributionHeader": "X-TW-Platform: trama",
   "network": "Stellar Testnet (Trustless Work V2)",
-  "totalAssociatedEscrows": 2,
+  "totalAssociatedEscrows": 3,
   "escrows": [
+    {
+      "contractId": "CDEPLDZOEQELFIF54WJLN6KH5VRQWR7MPAJ6JALFWZKRKDU5AZGDE3NQ",
+      "engagementId": null,
+      "type": "multi-release",
+      "status": "released",
+      "amountUsdc": "1",
+      "balanceUsdc": "0",
+      "lastLedgerSeq": "6343202",
+      "viewerUrl": "https://viewer.trustlesswork.com/testnet/v2/CDEPLDZOEQELFIF54WJLN6KH5VRQWR7MPAJ6JALFWZKRKDU5AZGDE3NQ"
+    },
     {
       "contractId": "CAAFJQJDDHKORPQEMDGABF5AGX5VSLOPJ6TKX47YG3RXCCJ6AIRPFLUB",
       "engagementId": null,

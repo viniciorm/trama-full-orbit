@@ -2,14 +2,31 @@ import { NextRequest, NextResponse } from 'next/server';
 import { DomainRuleError } from '@/core/domain/state-machine';
 import { agreementService } from '@/core/services/agreement-service';
 import { handleApiError } from '@/lib/api-error';
+import {
+  assertMaxPayloadBytes,
+  assertNotLockedOut,
+  enforceRateLimit,
+  extractClientIp,
+  recordSecurityFailure,
+} from '@/lib/rate-limit';
 
 export async function POST(
   request: NextRequest,
   context: { params: Promise<{ slug: string }> }
 ) {
   try {
+    const ip = extractClientIp(request);
+    enforceRateLimit({
+      bucket: 'agreements:tx-prepare',
+      identifier: ip,
+      maxRequests: 30,
+      windowMs: 60_000,
+    });
+
     const { slug } = await context.params;
-    const body = (await request.json()) as {
+    const rawBody = await request.text();
+    assertMaxPayloadBytes(rawBody, 16_384);
+    const body = JSON.parse(rawBody) as {
       action:
         | 'deploy_escrow'
         | 'fund_escrow'
@@ -47,14 +64,36 @@ export async function POST(
     }
 
     if (body.action === 'milestone_checkin') {
-      const prepared = await agreementService.prepareCheckinTransaction({
-        slug,
-        actorAddress,
-        mode: body.checkinMode === 'qr' ? 'qr' : 'pin',
-        codeValue: body.checkinCode || '',
-        checkinNote: body.checkinNote,
+      const checkinLockKey = `${slug}:${ip}`;
+      const windowMs = 10 * 60_000;
+      assertNotLockedOut({
+        bucket: 'checkin-pin',
+        identifier: checkinLockKey,
+        maxFailures: 5,
+        windowMs,
+        message:
+          'Demasiados intentos fallidos de código PIN o QR en este acuerdo. Espera 10 minutos antes de reintentar.',
       });
-      return NextResponse.json(prepared);
+
+      try {
+        const prepared = await agreementService.prepareCheckinTransaction({
+          slug,
+          actorAddress,
+          mode: body.checkinMode === 'qr' ? 'qr' : 'pin',
+          codeValue: body.checkinCode || '',
+          checkinNote: body.checkinNote,
+        });
+        return NextResponse.json(prepared);
+      } catch (err) {
+        if (err instanceof DomainRuleError && err.code === 'INVALID_CHECKIN_CODE') {
+          recordSecurityFailure({
+            bucket: 'checkin-pin',
+            identifier: checkinLockKey,
+            windowMs,
+          });
+        }
+        throw err;
+      }
     }
 
     if (body.action === 'milestone_evidence') {

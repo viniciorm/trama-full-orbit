@@ -18,7 +18,8 @@ Las capturas versionadas en [`./screenshots/`](./screenshots/) documentan el flu
 4. **`04-sdk-receipts-1sig.png`** — Recibos persistidos en PostgreSQL ejecutados mediante `@trustless-work/escrow-js`, incluyendo la acción combinada **Aprobación y liberación de pago en 1 sola firma** y enlaces a Trustless Work Viewer y Stellar Expert.
 5. **`05-trustless-work-viewer.png`** — Contrato `CAAFJQJDDHKORPQEMDGABF5AGX5VSLOPJ6TKX47YG3RXCCJ6AIRPFLUB` auditado directamente en `https://viewer.trustlesswork.com`.
 6. **`06-create-agreement-smart-brief.png`** — Formulario mobile-first (*Smart Brief Fotografía de Evento*) con dos hitos verificables en `USDC` y equivalencia informativa en pesos chilenos (`CLP`).
-7. **`07-vercel-public-deployment-live.png`** — Despliegue público en `https://trama-stellar.vercel.app` ejecutando en vivo la verificación contra `soroban-testnet.stellar.org` y `Trustless Work BackOffice (scope: mine)` con `TRUSTLESS_WORK_API_KEY` resguardada únicamente en el servidor.
+7. **`07-vercel-public-deployment-live.png`** — Despliegue público en `https://trama-stellar.vercel.app` ejecutando en vivo la verificación contra `soroban-testnet.stellar.org` y `Trustless Work BackOffice (scope: mine)` sobre el caso en custodia activa (`0.65 USDC`).
+8. **`08-public-interactive-e2e-settled.png`** — Acuerdo interactivo creado, fondeado y liquidado al 100% (`CDEPLDZOEQELFIF54WJLN6KH5VRQWR7MPAJ6JALFWZKRKDU5AZGDE3NQ`) desde dos sesiones independientes directamente contra `https://trama-stellar.vercel.app` y `trama-stellar-db` (Neon PostgreSQL gratuito en Vercel).
 
 ---
 
@@ -92,6 +93,25 @@ Participantes de prueba (2 sesiones independientes):
 | 4 | `6342515` | `milestone_approve_and_release` (Hito 1 · **1 firma**) | `0.35 USDC` | `0e07ffde717ba3fea8564036e2a90aba583bd50eb9c2b8edf8119c4d0aa66686` |
 | 5 | `6342516` | `milestone_evidence` (Hito 2 · `SHA-256`) | — | `0042782d1785f58dbe1974b194f4a1aac1c5e7d13d8060c3fcc6624365f6c793` |
 
+#### C) Acuerdo interactivo ejecutado en vivo sobre la URL pública (`https://trama-stellar.vercel.app`) — `concierto-sinfonico-teatro-o-74ef6d`
+- **URL pública del acuerdo:** https://trama-stellar.vercel.app/acuerdos/concierto-sinfonico-teatro-o-74ef6d
+- **Engagement ID:** `TRAMA-MXVBQYJ8-8104`
+- **Sesión A (Contratante):** `GAOJ2VXJO44GVVHIBCU53WZDWHKLI2CJD4XFUNEK32RMCKJK45XXAZHK`
+- **Sesión B (Prestador / Fotógrafo):** `GAYIEQEXBUYIRGL4WWAKIBPCKR3JWZVCXPZZWLKOVKMHL34VGOYEA2G3`
+- **Contrato Soroban V2:** `CDEPLDZOEQELFIF54WJLN6KH5VRQWR7MPAJ6JALFWZKRKDU5AZGDE3NQ`
+- **Trustless Work Viewer:** https://viewer.trustlesswork.com/testnet/v2/CDEPLDZOEQELFIF54WJLN6KH5VRQWR7MPAJ6JALFWZKRKDU5AZGDE3NQ
+- **Stellar Expert:** https://stellar.expert/explorer/testnet/contract/CDEPLDZOEQELFIF54WJLN6KH5VRQWR7MPAJ6JALFWZKRKDU5AZGDE3NQ
+- **Persistencia y liquidación:** persistido en `trama-stellar-db` (Neon PostgreSQL en Vercel), saldo final en contrato `0.0000000 USDC` (`1.00 USDC` liquidado en **6 transacciones** utilizando aprobación y liberación en **1 sola firma** en ambos hitos).
+
+| # | Ledger | Operación | Monto | Hash completo de transacción (`tx_hash`) |
+|---|--------|-----------|-------|------------------------------------------|
+| 1 | `6343192` | `deploy_escrow` (Factory V2) | — | `7fb7ecaba4ca853bfd5702c7ef37861ab9c4520da0f5ce752aa83ca22675b5e9` |
+| 2 | `6343193` | `fund_escrow` | `1.00 USDC` | `5d34004cda6816430394d4e310a050ba99e0644c8c176a2f2a90632d671ee711` |
+| 3 | `6343194` | `milestone_checkin` (Hito 1 · PIN) | — | `3864d815498e28106f6ed0b2c944be0f18b0bb3a131037543c16c9752595bb60` |
+| 4 | `6343195` | `milestone_approve_and_release` (Hito 1 · **1 firma**) | `0.40 USDC` | `ba2ef148e280aa913f0e4e84a108a8fda71729f0f8302b76283327483e811d98` |
+| 5 | `6343196` | `milestone_evidence` (Hito 2 · `SHA-256`) | — | `f1e58e918f9a098aaa5ebbfdf1cf30f8b3dfa798d6b537794da86dc2aa79ee67` |
+| 6 | `6343197` | `milestone_approve_and_release` (Hito 2 · **1 firma**) | `0.60 USDC` | `321cbfba89aaf92577877a91bdcf86462edd8c3bc1df24ee87399c35cc2a13bb` |
+
 ---
 
 ### 3.2 Acuerdos previos conservados (Soroban RPC directo — Fase 02)
@@ -126,7 +146,7 @@ Participantes de prueba (2 sesiones independientes):
 
 ## 4. Evidencia sanitizada de asociación en Trustless Work BackOffice
 
-El archivo [`./backoffice-scope-mine.json`](./backoffice-scope-mine.json) contiene la respuesta verificada y sanitizada (sin claves ni cabeceras privadas) de `GET https://beta.api.trustlesswork.com/escrows?scope=mine`, confirmando que los contratos desplegados por la ruta principal (`CBMK3OVWP33LXZJ2UA6XYVNSD3TV2Z6Z5WUW4FT2WFV5MEU2ZHAL74KQ` y `CAAFJQJDDHKORPQEMDGABF5AGX5VSLOPJ6TKX47YG3RXCCJ6AIRPFLUB`) aparecen asociados directamente a **TRAMA** en el BackOffice oficial de Trustless Work.
+El archivo [`./backoffice-scope-mine.json`](./backoffice-scope-mine.json) contiene la respuesta verificada y sanitizada (sin claves ni cabeceras privadas) de `GET https://beta.api.trustlesswork.com/escrows?scope=mine`, confirmando que los **3 contratos** desplegados por la ruta principal (`CDEPLDZOEQELFIF54WJLN6KH5VRQWR7MPAJ6JALFWZKRKDU5AZGDE3NQ`, `CAAFJQJDDHKORPQEMDGABF5AGX5VSLOPJ6TKX47YG3RXCCJ6AIRPFLUB` y `CBMK3OVWP33LXZJ2UA6XYVNSD3TV2Z6Z5WUW4FT2WFV5MEU2ZHAL74KQ`) aparecen asociados directamente a **TRAMA** en el BackOffice oficial de Trustless Work.
 
 ---
 
@@ -142,9 +162,10 @@ El archivo [`./backoffice-scope-mine.json`](./backoffice-scope-mine.json) contie
 | Verificación | Comando | Resultado |
 |--------------|---------|-----------|
 | Chequeo estricto de tipos TypeScript | `pnpm typecheck` | **0 errores** (`tsc --noEmit`) |
-| Suite unitaria e integración PostgreSQL | `pnpm test` | **5 suites aprobadas · 18/18 tests en verde** (compromisos `SHA-256`, cifrado PIN `AES-256-GCM`, conversión `% ↔ bps`, firewall XDR, bloqueo anti-duplicados ante lag del indexador, desafío firmado de organizador y protección de solo lectura en modo Demo) |
+| Suite unitaria e integración PostgreSQL | `pnpm test` | **6 suites aprobadas · 21/21 tests en verde** (compromisos `SHA-256`, cifrado PIN `AES-256-GCM`, conversión `% ↔ bps`, firewall XDR, bloqueo anti-duplicados ante lag del indexador, límites de tasa `HTTP 429`, bloqueo anti-fuerza bruta de PIN, desafío firmado de organizador y protección de solo lectura en modo Demo) |
 | Compilación productiva Next.js 15 | `pnpm build` | **Compilación exitosa** |
-| E2E en vivo SDK oficial + BackOffice | `pnpm verify:sdk-testnet` | **Aprobado en Stellar Testnet** (`scope: "mine"` = 2 contratos asociados, liquidación en 1 firma y en 2 pasos, bloqueo de intruso y rechazo de doble pago) |
+| E2E en vivo SDK oficial + BackOffice | `pnpm verify:sdk-testnet` | **Aprobado en Stellar Testnet** |
+| Auditoría E2E pública de 2 sesiones (Vercel + Neon Postgres) | `pnpm verify:public-url` | **9/9 controles aprobados sobre `https://trama-stellar.vercel.app`** (cabeceras HTTP, cero exposición de secretos, Reflector `SEP-40`, inmutabilidad de Demo A, ciclo completo interactivo de 2 sesiones en `trama-stellar-db`, asociación en BackOffice `scope: "mine"` = 3 contratos y límite `HTTP 429` con `Retry-After`) |
 
 ---
 

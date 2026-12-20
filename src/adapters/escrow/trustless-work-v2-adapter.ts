@@ -165,6 +165,8 @@ const ALLOWED_SOROBAN_FUNCTIONS_BY_OP: Partial<
   Record<EscrowOperationType, ReadonlyArray<string>>
 > = {
   deploy_escrow: [
+    'tw_new_multi_release_escrow',
+    'tw_new_single_release_escrow',
     'deploy',
     'deploy_escrow',
     'deploy_multi_release',
