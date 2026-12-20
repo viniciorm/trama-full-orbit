@@ -14,6 +14,10 @@ export async function POST(
       actorAddress: body.actorAddress?.trim() || '',
       signedXdr: body.signedXdr || '',
       operationType: body.operationType,
+      predictedContractId: body.predictedContractId,
+      invocationTargetContractId: body.invocationTargetContractId,
+      adminAddress: body.adminAddress,
+      resolverAddress: body.resolverAddress,
       milestoneIndex: body.milestoneIndex,
       pendingEvidence: body.pendingEvidence,
     });

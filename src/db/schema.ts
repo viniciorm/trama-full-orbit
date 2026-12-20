@@ -43,6 +43,7 @@ export const agreements = pgTable(
     clientAddress: text('client_address').notNull(),
     providerAddress: text('provider_address'),
     totalAmountUsdc: text('total_amount_usdc').notNull(),
+    platformFeeBps: integer('platform_fee_bps').notNull().default(100),
     referenceClpRate: text('reference_clp_rate'),
     agreementCommitmentHash: text('agreement_commitment_hash').notNull(),
     agreementSalt: text('agreement_salt').notNull(),
@@ -51,6 +52,9 @@ export const agreements = pgTable(
     checkinPinSalt: text('checkin_pin_salt').notNull(),
     status: text('status').$type<AgreementStatus>().notNull().default('awaiting_acceptance'),
     escrowContractId: text('escrow_contract_id'),
+    escrowIntegrationMode: text('escrow_integration_mode')
+      .notNull()
+      .default('soroban-rpc-direct'),
     escrowAdminAddress: text('escrow_admin_address'),
     escrowResolverAddress: text('escrow_resolver_address'),
     escrowProtocolFeeAddress: text('escrow_protocol_fee_address'),

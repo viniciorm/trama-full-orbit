@@ -11,10 +11,12 @@ export async function POST(
     const { slug } = await context.params;
     const body = (await request.json()) as {
       action:
+        | 'deploy_escrow'
         | 'fund_escrow'
         | 'milestone_checkin'
         | 'milestone_evidence'
         | 'milestone_approve'
+        | 'milestone_approve_and_release'
         | 'milestone_release';
       actorAddress: string;
       milestoneIndex?: number;
@@ -27,6 +29,14 @@ export async function POST(
     };
 
     const actorAddress = body.actorAddress?.trim() || '';
+
+    if (body.action === 'deploy_escrow') {
+      const prepared = await agreementService.prepareDeployEscrowTransaction(
+        slug,
+        actorAddress
+      );
+      return NextResponse.json(prepared);
+    }
 
     if (body.action === 'fund_escrow') {
       const prepared = await agreementService.prepareFundingTransaction(
@@ -64,6 +74,18 @@ export async function POST(
         throw new DomainRuleError('MISSING_MILESTONE', 'Falta índice de hito.', 400);
       }
       const prepared = await agreementService.prepareApproveTransaction({
+        slug,
+        actorAddress,
+        milestoneIndex: body.milestoneIndex,
+      });
+      return NextResponse.json(prepared);
+    }
+
+    if (body.action === 'milestone_approve_and_release') {
+      if (body.milestoneIndex === undefined) {
+        throw new DomainRuleError('MISSING_MILESTONE', 'Falta índice de hito.', 400);
+      }
+      const prepared = await agreementService.prepareApproveAndReleaseTransaction({
         slug,
         actorAddress,
         milestoneIndex: body.milestoneIndex,

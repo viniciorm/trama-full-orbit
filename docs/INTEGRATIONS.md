@@ -10,7 +10,7 @@ Este documento registra el estado verificado de las integraciones del ecosistema
 | :--- | :--- | :--- |
 | **Stellar Testnet + Stellar RPC** | **OPERATIVO** | Simulación, envío y lectura de estado real en `https://soroban-testnet.stellar.org` (Protocolo 30). |
 | **USDC Testnet (Clásico + SAC `SEP-41`)** | **OPERATIVO** | Custodia y liquidación real de `USDC` de prueba (`SAC`: `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`). |
-| **Trustless Work Multi-Release V2** | **OPERATIVO** | Despliegue, fondeo, check-in/evidencia, aprobación, liberación parcial y liberación final contra el `WASM` oficial en Testnet (`3d924165...`), con soporte adicional para API REST V2 (`x-api-key`). |
+| **Trustless Work Multi-Release V2 (Híbrido SDK + RPC)** | **OPERATIVO** | Ruta principal en servidor con `@trustless-work/escrow-js` (`https://beta.api.trustlesswork.com`, `X-TW-Platform: trama`, `approveAndReleaseMilestones` en 1 firma y wallet oficial de fee `0.3%`), respaldada por verificación independiente en Soroban RPC (`WASM` `3d924165...`) y enlaces directos a `viewer.trustlesswork.com`. |
 | **Stellar Wallets Kit v2 (`G...`)** | **OPERATIVO** | Conexión y firma no-custodial en cliente detrás de `WalletAuthPort`. |
 | **Reflector (`SEP-40` FX Pulse)** | **OPERATIVO (Solo lectura)** | Consulta `simulateTransaction` de `lastprice(Other("CLP"))` para equivalencia referencial `USDC ↔ CLP` sin mutar montos pactados. |
 | **Smart Account Kit (`C...` OpenZeppelin)** | **VALIDADO ON-CHAIN / DIFERIDO EN UI** | Probado empíricamente en Testnet como rol y receptor directo sobre el contrato de Trustless Work V2; pospuesto en UI hasta auditoría del SDK. |
@@ -68,7 +68,28 @@ Este documento registra el estado verificado de las integraciones del ecosistema
 
 ---
 
-## 5. Fuentes oficiales consultadas
+## 5. Arquitectura Híbrida Oficial: `@trustless-work/escrow-js` + Soroban RPC + Escrow Viewer
+
+1. **Ruta Principal (`@trustless-work/escrow-js` v1.0.0-beta.4 en servidor):**
+   - Mantiene `TRUSTLESS_WORK_API_KEY` privada en el entorno de servidor (jamás `NEXT_PUBLIC_*`).
+   - Despliega mediante `deployEscrow(..., 'multi-release', { platformId: 'trama', subjectId: slug })` en **1 sola transacción Factory** firmada por el contratante, registrando la atribución del escrow en **Trustless Work BackOffice** (`scope: "mine"`).
+   - Construye `fundEscrow`, `changeMilestoneStatus`, `approveMilestones`, `approveAndReleaseMilestones` (1 firma) y `releaseMilestones` inyectando automáticamente la dirección oficial de comisiones de Trustless Work (`0.3%` / `30 bps`), sin utilizar nunca cuentas aleatorias como fallback.
+   - Valida de forma estricta la conversión entre porcentaje entero (`TRAMA_PLATFORM_FEE_PERCENT`, parámetro configurable de prueba `0..99`, no definitivo comercialmente) y basis points on-chain (`0..9900`).
+2. **Protección anti-duplicados e indexador (`STELLAR_TX_SUBMITTED_INDEXER_LAGGING`):**
+   - Cuando `/stellar/send-transaction` retorna `STELLAR_TX_SUBMITTED_INDEXER_LAGGING`, TRAMA reconoce que la transacción **ya fue confirmada en Stellar** y consulta `getTransaction(txHash)` en Soroban RPC en modo solo lectura sin reenviar jamás la operación.
+   - Si ocurre un timeout o corte de red durante `sendTransaction`, TRAMA consulta primero `getTransaction(txHash)` en Soroban RPC antes de devolver error, prohibiendo ejecutar automáticamente una segunda escritura paralela en Soroban RPC.
+3. **Visibilidad en herramientas oficiales:**
+   - **Trustless Work Escrow Viewer (`https://viewer.trustlesswork.com/testnet/v2/<contractId>`):** compatible sin API Key tanto para los escrows previos desplegados directamente sobre el `WASM` `3d924165...` como para los nuevos escrows desplegados vía `@trustless-work/escrow-js`.
+   - **Trustless Work BackOffice (`https://backoffice.trustlesswork.com`):** lista bajo `scope: "mine"` todos los escrows desplegados por la ruta principal del SDK oficial con `TRUSTLESS_WORK_API_KEY`.
+
+---
+
+## 6. Fuentes oficiales consultadas
+
+- [Trustless Work Official AI Skill (`Trustless-Work/trustlesswork-skill`)](https://github.com/Trustless-Work/trustlesswork-skill)
+- [Trustless Work JS SDK V2 (`@trustless-work/escrow-js`)](https://github.com/Trustless-Work/trustlesswork-sdk-js)
+- [Trustless Work Escrow Viewer (`Trustless-Work/trustlesswork-viewer`)](https://github.com/Trustless-Work/trustlesswork-viewer)
+- [Trustless Work BackOffice (`Trustless-Work/trustlesswork-backoffice`)](https://github.com/Trustless-Work/trustlesswork-backoffice)
 
 - [Stellar Developer Docs — Smart Wallets](https://developers.stellar.org/docs/build/guides/contract-accounts/smart-wallets)
 - [Stellar Developer Docs — Stellar RPC](https://developers.stellar.org/docs/data/apis/rpc)

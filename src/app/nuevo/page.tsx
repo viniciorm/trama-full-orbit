@@ -423,6 +423,9 @@ export default function NewAgreementPage() {
                     {fxQuote.clpPerUsd.toLocaleString('es-CL')} CLP). El monto pactado en USDC no varía.
                   </p>
                 )}
+                <p className="mt-1 text-[11px] text-[#047857]/80">
+                  Al liberar cada hito se descuenta del monto pactado el 0.3% del protocolo Trustless Work más el parámetro configurable de entorno de prueba (sin recargos al depositar).
+                </p>
               </div>
               <p className="tabular-nums font-heading text-2xl font-bold text-[#059669]">
                 {totalNum.toFixed(2)} USDC

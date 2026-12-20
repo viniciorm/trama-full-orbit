@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { escrowPortAdapter } from '@/adapters/escrow/trustless-work-v2-adapter';
+import { escrowPortAdapter } from '@/adapters/escrow/hybrid-trustless-work-adapter';
 import { DomainRuleError } from '@/core/domain/state-machine';
 import { agreementService } from '@/core/services/agreement-service';
 import { handleApiError } from '@/lib/api-error';

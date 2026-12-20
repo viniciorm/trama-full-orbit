@@ -208,6 +208,71 @@ export function assertCanApproveMilestone(
   return target;
 }
 
+export function assertCanDeployAgreementEscrow(
+  agreement: AgreementStateSnapshot,
+  actorAddress: string
+): void {
+  assertCanFundAgreement(agreement, actorAddress);
+  if (agreement.escrowContractId) {
+    throw new DomainRuleError(
+      'ESCROW_ALREADY_DEPLOYED',
+      'Este acuerdo ya cuenta con un contrato de custodia desplegado.',
+      409
+    );
+  }
+}
+
+export function assertCanApproveAndReleaseMilestone(
+  agreement: AgreementStateSnapshot,
+  milestones: MilestoneStateSnapshot[],
+  milestoneIndex: number,
+  actorAddress: string
+): MilestoneStateSnapshot {
+  if (actorAddress !== agreement.clientAddress) {
+    throw new DomainRuleError(
+      'UNAUTHORIZED_APPROVER_AND_RELEASER',
+      'Solo el contratante autorizado (aprobador y liberador) puede aprobar y liberar el hito en una sola firma.',
+      403
+    );
+  }
+  if (
+    agreement.status !== 'funded_active' &&
+    agreement.status !== 'milestone_1_released'
+  ) {
+    throw new DomainRuleError(
+      'AGREEMENT_NOT_ACTIVE',
+      'El acuerdo no se encuentra en estado activo con custodia.',
+      409
+    );
+  }
+  const target = milestones.find((m) => m.index === milestoneIndex);
+  if (!target) {
+    throw new DomainRuleError('MILESTONE_NOT_FOUND', 'El hito indicado no existe.', 404);
+  }
+  if (target.status === 'released') {
+    throw new DomainRuleError(
+      'DUPLICATE_RELEASE_FORBIDDEN',
+      'El pago de este hito ya fue liberado. Operación duplicada bloqueada.',
+      409
+    );
+  }
+  if (target.status === 'pending') {
+    throw new DomainRuleError(
+      'EVIDENCE_REQUIRED_BEFORE_APPROVAL',
+      'El prestador debe registrar primero la evidencia verificable antes de aprobar y liberar.',
+      409
+    );
+  }
+  if (target.status === 'approved') {
+    throw new DomainRuleError(
+      'MILESTONE_ALREADY_APPROVED_USE_RELEASE',
+      'Este hito ya cuenta con aprobación registrada; utiliza la acción de liberar pago para evitar una aprobación duplicada.',
+      409
+    );
+  }
+  return target;
+}
+
 export function assertCanReleaseMilestone(
   agreement: AgreementStateSnapshot,
   milestones: MilestoneStateSnapshot[],

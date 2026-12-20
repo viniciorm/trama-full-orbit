@@ -29,7 +29,7 @@ flowchart TD
 
     subgraph Infra["Adaptadores e Infraestructura (/src/adapters & /src/db)"]
         SWK["StellarWalletsKitV2Adapter (Cuentas G...)"]
-        TW["TrustlessWorkMultiReleaseV2Adapter (Soroban RPC / REST V2 opcional)"]
+        TW["HybridTrustlessWorkV2Adapter\nRuta Principal: @trustless-work/escrow-js (Core API v2 + BackOffice)\nRespaldo/Verificación: Soroban RPC (get_escrow · FeeBump · Smart Accounts C...)"]
         REF["ReflectorSep40Adapter (USD/CLP Read-Only)"]
         DB[("PostgreSQL 16 + Drizzle ORM\nagreements · milestones · evidence_records · escrow_transactions")]
     end

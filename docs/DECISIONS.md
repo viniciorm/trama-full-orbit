@@ -60,6 +60,23 @@
 
 ---
 
+## ADR-007: Arquitectura Híbrida con `@trustless-work/escrow-js` como Ruta Principal y Soroban RPC como Verificador y Respaldo Técnico
+
+- **Estado:** Aceptada e implementada (`feature/tw-official-hybrid`)
+- **Contexto:** Tras auditar la skill oficial `Trustless-Work/trustlesswork-skill` (`constitution.md`, perfiles V1/V2, `@trustless-work/escrow-js`, `@trustless-work/blocks`, `trustlesswork-indexer-go` y `trustlesswork-viewer`):
+  1. **Regla de versión del protocolo:** V1 es actualmente la única versión desplegada en Stellar Mainnet, mientras que V2 opera en Beta sobre Stellar Testnet (`https://beta.api.trustlesswork.com`). Mantener `EscrowPort` aísla el dominio ante cualquier cambio de versión según red objetivo.
+  2. **Descarte de `@trustless-work/blocks`:** la librería de bloques UI preconstruidos (`1.2.5`) solo soporta V1, exige exponer `NEXT_PUBLIC_API_KEY` en el cliente e introduce formularios genéricos que romperían la experiencia mobile-first libre de jerga cripto de TRAMA.
+  3. **Ventajas de `@trustless-work/escrow-js` (`1.0.0-beta.4`) en servidor:** cero dependencias en runtime, `TRUSTLESS_WORK_API_KEY` protegida exclusivamente en servidor, despliegue Factory en 1 sola transacción firmada por el contratante con atribución automática en BackOffice (`X-TW-Platform: trama` → `scope: "mine"`), inyección automática de la wallet oficial de Trustless Work para el `0.3%` de comisión del protocolo y soporte nativo para `approveAndReleaseMilestones` en 1 firma.
+  4. **Necesidad técnica de conservar Soroban RPC directo:** indispensable para verificar la verdad on-chain antes de operaciones críticas (`Article II.3`), confirmar recibos en modo solo lectura ante `STELLAR_TX_SUBMITTED_INDEXER_LAGGING` o timeouts HTTP sin duplicar transacciones, patrocinar gas mediante `FeeBumpTransaction` cuando una cuenta carezca de `XLM` y habilitar futuras Smart Accounts `C...`.
+- **Decisión:**
+  1. Adoptar `HybridTrustlessWorkV2Adapter` como implementación principal de `EscrowPort`, enrutando por defecto todas las operaciones de cuentas `G...` a través de **`@trustless-work/escrow-js`** en servidor.
+  2. Eliminar cualquier fallback con cuentas aleatorias para el destinatario de la comisión del protocolo Trustless Work (`0.3%` = `30 bps`), utilizando exclusivamente la dirección oficial provista por el protocolo.
+  3. Validar estrictamente la conversión sin pérdida entre el porcentaje entero exigido por Core API v2 (`0..99`) y los basis points del contrato Soroban (`0..9900`), dejando `TRAMA_PLATFORM_FEE_PERCENT` (valor por defecto `1`) documentado y parametrizable únicamente como referencia de prueba y no como tarifa comercial definitiva.
+  4. Incorporar la operación combinada de **aprobar y liberar pago en una sola firma** (`approveAndReleaseMilestones`) junto con enlaces oficiales de auditoría en **Trustless Work Escrow Viewer** (`https://viewer.trustlesswork.com/testnet/v2/<contractId>`).
+  5. Bloquear reenvíos duplicados: `STELLAR_TX_SUBMITTED_INDEXER_LAGGING` nunca se reintenta, y ante cualquier error de red en `sendTransaction` se consulta primero `getTransaction(txHash)` en Soroban RPC en modo solo lectura, prohibiendo ejecutar automáticamente una segunda escritura por Soroban RPC.
+
+---
+
 ## Estado de Incertidumbres Técnicas
 
 | ID | Descripción | Estado en Fase 02 | Evidencia |
