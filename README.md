@@ -75,6 +75,9 @@ pnpm build
 
 # Flujo E2E real con 2 sesiones en Stellar Testnet vía @trustless-work/escrow-js + BackOffice
 pnpm verify:sdk-testnet
+
+# Auditoría E2E de 2 sesiones independientes, seguridad y límites de tasa contra la URL pública
+pnpm verify:public-url
 ```
 
 ---

@@ -11,6 +11,11 @@ import {
   isValidClassicStellarAddress,
 } from '@/core/domain/state-machine';
 import { handleApiError } from '@/lib/api-error';
+import {
+  assertMaxPayloadBytes,
+  enforceRateLimit,
+  extractClientIp,
+} from '@/lib/rate-limit';
 
 export async function GET(request: NextRequest) {
   try {
@@ -31,7 +36,19 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    const body = (await request.json()) as {
+    const ip = extractClientIp(request);
+    enforceRateLimit({
+      bucket: 'testnet:faucet',
+      identifier: ip,
+      maxRequests: 8,
+      windowMs: 60_000,
+      message:
+        'Límite temporal del asistente de preparación Testnet alcanzado. Espera un minuto antes de solicitar nuevamente.',
+    });
+
+    const rawBody = await request.text();
+    assertMaxPayloadBytes(rawBody, 16_384);
+    const body = JSON.parse(rawBody) as {
       action:
         | 'friendbot'
         | 'prepare_trustline'
@@ -86,7 +103,7 @@ export async function POST(request: NextRequest) {
       await fundTestnetAccountWithFriendbot(address);
       const unsignedXdr = await buildTestnetDexUsdcSwapXdr(
         address,
-        body.targetUsdcAmount || '10'
+        body.targetUsdcAmount || '5'
       );
       return NextResponse.json({ unsignedXdr });
     }

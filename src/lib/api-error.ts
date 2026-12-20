@@ -1,8 +1,27 @@
 import { NextResponse } from 'next/server';
 import { ZodError } from 'zod';
 import { DomainRuleError } from '@/core/domain/state-machine';
+import { RateLimitError } from '@/lib/rate-limit';
 
 export function handleApiError(error: unknown) {
+  if (error instanceof RateLimitError) {
+    return NextResponse.json(
+      {
+        error: {
+          code: error.code,
+          message: error.message,
+          retryAfterSeconds: error.retryAfterSeconds,
+        },
+      },
+      {
+        status: 429,
+        headers: {
+          'Retry-After': String(error.retryAfterSeconds),
+        },
+      }
+    );
+  }
+
   if (error instanceof DomainRuleError) {
     return NextResponse.json(
       {
@@ -28,16 +47,16 @@ export function handleApiError(error: unknown) {
     );
   }
 
-  const message =
-    error instanceof Error
-      ? error.message
-      : 'Error inesperado al procesar la operación.';
+  console.error(
+    '[TRAMA Internal API Error]',
+    error instanceof Error ? error.name : 'UnknownError'
+  );
 
   return NextResponse.json(
     {
       error: {
         code: 'INTERNAL_ERROR',
-        message,
+        message: 'Error interno al procesar la operación. Intenta nuevamente.',
       },
     },
     { status: 500 }

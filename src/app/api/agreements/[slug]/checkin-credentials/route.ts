@@ -2,12 +2,24 @@ import { NextRequest, NextResponse } from 'next/server';
 import QRCode from 'qrcode';
 import { agreementService } from '@/core/services/agreement-service';
 import { handleApiError } from '@/lib/api-error';
+import {
+  assertMaxPayloadBytes,
+  enforceRateLimit,
+  extractClientIp,
+} from '@/lib/rate-limit';
 
 export async function GET(
   request: NextRequest,
   context: { params: Promise<{ slug: string }> }
 ) {
   try {
+    const ip = extractClientIp(request);
+    enforceRateLimit({
+      bucket: 'agreements:checkin-reveal',
+      identifier: ip,
+      maxRequests: 10,
+      windowMs: 5 * 60_000,
+    });
     const { slug } = await context.params;
     const actorAddress =
       request.nextUrl.searchParams.get('address')?.trim() || '';
@@ -26,8 +38,17 @@ export async function POST(
   context: { params: Promise<{ slug: string }> }
 ) {
   try {
+    const ip = extractClientIp(request);
+    enforceRateLimit({
+      bucket: 'agreements:checkin-reveal',
+      identifier: ip,
+      maxRequests: 10,
+      windowMs: 5 * 60_000,
+    });
     const { slug } = await context.params;
-    const body = (await request.json()) as {
+    const rawBody = await request.text();
+    assertMaxPayloadBytes(rawBody, 16_384);
+    const body = JSON.parse(rawBody) as {
       actorAddress?: string;
       signedChallengeXdr?: string;
     };
