@@ -9,6 +9,12 @@
 <h3 align="center">Direct Service Agreements, Field Compliance Verification &amp; Milestone-Protected Payments on Stellar</h3>
 
 <p align="center">
+  <a href="./LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-10b981.svg"></a>
+  <a href="https://trama-stellar.vercel.app/"><img alt="Network: Stellar Testnet" src="https://img.shields.io/badge/Stellar-Testnet-0f172a.svg"></a>
+  <a href="./docs/evidence/README.md"><img alt="Release: v0.2.0-testnet" src="https://img.shields.io/badge/Release-v0.2.0--testnet-6d4aff.svg"></a>
+</p>
+
+<p align="center">
   <a href="https://trama-stellar.vercel.app/"><strong>Live Public Demo (Stellar Testnet)</strong></a> ·
   <a href="https://youtu.be/DtUXC-0QxhE"><strong>Official Demo Video (English Subtitles)</strong></a> ·
   <a href="./docs/evidence/README.md"><strong>On-Chain Evidence Dossier</strong></a>
@@ -160,3 +166,11 @@ pnpm verify:public-url
 - [docs/INTEGRATIONS.md](./docs/INTEGRATIONS.md) — Validaciones técnicas empíricas en el ecosistema Stellar.
 - [docs/DECISIONS.md](./docs/DECISIONS.md) — Registro de decisiones arquitectónicas (`ADR-001` a `ADR-007`).
 - [docs/ROADMAP.md](./docs/ROADMAP.md) — Hoja de ruta evolutiva por etapas.
+
+---
+
+## License / Licencia
+
+Distributed under the **MIT License** (`Copyright (c) 2026 Marcos Vinicio Reyes`). See [`LICENSE`](./LICENSE) for full terms.
+
+Distribuido bajo la **Licencia MIT** (`Copyright (c) 2026 Marcos Vinicio Reyes`). Consulta el archivo [`LICENSE`](./LICENSE) para revisar el texto íntegro.

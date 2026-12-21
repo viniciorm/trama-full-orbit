@@ -1,6 +1,7 @@
 {
   "name": "trama-stellar",
   "version": "0.2.0",
+  "license": "MIT",
   "private": true,
   "description": "TRAMA — Contratación, verificación de cumplimiento y custodia de pagos por hitos sobre Stellar.",
   "engines": {
