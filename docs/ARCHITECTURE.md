@@ -1,111 +1,74 @@
-# ARCHITECTURE.md — Arquitectura Modular y Diseño Técnico
+# ARCHITECTURE.md — Arquitectura del Núcleo Funcional (`v0.2.0-testnet`)
 
-## 1. Visión arquitectónica
+## 1. Diseño modular simplificado
 
-TRAMA se diseña como un **Monolito Modular con Arquitectura Hexagonal (Puertos y Adaptadores)** sobre TypeScript y Node.js 22 LTS.
+TRAMA implementa un **Monolito Modular Hexagonal** en **Next.js (App Router) + TypeScript**, respaldado por **PostgreSQL 16 + Drizzle ORM** y **Stellar Testnet**.
 
-Esta decisión evita la complejidad operativa de microservicios prematuros en el MVP, mientras aísla por completo el dominio de negocio respecto de proveedores externos (Trustless Work, wallets, oráculos, rampas fiat y almacenamiento), permitiendo exponer los mismos casos de uso tanto a la interfaz web mobile-first como a futuras integraciones B2B (ej. **CulturaGO**).
+En esta etapa se prioriza un núcleo funcional limpio, completo y verificable sin infraestructura prematura (sin colas externas, microservicios ni gestión propia de llaves privadas).
 
 ```mermaid
 flowchart TD
-    subgraph Clients["Canales de Entrada"]
-        PWA["PWA Mobile-First (Next.js App Router)"]
-        EXT["Integraciones Futuras P1 (API REST / Webhooks CulturaGO)"]
+    subgraph UI["Frontend Mobile-First (Next.js App Router)"]
+        LAND["Landing & Propuesta de Valor"]
+        NEW["Crear Acuerdo (2 Hitos USDC + Ref CLP)"]
+        SHARE["Vista Compartible / Aceptación Contraparte"]
+        TRACK["Panel de Seguimiento, Check-in PIN/QR, Evidencia y Comprobantes"]
     end
 
-    subgraph Core["Núcleo de Aplicación y Dominio (TypeScript)"]
-        AG["Módulo Acuerdos & Smart Briefs"]
-        EV["Módulo Evidencias & Check-in"]
-        ES["Módulo Orquestación Custodia & Disputas"]
-        AU["Módulo Auditoría & Perfil Verificado"]
+    subgraph App["Dominio y Casos de Uso (/src/core)"]
+        DOM["Máquina de Estados del Acuerdo + Reglas de Rol e Idempotencia"]
+        HASH["Sellado Verificable SHA-256 (Cero PII On-Chain)"]
     end
 
-    subgraph Ports["Puertos del Dominio (/src/core/ports)"]
-        WP["WalletAuthPort"]
-        EP["EscrowPort"]
-        SP["EvidenceStoragePort"]
-        FP["FxRatePort (P1)"]
-        RP["RampPort (P1)"]
+    subgraph Ports["Puertos (/src/core/ports)"]
+        WP["WalletAuthPort (Cliente)"]
+        EP["EscrowPort (Servidor)"]
+        FP["FxRatePort (Servidor, Solo Lectura)"]
+        RP["RampPort (Abstracción Pospuesta)"]
     end
 
-    subgraph Adapters["Adaptadores e Infraestructura"]
-        WKA["Embedded G... Signer + Stellar Wallets Kit v2 + FeeBump Sponsor"]
-        TWA["Trustless Work REST Adapter + Stellar RPC Verifier"]
-        S3A["S3 / Cloudflare R2 Privado (Pre-signed URLs + SHA-256)"]
-        RFA["Reflector SEP-40 Read Adapter"]
-        S24["Anchor SEP-24 Adapter (Testnet Mock en P0)"]
-        PG[("PostgreSQL 16 + Drizzle ORM + pg-boss")]
+    subgraph Infra["Adaptadores e Infraestructura (/src/adapters & /src/db)"]
+        SWK["StellarWalletsKitV2Adapter (Cuentas G...)"]
+        TW["HybridTrustlessWorkV2Adapter\nRuta Principal: @trustless-work/escrow-js (Core API v2 + BackOffice)\nRespaldo/Verificación: Soroban RPC (get_escrow · FeeBump · Smart Accounts C...)"]
+        REF["ReflectorSep40Adapter (USD/CLP Read-Only)"]
+        DB[("PostgreSQL 16 + Drizzle ORM\nagreements · milestones · evidence_records · escrow_transactions")]
     end
 
-    PWA --> Core
-    EXT -.-> Core
-    Core --> PG
-    Core --> Ports
-    WP --> WKA
-    EP --> TWA
-    SP --> S3A
-    FP -.-> RFA
-    RP -.-> S24
+    UI --> WP
+    WP --> SWK
+    UI --> App
+    App --> DB
+    App --> EP
+    App --> FP
+    App -.-> RP
+    EP --> TW
+    FP --> REF
 ```
 
 ---
 
-## 2. Stack tecnológico recomendado
+## 2. Esquema de persistencia (PostgreSQL + Drizzle)
 
-| Capa | Tecnología | Justificación |
-| :--- | :--- | :--- |
-| **Runtime** | **Node.js 22+ LTS** + TypeScript (`strict`) | Requisito mínimo oficial de `@stellar/stellar-sdk` v16+ (ESM nativo y `fetch` integrado). |
-| **Frontend + BFF** | **Next.js (App Router) PWA Mobile-First** | Acceso instantáneo vía enlace de WhatsApp sin fricción de tienda de aplicaciones, soporte de cámara móvil y compresión local de imágenes. |
-| **SDK Blockchain** | `@stellar/stellar-sdk` v16+ | Simulación/envío contra Stellar RPC (`https://soroban-testnet.stellar.org`), validación de XDR, `FeeBumpTransaction` y verificación de trustlines. |
-| **Custodia / Escrow** | `@trustless-work/escrow` + API REST TW (backend proxy) | Reutiliza contratos Soroban `multi-release` auditados por Runtime Verification sin mantener contratos Rust propios. |
-| **Wallets (P0)** | Signer `G...` embebido no-custodial + `@creit-tech/stellar-wallets-kit` v2 (JSR) | Compatibilidad nativa con XDRs `G...` de Trustless Work, ocultando XLM mediante patrocinio de comisiones. |
-| **Persistencia y Colas** | **PostgreSQL 16** + **Drizzle ORM** + **`pg-boss`** | Transacciones ACID para cambios de estado (`SELECT ... FOR UPDATE`), ledger de auditoría append-only y jobs asíncronos (TTL/SLA) sin requerir Redis adicional. |
-| **Evidencias** | **Cloudflare R2 / S3 compatible privado** (MinIO en local) | Buckets privados con URLs pre-firmadas de corta duración y cálculo determinista de `SHA-256`. |
-| **Testing** | **Vitest** + **Testcontainers** + **Playwright** | Pruebas unitarias de máquina de estados, pruebas de integración reales contra Postgres y flujos E2E móviles en Stellar Testnet. |
+1. **`agreements`:** identificador público (`slug` compartible), `engagement_id`, título, categoría/escenario (`event_photography`), descripción operativa, dirección `G...` del contratante (`client_address`), dirección `G...` del prestador (`provider_address`, asignada al aceptar), monto total en `USDC`, `platform_fee_bps` referencial de prueba, estado del acuerdo, credenciales de check-in protegidas (`checkin_pin_hash`, `checkin_pin_encrypted` con `AES-256-GCM`, `organizer_token_hash` y contador anti-fuerza bruta), bandera `is_demo` (inmutabilidad de demostraciones públicas), `escrow_contract_id`, modo de integración (`trustless-work-sdk-v2` | `soroban-rpc-direct`) y timestamps.
+2. **`milestones`:** vínculo a `agreement_id`, índice (`0` o `1`), título, descripción del entregable, tipo de verificación (`checkin_pin_qr` | `deliverable_evidence`), monto en `USDC`, estado (`pending`, `evidence_submitted`, `approved`, `released`), hash `SHA-256` de evidencia anclado y timestamps.
+3. **`evidence_records`:** vínculo a `agreement_id` y `milestone_index`, autor (`submitted_by_address`), método de verificación (`checkin_pin` | `checkin_qr` | `photo_delivery_sha256`), resumen/nota de entrega o URL externa off-chain, `salt`, `canonical_payload`, huella criptográfica `sha256_commitment` anclada on-chain y `on_chain_tx_hash`.
+4. **`escrow_transactions`:** registro permanente append-only de recibos confirmados en Stellar Testnet (`tx_hash` único, `ledger`, `contract_id`, `operation_type`, `milestone_index`, `signer_address`, `amount_usdc`, `route_used`, `raw_result_summary`, `created_at`) para preservar trazabilidad más allá de los ~7 días de retención de Stellar RPC.
 
 ---
 
-## 3. Módulos del dominio
+## 3. Flujo transaccional No-Custodial (Construir → Firmar → Verificar → Persistir)
 
-1. **`identity-wallets`:** registro ligero, vinculación de dirección Stellar `G...`, autenticación criptográfica (desafío firmado / `SEP-10`), verificación/activación guiada de trustline `USDC` y servicio patrocinador de comisiones (`FeeBump`).
-2. **`agreements`:** plantillas de servicio (*Smart Briefs*), máquina de estados del acuerdo, generación de enlaces compartibles con vista previa pública sin PII sensible, vencimientos de fondeo (`funding_deadline_at`) y políticas de cancelación.
-3. **`escrow-settlement`:** coordinación con `EscrowPort` (despliegue `multi-release`, fondeo, cambio de estado de hito, aprobación, liberación y disputa), firewall de inspección XDR y confirmación directa contra Stellar RPC.
-4. **`evidence-verification`:** check-in presencial con QR/PIN firmado temporalmente, carga privada de archivos o enlaces verificables, cálculo de manifiesto canónico con sal criptográfica (`SHA-256(canonical_json || salt_256b)`) y temporizadores SLA de revisión.
-5. **`audit-reputation`:** tabla append-only `chain_audit_events`, verificador criptográfico de integridad para las partes y consolidación de métricas de cumplimiento verificado.
+Ninguna clave privada de usuario pasa por el servidor:
 
----
-
-## 4. Separación estricta On-Chain vs. Off-Chain
-
-Dos restricciones determinan el diseño de datos:
-1. **Privacidad legal y de negocio:** ningún dato personal (PII) ni archivo sensible puede escribirse en una red pública inmutable.
-2. **Ventana de retención de Stellar RPC:** los nodos estándar de Stellar RPC solo conservan `getTransaction` y `getEvents` durante ~7 días, mientras que un contrato de servicios para eventos puede abarcar semanas o meses.
-
-| Dimensión | On-Chain (Stellar / Soroban / Trustless Work) | Off-Chain Operativo (PostgreSQL) | Off-Chain Binario (Bucket S3/R2 Privado) |
-| :--- | :--- | :--- | :--- |
-| **Contenido permitido** | `contractId` del escrow, llaves `G...` por rol, contrato SAC `USDC`, montos por hito, flags de aprobación/liberación y referencia opaca (`engagementId` UUID + hash `SHA-256` del acuerdo/evidencia). | Perfiles de usuario, términos legibles del acuerdo, estados detallados, `salt` del manifiesto de evidencia, y espejo completo `chain_audit_events` (`tx_hash`, `ledger`, `xdr_result`, eventos decodificados, timestamps). | Fotografías comprimidas de ejecución, actas PDF, respaldos tributarios (ej. PDF Boleta SII). |
-| **Contenido prohibido** | Nombres, emails, teléfonos, RUT/DNI, fotos de personas/eventos, PDFs, textos libres con PII o URLs de almacenamiento. | Claves privadas de usuarios o binarios pesados en columnas de BD. | Acceso público anónimo o subida a IPFS público sin cifrar. |
-| **Verificabilidad** | Estado actual vía `getLedgerEntries` e historial vía hash en exploradores / Horizon / data lakes. | Recálculo determinista del `SHA-256` contra los artefactos autorizados y cruce exacto con `tx_hash`. | Integridad por `SHA-256` validado al cierre de carga; descarga mediante Pre-signed URL (5–15 min) autenticada por rol. |
+1. **Preparar XDR (`POST /api/agreements/[slug]/tx/prepare`):** el backend valida autorización de rol, bandera `isDemo` (bloqueando escrituras sobre acuerdos de demostración), estado actual (rechazando acciones duplicadas o fuera de orden) y precondiciones on-chain (`Soroban RPC`), construyendo la transacción sin firmar (`unsignedXdr`) mediante la ruta principal **`@trustless-work/escrow-js`** (`X-TW-Platform: trama`) contra el contrato oficial **Trustless Work Multi-Release V2 (Beta en Stellar Testnet)**.
+2. **Firmar en cliente (`WalletAuthPort`):** el usuario revisa la acción en lenguaje claro (incluyendo la operación combinada de **aprobar y liberar en 1 sola firma**) y firma el `unsignedXdr` con su billetera Stellar (`Stellar Wallets Kit v2`).
+3. **Validar, enviar y auditar (`POST /api/agreements/[slug]/tx/submit`):** el **XDR Firewall** del backend verifica criptográficamente red (`Test SDF Network ; September 2015`), firma `Ed25519`, contrato destino y función Soroban exacta antes de transmitir vía `@trustless-work/escrow-js` (`sendTransaction`). Ante lag del indexador (`STELLAR_TX_SUBMITTED_INDEXER_LAGGING`) o corte HTTP, verifica `getTransaction(txHash)` en **Soroban RPC** (`soroban-testnet.stellar.org`) en modo solo lectura sin reenviar ni duplicar operaciones, y persiste atómicamente el recibo en PostgreSQL (`agreements`, `milestones` y `escrow_transactions`).
 
 ---
 
-## 5. Controles de seguridad y confiabilidad
+## 4. Protecciones esenciales activas (`v0.2.0-testnet`)
 
-1. **Proxy Backend para Trustless Work:** el cliente nunca recibe la API key de Trustless Work. El backend solicita el `unsignedXdr`, **verifica criptográficamente el XDR** (contrato destino, función invocada, montos y destinatarios) antes de entregarlo al usuario para su firma.
-2. **Firewall de Patrocinio (`FeeBumpTransaction`):** la cuenta patrocinadora `G_SPONSOR` solo envuelve transacciones autenticadas, sujetas a *rate limiting* por usuario/acuerdo y restringidas exclusivamente a:
-   - `ChangeTrust` hacia el emisor oficial de `USDC` en la red configurada.
-   - Invocaciones Soroban autorizadas hacia contratos de escrow registrados por el acuerdo en TRAMA.
-3. **Aislamiento de llaves de gobernanza:**
-   - `approver` y `releaseSigner` (flujo estándar): cuenta `G...` del contratante (100% no-custodial).
-   - `platformAddress`: cuenta `G...` fría/separada únicamente receptora de comisión con trustline `USDC` pre-configurada.
-   - `disputeResolver`: cuenta `G...` **Multisig M-de-N (2-de-3)** fuera del servidor de aplicaciones, utilizada exclusivamente ante disputas abiertas o escalamiento por SLA de *ghosting* vencido con evidencia sellada.
-4. **Pre-chequeo anti-`op_no_trust`:** ninguna operación de fondeo o liberación se despacha sin confirmar antes en red que `approver`, `receiver` y `platformAddress` mantienen trustline `USDC` válida y autorizada.
-
----
-
-## 6. Estrategia de pruebas automatizadas
-
-- **Unitarias (Vitest):** 100% de transiciones válidas e inválidas de la máquina de estados del acuerdo, serialización canónica y hashing `SHA-256` de evidencias, y validador/firewall de operaciones XDR.
-- **Contrato de Puertos (Vitest + Testcontainers PostgreSQL):** pruebas de `EscrowPort`, `WalletAuthPort` y `EvidenceStoragePort` contra adaptadores simulados deterministas y base de datos real con bloqueo pesimista (`FOR UPDATE`).
-- **Integración Testnet (Vitest opt-in / CI nocturno):** ciclo real en **Stellar Testnet** (Friendbot + trustline `USDC` Testnet + despliegue, fondeo, hito y liberación en sandbox de Trustless Work + persistencia del recibo RPC).
-- **End-to-End Móvil (Playwright):** emulación de viewport móvil (iOS/Android) recorriendo creación de enlace, aceptación, fondeo, check-in QR, carga de evidencia y verificación del certificado auditable.
+- **Control estricto de roles (Off-Chain + On-Chain `require_auth`):** solo el prestador asignado puede registrar check-in o evidencia (`change_milestone_status`); solo el contratante puede fondear, aprobar hitos, liberar fondos o ejecutar `approve_and_release_milestone` en 1 firma.
+- **XDR Firewall, límites de tasa y protección de PIN:** validación estricta de operación Soroban firmada, cifrado `AES-256-GCM` de credenciales PIN/QR en reposo (reveladas solo al organizador autenticado con token o desafío firmado), bloqueo tras 5 intentos fallidos de PIN, límites de ventana deslizante (`HTTP 429` + `Retry-After`) e inmutabilidad estricta de acuerdos públicos de demostración (`isDemo = true`).
+- **Idempotencia y anti-doble pago:** validación de estado en PostgreSQL + verificación en Soroban RPC ante lag del indexador + restricción nativa del contrato Soroban + restricción `UNIQUE(tx_hash)` en `escrow_transactions`.
+- **Privacidad Cero-PII On-Chain:** en el contrato Soroban solo se registran el identificador opaco `TRAMA-...`, el compromiso `sha256:...` del acuerdo y los hashes `sha256:...` de cada evidencia.

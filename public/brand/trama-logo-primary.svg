@@ -1,0 +1,28 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="244" height="64" viewBox="0 0 244 64" fill="none" role="img" aria-label="TRAMA logotipo principal">
+  <!-- Isotipo: T formada por dos cintas entrelazadas -->
+  <g>
+    <!-- Cinta 1 (Violeta #6D4AFF): brazo izquierdo -> cruce superior -> giro central -->
+    <path d="M10 14C10 11.7909 11.7909 10 14 10H36C41.5228 10 46 14.4772 46 20V22H36V20C36 19.4477 35.5523 19 35 19H14C11.7909 19 10 17.2091 10 15V14Z" fill="#6D4AFF"/>
+    <path d="M23 23H32V50C32 52.2091 30.2091 54 28 54H27C24.7909 54 23 52.2091 23 50V23Z" fill="#6D4AFF"/>
+    <!-- Cinta 2 (Menta #42E8B4): brazo derecho -> entrelazado diagonal -> tallo derecho de la T -->
+    <path d="M54 14C54 11.7909 52.2091 10 50 10H40V19H50C52.2091 19 54 17.2091 54 15V14Z" fill="#42E8B4"/>
+    <path d="M18 24C18 21.7909 19.7909 20 22 20H41C43.2091 20 45 21.7909 45 24V25C45 27.2091 43.2091 29 41 29H35V25H41" fill="none"/>
+    <path d="M18 25.5C18 23.567 19.567 22 21.5 22H40.5C42.9853 22 45 24.0147 45 26.5C45 28.9853 42.9853 31 40.5 31H35V50C35 52.2091 36.7909 54 39 54H40C41.6569 54 43 52.6569 43 51V33.5C46.5 32.2 49 28.9 49 25V22H35.5L21.5 22C19.567 22 18 23.567 18 25.5Z" fill="#42E8B4"/>
+    <!-- Corte de entrelazado limpio -->
+    <rect x="23" y="19" width="9" height="2.5" fill="#0B1020"/>
+    <rect x="32" y="22" width="2.5" height="9" fill="#0B1020"/>
+  </g>
+  <!-- Logotipo geométrico sólido en mayúsculas: TRAMA -->
+  <g fill="#F5F7FB" fill-rule="evenodd" clip-rule="evenodd">
+    <!-- T -->
+    <path d="M74 18H96V23.5H87.75V46H82.25V23.5H74V18Z"/>
+    <!-- R -->
+    <path d="M103 18H116.5C122 18 125.5 21.2 125.5 26.2C125.5 29.8 123.4 32.5 119.8 33.7L126.5 46H120.1L114.1 34.4H108.5V46H103V18ZM108.5 23.2V29.5H116C118.5 29.5 120 28.2 120 26.3C120 24.4 118.5 23.2 116 23.2H108.5Z"/>
+    <!-- A -->
+    <path d="M141.2 18H146.8L157 46H151.1L148.9 39.6H139.1L136.9 46H131L141.2 18ZM140.8 34.6H147.2L144 24.8L140.8 34.6Z"/>
+    <!-- M -->
+    <path d="M163 18H169.2L178 34.2L186.8 18H193V46H187.5V27.8L179.8 41.8H176.2L168.5 27.8V46H163V18Z"/>
+    <!-- A -->
+    <path d="M209.2 18H214.8L225 46H219.1L216.9 39.6H207.1L204.9 46H199L209.2 18ZM208.8 34.6H215.2L212 24.8L208.8 34.6Z"/>
+  </g>
+</svg>

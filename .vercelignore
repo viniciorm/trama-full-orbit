@@ -1,0 +1,9 @@
+.env
+.env.*
+!.env.example
+.stellar/
+.soroban/
+.next/
+node_modules/
+postgres-data/
+docker-data/

@@ -3,12 +3,15 @@ node_modules/
 .pnp
 .pnp.js
 
-# Next.js / Web builds
+# Next.js / Web builds & Vercel CLI metadata
 .next/
+.vercel/
 out/
 build/
 dist/
 coverage/
+next-env.d.ts
+*.tsbuildinfo
 
 # Environment variables, secrets & credentials (NEVER COMMIT)
 .env
@@ -39,11 +42,12 @@ docker-data/
 minio-data/
 postgres-data/
 
-# Testing & Playwright
+# Testing, Playwright & Local Audiovisual Raw Captures
 test-results/
 playwright-report/
 blob-report/
 playwright/.cache/
+TRAMA-Video-Demo/
 
 # Logs & OS / IDE files
 npm-debug.log*
@@ -57,3 +61,5 @@ Thumbs.db
 .idea/
 *.swp
 *.swo
+.vercel
+.env*

@@ -71,16 +71,15 @@ stateDiagram-v2
 
 Se priorizan **pocas funcionalidades completas de punta a punta** sobre acumulación de integraciones parciales.
 
-### P0 — Indispensables (MVP funcional en Stellar Testnet)
-- Autenticación móvil ágil y gestión de cuentas Stellar `G...` compatibles con custodia (wallet embebida no-custodial con patrocinio de comisiones `FeeBump` + opción `Stellar Wallets Kit v2` para billeteras externas).
-- Creación de **Acuerdos Directos compartibles por enlace** con 3 plantillas base de eventos y soporte de **1 a 2 hitos** (ej. Check-in / Entrega final).
-- Despliegue, fondeo, aprobación y liberación de custodia en `USDC` (Stellar Testnet) integrando **Trustless Work (`multi-release`)** con pre-validación automática de trustlines.
-- Registro de cumplimiento en dos modalidades: **Check-in presencial (QR/PIN)** y **Evidencia documental/enlace** en almacenamiento privado con sellado criptográfico `SHA-256`.
-- Reglas operativas de expiración de acuerdo no fondeado y escalamiento auditable ante silencio del aprobador (*anti-ghosting*) o disputa.
-- Vista de **Trazabilidad y Certificado de Cumplimiento**, respaldada por espejo persistente en base de datos (`chain_audit_events`) verificable contra exploradores de Stellar Testnet.
+### P0 — Indispensables (Implementados en `v0.2.0-testnet` sobre Stellar Testnet)
+- Autenticación y firma no-custodial del lado cliente mediante **`Stellar Wallets Kit v2`** (`WalletAuthPort`, cuentas `G...`) con asistente de preparación Testnet en 1 clic y patrocinio opcional de comisiones (`FeeBumpTransaction`), sin custodia ni tránsito de claves privadas por el servidor.
+- Creación de **Acuerdos Directos compartibles por enlace** sobre el escenario inicial de *Smart Brief de Fotografía de Eventos* con **2 hitos diferenciados en `USDC`** y equivalencia referencial `USD/CLP` en solo lectura vía **Reflector (`SEP-40`)**.
+- Despliegue, fondeo, aprobación y liberación de custodia en `USDC` (Stellar Testnet) integrando **Trustless Work Multi-Release V2 (Beta en Testnet)** mediante `@trustless-work/escrow-js` + verificación Soroban RPC, incluyendo **aprobación y liberación en una sola firma** (`approveAndReleaseMilestones`), pre-validación de trustlines y experiencias públicas diferenciadas (Demo A sin wallet de solo lectura + Demo B interactiva).
+- Registro de cumplimiento en dos modalidades con **cero PII en blockchain**: **Check-in presencial (QR/PIN cifrado en reposo con `AES-256-GCM`)** y **Evidencia de entrega digital** sellada criptográficamente con `SHA-256` + sal.
+- Vista de **Trazabilidad y Comprobantes Verificables**, respaldada por persistencia inmediata en PostgreSQL (`escrow_transactions` y `evidence_records`) verificable directamente en **Trustless Work Escrow Viewer** y **Stellar Expert**.
 
 ### P1 — Complementarias (Piloto controlado y preparación B2B)
-- Cotización referencial en tiempo real `USD/CLP` al crear acuerdos mediante adaptador de lectura (`Reflector SEP-40` + caché con control de frescura).
+- Colas asíncronas (`pg-boss`) para expiración automática de acuerdos no fondeados y ventanas SLA anti-*ghosting*, junto con catálogo ampliado de plantillas de *Smart Briefs* (sonido/iluminación, producción técnica, artistas).
 - Integración de rampa fiat local en Chile/LatAm mediante estándar **Stellar SEP-24 / SEP-10 / SEP-12** con un anchor regulado con soporte bancario local verificado.
 - **API REST versionada (`/api/v1`) y webhooks firmados** para que plataformas externas como **CulturaGO** originen acuerdos y reciban eventos de cumplimiento/liquidación.
 - Perfil portátil del prestador con métricas verificadas de acuerdos cumplidos.
