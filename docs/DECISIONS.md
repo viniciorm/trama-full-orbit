@@ -16,7 +16,7 @@
 - **Contexto:** Trustless Work opera contratos Soroban auditados/verificados cuyos hashes WASM oficiales en Stellar Testnet son monitoreados directamente por `trustlesswork-indexer-go` (`ESCROW_APPROVED_WASM_HASHES`), además de ofrecer una API REST V2 Beta (`https://beta.api.trustlesswork.com`) autenticada mediante `x-api-key`.
 - **Decisión:**
   - Implementar `EscrowPort` sobre el contrato oficial **Trustless Work Multi-Release V2** desplegado en Stellar Testnet (`WASM hash`: `3d9241655390f03c80536a2ef29dc350fb6c50f4d29dec380c366ab7ec24263c`) liquidando en Circle Testnet `USDC` (`SAC`: `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`).
-  - Soportar en `EscrowPort` tanto la construcción/verificación Soroban directa contra el WASM oficial de Trustless Work V2 en Stellar RPC (operativa sin bloqueos de credenciales externas) como el adaptador HTTP `TrustlessWorkRestV2Adapter` (`x-api-key`) cuando se configura `TRUSTLESS_WORK_API_KEY`.
+  - Soportar en `EscrowPort` tanto la construcción/verificación Soroban directa contra el WASM oficial de Trustless Work V2 en Stellar RPC (operativa sin bloqueos de credenciales externas) como la integración oficial autenticada mediante `TRUSTLESS_WORK_API_KEY` *(ampliado y consolidado en **`ADR-007`** mediante `HybridTrustlessWorkV2Adapter` y `@trustless-work/escrow-js`)*.
 
 ---
 

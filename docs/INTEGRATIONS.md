@@ -4,13 +4,13 @@ Este documento registra el estado verificado de las integraciones del ecosistema
 
 ---
 
-## Resumen de estado operativo en el MVP (Fase 02)
+## Resumen de estado operativo (`v0.2.0-testnet`)
 
-| Integración | Estado en MVP | Modo de uso |
+| Integración | Estado actual | Modo de uso |
 | :--- | :--- | :--- |
 | **Stellar Testnet + Stellar RPC** | **OPERATIVO** | Simulación, envío y lectura de estado real en `https://soroban-testnet.stellar.org` (Protocolo 30). |
 | **USDC Testnet (Clásico + SAC `SEP-41`)** | **OPERATIVO** | Custodia y liquidación real de `USDC` de prueba (`SAC`: `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`). |
-| **Trustless Work Multi-Release V2 (Híbrido SDK + RPC)** | **OPERATIVO** | Ruta principal en servidor con `@trustless-work/escrow-js` (`https://beta.api.trustlesswork.com`, `X-TW-Platform: trama`, `approveAndReleaseMilestones` en 1 firma y wallet oficial de fee `0.3%`), respaldada por verificación independiente en Soroban RPC (`WASM` `3d924165...`) y enlaces directos a `viewer.trustlesswork.com`. |
+| **Trustless Work Multi-Release V2 (Beta en Testnet · Híbrido SDK + RPC)** | **OPERATIVO** | Ruta principal en servidor con `@trustless-work/escrow-js` (`https://beta.api.trustlesswork.com`, `X-TW-Platform: trama`, `approveAndReleaseMilestones` en 1 firma y wallet oficial de fee `0.3%`), respaldada por verificación independiente en Soroban RPC (`WASM` `3d924165...`) y enlaces directos a `viewer.trustlesswork.com`. *(Nota de protocolo: V2 es Beta exclusivo de Testnet; en Mainnet la versión vigente es V1).* |
 | **Stellar Wallets Kit v2 (`G...`)** | **OPERATIVO** | Conexión y firma no-custodial en cliente detrás de `WalletAuthPort`. |
 | **Reflector (`SEP-40` FX Pulse)** | **OPERATIVO (Solo lectura)** | Consulta `simulateTransaction` de `lastprice(Other("CLP"))` para equivalencia referencial `USDC ↔ CLP` sin mutar montos pactados. |
 | **Smart Account Kit (`C...` OpenZeppelin)** | **VALIDADO ON-CHAIN / DIFERIDO EN UI** | Probado empíricamente en Testnet como rol y receptor directo sobre el contrato de Trustless Work V2; pospuesto en UI hasta auditoría del SDK. |

@@ -1,22 +1,21 @@
-# ROADMAP.md — Plan de Evolución por Etapas (Actualizado Fase 02)
+# ROADMAP.md — Plan de Evolución por Etapas (`v0.2.0-testnet`)
 
-El roadmap prioriza entregar primero un **núcleo funcional completo y verificable en Stellar Testnet** con mínima complejidad accidental, desplazando infraestructura avanzada a etapas posteriores sin perder la visión de producto.
+El roadmap prioriza entregar primero un **núcleo funcional completo, público y verificable en Stellar Testnet** con mínima complejidad accidental, desplazando infraestructura avanzada a etapas posteriores sin perder la visión de producto.
 
 ---
 
-## Etapa 1 (Actual — Fase 02): Núcleo Funcional MVP en Stellar Testnet
+## Etapa 1 (Completada — `v0.2.0-testnet`): Núcleo Funcional Híbrido y Demo Pública en Stellar Testnet
 
-**Objetivo:** Demostrar de extremo a extremo, entre dos sesiones independientes y con `USDC` real de Stellar Testnet, la contratación, custodia por dos hitos, verificación de cumplimiento y pago de un servicio profesional (escenario: **fotógrafo de eventos**).
+**Objetivo:** Demostrar de extremo a extremo, entre dos sesiones independientes y con `USDC` real de Stellar Testnet, la contratación, custodia por dos hitos, verificación de cumplimiento y pago de un servicio profesional (escenario: **fotógrafo de eventos**), disponible públicamente en https://trama-stellar.vercel.app/.
 
-### Alcance incluido
+### Alcance implementado y verificado
 - **Acuerdos Directos compartibles por enlace:** creación del acuerdo en `USDC` con 2 hitos diferenciados, referencia visual `CLP` de solo lectura vía **Reflector (`SEP-40`)** y aceptación por la contraparte desde una sesión independiente.
 - **Wallets no-custodiales vía `WalletAuthPort`:** integración con **`Stellar Wallets Kit v2`** (cuentas `G...`) y asistente transparente de preparación en Testnet (activación Friendbot, trustline `USDC` y obtención de `USDC` de prueba vía DEX Testnet firmada por el propio usuario).
-- **Custodia y pagos por hitos con Trustless Work Multi-Release V2:** despliegue del contrato oficial en Testnet, fondeo total, aprobación por identidad autorizada, liberación parcial (Hito 1) y liberación final (Hito 2), con rechazo de operaciones no autorizadas y protección contra pagos duplicados.
-- **Verificación de cumplimiento en 2 etapas:**
-  - *Hito 1:* Check-in presencial mediante código PIN / QR verificable.
-  - *Hito 2:* Registro de entrega fotográfica con metadatos y huella criptográfica `SHA-256` verificable (cero PII on-chain).
-- **Trazabilidad y comprobantes:** persistencia inmediata en PostgreSQL de cada recibo on-chain (`contractId`, `txHash`, `ledger`, rol firmante y sello `SHA-256`) con enlaces directos de verificación en exploradores de Stellar Testnet.
-- **Experiencia Mobile-First:** landing, creación de acuerdo, vista compartible, panel de seguimiento, hitos/pagos, carga de evidencia y vista de comprobantes.
+- **Custodia híbrida oficial con Trustless Work Multi-Release V2 (Beta Testnet):** ruta principal en servidor con **`@trustless-work/escrow-js`** (`X-TW-Platform: trama`, atribución en BackOffice `scope: mine` y destinatario oficial del `0.3%` del protocolo), aprobación y liberación combinada en **una sola firma** (`approveAndReleaseMilestones`), verificación independiente en Soroban RPC, XDR Firewall y protección contra pagos duplicados ante lag del indexador.
+- **Verificación de cumplimiento en 2 etapas con cero PII on-chain:**
+  - *Hito 1:* Check-in presencial mediante código PIN / QR cifrado en reposo (`AES-256-GCM`).
+  - *Hito 2:* Registro de entrega fotográfica con metadatos y huella criptográfica `SHA-256` verificable.
+- **Trazabilidad permanente y despliegue público dual:** persistencia inmediata en PostgreSQL (Neon + Drizzle ORM) de cada recibo on-chain (`contractId`, `txHash`, `ledger`, rol firmante y sello `SHA-256`), enlaces directos a **Trustless Work Escrow Viewer** y **Stellar Expert**, **Experiencia A** de solo lectura sin wallet y **Experiencia B** interactiva en vivo.
 
 ---
 

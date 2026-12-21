@@ -2,7 +2,8 @@
 
 Este directorio consolida las evidencias técnicas, contratos inteligentes, hashes completos de transacciones, capturas verificadas, auditoría de asociación en BackOffice y resultados de pruebas de **TRAMA** operando sobre **Stellar Testnet**.
 
-- **URL pública:** https://trama-stellar.vercel.app
+- **URL pública:** https://trama-stellar.vercel.app/
+- **Video oficial (con subtítulos en inglés):** https://youtu.be/DtUXC-0QxhE
 - **Red operativa única:** Stellar Testnet (`Test SDF Network ; September 2015`, RPC `https://soroban-testnet.stellar.org`)
 - **Activo de custodia:** `USDC` Testnet (SAC `SEP-41`: `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`)
 
@@ -112,11 +113,37 @@ Participantes de prueba (2 sesiones independientes):
 | 5 | `6343196` | `milestone_evidence` (Hito 2 · `SHA-256`) | — | `f1e58e918f9a098aaa5ebbfdf1cf30f8b3dfa798d6b537794da86dc2aa79ee67` |
 | 6 | `6343197` | `milestone_approve_and_release` (Hito 2 · **1 firma**) | `0.60 USDC` | `321cbfba89aaf92577877a91bdcf86462edd8c3bc1df24ee87399c35cc2a13bb` |
 
+#### D) Acuerdo oficial utilizado en el video demostrativo (`https://youtu.be/DtUXC-0QxhE`) — `encuentro-cultural-parque-fo-a65801`
+- **Video oficial (subtítulos en inglés):** https://youtu.be/DtUXC-0QxhE
+- **URL pública del acuerdo:** https://trama-stellar.vercel.app/acuerdos/encuentro-cultural-parque-fo-a65801
+- **Título y escenario:** *Cobertura Fotográfica Oficial — Encuentro Cultural Parque Forestal* (`Productora Horizonte Cultural` → `Diego Morales · Fotógrafo de Eventos`)
+- **Engagement ID:** `TRAMA-MXVCLDLC-7BC2`
+- **Sesión A (Contratante):** `GD22Y6GJ3LEJWE7K2W6MZA5YKMNT7XIMIW23D3TOWYAQOZNG6LQOYC55`
+- **Sesión B (Prestador / Fotógrafo):** `GAVERFIPMIRUPU4EE3UFFX2GOV3XCCGBNVLTNR3UBCJ2DJK36PNKYIME`
+- **Destinatario oficial comisión protocolo Trustless Work (`0.3%`):** `GDDL743M3SOW6GN4HOAKU5ACA7QN36ERFBXNHY5BS7HOR2DPOSGMRCYF`
+- **Contrato Soroban V2 (Beta Testnet):** `CABRFQX5WUZXEULO3XRO4NHJXDBX3O7LW3WNK5TDJPY7YIJ5J63HXNPY`
+- **Trustless Work Viewer:** https://viewer.trustlesswork.com/testnet/v2/CABRFQX5WUZXEULO3XRO4NHJXDBX3O7LW3WNK5TDJPY7YIJ5J63HXNPY
+- **Stellar Expert:** https://stellar.expert/explorer/testnet/contract/CABRFQX5WUZXEULO3XRO4NHJXDBX3O7LW3WNK5TDJPY7YIJ5J63HXNPY
+- **Compromisos `SHA-256` anclados on-chain (cero PII):**
+  - Acuerdo: `sha256:8c4a613ce0d7e2430ff4a1a922e0f1b721247e425ce080572c48ab2a978915ea`
+  - Hito 1 (Check-in presencial con PIN): `sha256:1589375e2a40b43d11101208fed5f1bc9d4b4759da2f45901c913fc5cc460a49`
+  - Hito 2 (Entrega de 120 fotografías editadas): `sha256:14ee5548781965727449c2c7418bdf2e023864cc49c6d1ff132b2e97a02d1262`
+- **Estado verificado en Horizon Testnet, Soroban RPC e indexador BackOffice (`scope: mine`):** `status = released`, saldo final en contrato `0.0000000 USDC` (`1.00 USDC` liquidado en **6 transacciones** con aprobación y liberación en **1 sola firma** en ambos hitos; neto recibido por el fotógrafo `0.9870000 USDC`).
+
+| # | Ledger | Operación | Firmante | Monto | Hash completo de transacción (`tx_hash`) |
+|---|--------|-----------|----------|-------|------------------------------------------|
+| 1 | `6343478` | `deploy_escrow` (Factory V2) | `GD22Y6...OYC55` | — | `f4e1f7d2240d17fcb03449fdb5092aca04188eba187e38bdcac89ca5d7eaf12d` |
+| 2 | `6343479` | `fund_escrow` | `GD22Y6...OYC55` | `1.00 USDC` | `c108767419d3f6db46e962ade72577169acc2c4cbdfe7f545951322a37982850` |
+| 3 | `6343481` | `milestone_checkin` (Hito 1 · PIN) | `GAVERF...KYIME` | — | `44bda4b7020fd59e18a38aa984821d997a9ecdc6aedb7b97650a07ce44e55758` |
+| 4 | `6343483` | `milestone_approve_and_release` (Hito 1 · **1 firma**) | `GD22Y6...OYC55` | `0.40 USDC` | `8d142c81ad69b11231eac8a05b3f2f46f713876952f553b7d7026566d18a6ab5` |
+| 5 | `6343485` | `milestone_evidence` (Hito 2 · `SHA-256`) | `GAVERF...KYIME` | — | `b3b81d35388bd6e85b3ff8f0d3406baee22f04ae056c096af25289cb703db95c` |
+| 6 | `6343487` | `milestone_approve_and_release` (Hito 2 · **1 firma**) | `GD22Y6...OYC55` | `0.60 USDC` | `f17a55036b8334a564d886892ba6821fcc862e6665bd3d1419a9e09b0a3a9468` |
+
 ---
 
 ### 3.2 Acuerdos previos conservados (Soroban RPC directo — Fase 02)
 
-#### C) `festival-fauna-otono-8762e0` (`TRAMA-MXTHGV2V-0C58` · Completado)
+#### A) `festival-fauna-otono-8762e0` (`TRAMA-MXTHGV2V-0C58` · Completado)
 - **Contrato Soroban V2:** `CCEEWKRUPWNHEN6XNFFB7LC7NIVVHI6MKCG5DPDWIRLKD2ZRD6TJ6Z3G`
 - **Trustless Work Viewer:** https://viewer.trustlesswork.com/testnet/v2/CCEEWKRUPWNHEN6XNFFB7LC7NIVVHI6MKCG5DPDWIRLKD2ZRD6TJ6Z3G
 - **Transacciones (9):**
@@ -130,7 +157,7 @@ Participantes de prueba (2 sesiones independientes):
   - `6320934` (`milestone_approve` Hito 2): `7c206f02b37267751fb1953f593e603defe412dc07c8ef63c465700fff949fba`
   - `6320935` (`milestone_release` Hito 2 `0.60 USDC`): `014838c7189f8fd7e2480bddfac50661aa42f6dc9c20ffe7817c52bccba8cd72`
 
-#### D) `ciclo-acustico-matucana-61f458` (`TRAMA-MXTHHV2C-C528` · Custodia parcial `0.65 USDC`)
+#### B) `ciclo-acustico-matucana-61f458` (`TRAMA-MXTHHV2C-C528` · Custodia parcial `0.65 USDC`)
 - **Contrato Soroban V2:** `CCPM7QD37PQLMQBECTCAJQBLKOLDPJEEYWZGS33Y2GE7EVVANNXGQ2EC`
 - **Trustless Work Viewer:** https://viewer.trustlesswork.com/testnet/v2/CCPM7QD37PQLMQBECTCAJQBLKOLDPJEEYWZGS33Y2GE7EVVANNXGQ2EC
 - **Transacciones (7):**
@@ -146,7 +173,7 @@ Participantes de prueba (2 sesiones independientes):
 
 ## 4. Evidencia sanitizada de asociación en Trustless Work BackOffice
 
-El archivo [`./backoffice-scope-mine.json`](./backoffice-scope-mine.json) contiene la respuesta verificada y sanitizada (sin claves ni cabeceras privadas) de `GET https://beta.api.trustlesswork.com/escrows?scope=mine`, confirmando que los **3 contratos** desplegados por la ruta principal (`CDEPLDZOEQELFIF54WJLN6KH5VRQWR7MPAJ6JALFWZKRKDU5AZGDE3NQ`, `CAAFJQJDDHKORPQEMDGABF5AGX5VSLOPJ6TKX47YG3RXCCJ6AIRPFLUB` y `CBMK3OVWP33LXZJ2UA6XYVNSD3TV2Z6Z5WUW4FT2WFV5MEU2ZHAL74KQ`) aparecen asociados directamente a **TRAMA** en el BackOffice oficial de Trustless Work.
+El archivo [`./backoffice-scope-mine.json`](./backoffice-scope-mine.json) contiene la respuesta verificada y sanitizada (sin claves ni cabeceras privadas) de `GET https://beta.api.trustlesswork.com/escrows?scope=mine`, confirmando que los **4 contratos** desplegados por la ruta principal (`CABRFQX5WUZXEULO3XRO4NHJXDBX3O7LW3WNK5TDJPY7YIJ5J63HXNPY`, `CDEPLDZOEQELFIF54WJLN6KH5VRQWR7MPAJ6JALFWZKRKDU5AZGDE3NQ`, `CAAFJQJDDHKORPQEMDGABF5AGX5VSLOPJ6TKX47YG3RXCCJ6AIRPFLUB` y `CBMK3OVWP33LXZJ2UA6XYVNSD3TV2Z6Z5WUW4FT2WFV5MEU2ZHAL74KQ`) aparecen asociados directamente a **TRAMA** en el BackOffice oficial de Trustless Work.
 
 ---
 
