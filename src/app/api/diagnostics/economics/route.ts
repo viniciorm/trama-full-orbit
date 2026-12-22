@@ -3,6 +3,7 @@ import { getAvailablePoolCSponsorBalanceStroops } from '@/adapters/stellar/oz-re
 import { getRegistryRpcCallStats } from '@/adapters/stellar/smart-account-registry';
 import { getEconomicDiagnosticsSnapshot } from '@/adapters/stellar/soroban-economics-guard';
 import { handleApiError } from '@/lib/api-error';
+import { verifyDiagnosticsAuthorization } from '@/lib/diagnostics-auth';
 import {
   enforcePersistentRateLimit,
   extractClientIp,
@@ -14,9 +15,12 @@ export async function GET(request: NextRequest) {
     await enforcePersistentRateLimit({
       bucket: 'diagnostics:economics',
       identifier: ip,
-      maxRequests: 30,
+      maxRequests: 20,
       windowMs: 60_000,
     });
+
+    // Ola 3 Section 12: Protect treasury & sponsorship diagnostics from public exposure
+    verifyDiagnosticsAuthorization(request.headers);
 
     const [snapshot, poolCBalanceStroops] = await Promise.all([
       getEconomicDiagnosticsSnapshot(),

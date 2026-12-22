@@ -1,12 +1,14 @@
 import type { Metadata, Viewport } from 'next';
 import './globals.css';
+import { TramaI18nProvider } from '@/lib/i18n';
 import { WalletProvider } from '@/components/wallet-provider';
 import { TramaHeader } from '@/components/trama-header';
+import { TramaFooter } from '@/components/trama-footer';
 
 export const metadata: Metadata = {
-  title: 'TRAMA — Acuerdos y Pagos Protegidos por Hitos',
+  title: 'TRAMA — Acuerdos y Pagos Protegidos por Hitos | Milestone Escrow on Stellar',
   description:
-    'Contratación directa, verificación de cumplimiento y custodia programable en dólares digitales sobre Stellar.',
+    'Built on Stellar. Designed for everyone. Protected milestone agreements, verifiable evidence, and Passkey-powered USDC escrow.',
 };
 
 export const viewport: Viewport = {
@@ -35,19 +37,17 @@ export default function RootLayout({
         />
       </head>
       <body className="min-h-screen bg-[#F8FAF9] text-[#0F172A]">
-        <WalletProvider>
-          <div className="flex min-h-screen flex-col overflow-x-clip">
-            <TramaHeader />
-            <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-6 lg:py-10">
-              {children}
-            </main>
-            <footer className="border-t border-[#E2E8F0] bg-white py-6 text-center text-xs text-[#64748B]">
-              <div className="mx-auto max-w-5xl px-4">
-                TRAMA · Custodia por hitos con Trustless Work sobre Stellar Testnet · Cero datos personales en blockchain
-              </div>
-            </footer>
-          </div>
-        </WalletProvider>
+        <TramaI18nProvider>
+          <WalletProvider>
+            <div className="flex min-h-screen flex-col overflow-x-clip">
+              <TramaHeader />
+              <main className="mx-auto w-full max-w-5xl flex-1 px-3 py-5 sm:px-6 lg:py-10">
+                {children}
+              </main>
+              <TramaFooter />
+            </div>
+          </WalletProvider>
+        </TramaI18nProvider>
       </body>
     </html>
   );

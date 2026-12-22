@@ -79,6 +79,7 @@ export async function POST(
       const prepared = await agreementService.prepareCheckinTransaction({
         slug,
         actorAddress,
+        milestoneIndex: body.milestoneIndex,
         mode: body.checkinMode === 'qr' ? 'qr' : 'pin',
         codeValue: body.checkinCode || '',
         checkinNote: body.checkinNote,
@@ -91,6 +92,7 @@ export async function POST(
         await agreementService.prepareDeliverableEvidenceTransaction({
           slug,
           actorAddress,
+          milestoneIndex: body.milestoneIndex,
           summary: body.summary || '',
           deliveryUrl: body.deliveryUrl || '',
           deliverableCount: Number(body.deliverableCount || 0),

@@ -7,13 +7,19 @@ import {
   agreements,
   escrowTransactions,
   evidenceRecords,
+  milestoneExtensionRequests,
   milestones,
   sponsorshipReservations,
   type AgreementRow,
   type EscrowTransactionRow,
   type EvidenceRecordRow,
+  type MilestoneExtensionRequestRow,
   type MilestoneRow,
 } from '@/db/schema';
+import {
+  SMART_BRIEF_TEMPLATE_IDS,
+  type SmartBriefTemplateId,
+} from '@/core/domain/smart-brief-templates';
 import publicDemoShowcase from '@/db/public-demo-showcase.json';
 import {
   calculateEscrowFeeBreakdown,
@@ -87,29 +93,65 @@ const pendingDeployPayloadSchema = z.object({
   auth: z.array(z.string().trim()).default([]),
 });
 
-export const createAgreementSchema = z.object({
-  title: z.string().trim().min(5).max(160),
-  eventName: z.string().trim().min(3).max(140),
-  eventDate: z.string().trim().min(4).max(40),
-  eventLocation: z.string().trim().min(3).max(160),
-  serviceScope: z.string().trim().min(10).max(1500),
-  clientLabel: z.string().trim().min(2).max(100),
-  providerLabel: z.string().trim().min(2).max(100),
-  initiatorRole: z.enum(['client', 'provider']).optional().default('client'),
-  initiatorAddress: z.string().trim().optional(),
-  clientAddress: z.string().trim().optional(),
-  arbiterAddress: z.string().trim().optional(),
-  pendingDeployPayload: pendingDeployPayloadSchema.optional(),
-  milestone1Title: z.string().trim().min(4).max(140),
-  milestone1Description: z.string().trim().min(6).max(500),
-  milestone1AmountUsdc: z.string().trim(),
-  milestone1DueDate: z.string().trim().max(40).optional(),
-  milestone2Title: z.string().trim().min(4).max(140),
-  milestone2Description: z.string().trim().min(6).max(500),
-  milestone2AmountUsdc: z.string().trim(),
-  milestone2DueDate: z.string().trim().max(40).optional(),
-  referenceClpRate: z.string().optional(),
+const milestoneDraftSchema = z.object({
+  title: z.string().trim().min(3).max(140),
+  description: z.string().trim().min(6).max(500),
+  amountUsdc: z.string().trim(),
+  dueDate: z.string().trim().max(40).optional(),
+  verificationType: z
+    .enum(['checkin_pin_qr', 'deliverable_evidence'])
+    .optional()
+    .default('deliverable_evidence'),
 });
+
+export const createAgreementSchema = z
+  .object({
+    category: z
+      .enum(SMART_BRIEF_TEMPLATE_IDS)
+      .optional()
+      .default('event_photography'),
+    isSandbox: z.boolean().optional().default(false),
+    title: z.string().trim().min(5).max(160),
+    eventName: z.string().trim().min(3).max(140),
+    eventDate: z.string().trim().min(4).max(40),
+    eventLocation: z.string().trim().min(3).max(160),
+    serviceScope: z.string().trim().min(10).max(1500),
+    clientLabel: z.string().trim().min(2).max(100),
+    providerLabel: z.string().trim().min(2).max(100),
+    initiatorRole: z.enum(['client', 'provider']).optional().default('client'),
+    initiatorAddress: z.string().trim().optional(),
+    clientAddress: z.string().trim().optional(),
+    arbiterAddress: z.string().trim().optional(),
+    pendingDeployPayload: pendingDeployPayloadSchema.optional(),
+    milestones: z.array(milestoneDraftSchema).min(2).max(5).optional(),
+    milestone1Title: z.string().trim().min(3).max(140).optional(),
+    milestone1Description: z.string().trim().min(6).max(500).optional(),
+    milestone1AmountUsdc: z.string().trim().optional(),
+    milestone1DueDate: z.string().trim().max(40).optional(),
+    milestone2Title: z.string().trim().min(3).max(140).optional(),
+    milestone2Description: z.string().trim().min(6).max(500).optional(),
+    milestone2AmountUsdc: z.string().trim().optional(),
+    milestone2DueDate: z.string().trim().max(40).optional(),
+    referenceClpRate: z.string().optional(),
+  })
+  .superRefine((val, ctx) => {
+    const hasArray = Array.isArray(val.milestones) && val.milestones.length >= 2;
+    const hasLegacyPair =
+      Boolean(val.milestone1Title) &&
+      Boolean(val.milestone1Description) &&
+      Boolean(val.milestone1AmountUsdc) &&
+      Boolean(val.milestone2Title) &&
+      Boolean(val.milestone2Description) &&
+      Boolean(val.milestone2AmountUsdc);
+    if (!hasArray && !hasLegacyPair) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        message:
+          'Debes definir entre 2 y 5 hitos verificables para crear el acuerdo.',
+        path: ['milestones'],
+      });
+    }
+  });
 
 export type CreateAgreementInput = z.input<typeof createAgreementSchema>;
 
@@ -226,7 +268,10 @@ function requiresDirectSorobanRoute(agreement: {
 }
 
 function buildOffChainWebAuthnChallengeBase64Url(params: {
-  domain: 'organizer-reveal' | 'accept-agreement';
+  domain:
+    | 'organizer-reveal'
+    | 'accept-agreement'
+    | 'extension-mutation';
   slug: string;
   actorAddress: string;
   issuedAt: number;
@@ -289,15 +334,48 @@ export class AgreementService {
     const resolvedProviderAddress =
       initiatorRole === 'provider' ? actorAddress : null;
 
-    const m1Stroops = parseUsdcToStroops(input.milestone1AmountUsdc);
-    const m2Stroops = parseUsdcToStroops(input.milestone2AmountUsdc);
-    const totalStroops = m1Stroops + m2Stroops;
+    const rawDraftMilestones =
+      input.milestones && input.milestones.length >= 2
+        ? input.milestones
+        : [
+            {
+              title: input.milestone1Title!,
+              description: input.milestone1Description!,
+              amountUsdc: input.milestone1AmountUsdc!,
+              dueDate: input.milestone1DueDate,
+              verificationType: 'checkin_pin_qr' as const,
+            },
+            {
+              title: input.milestone2Title!,
+              description: input.milestone2Description!,
+              amountUsdc: input.milestone2AmountUsdc!,
+              dueDate: input.milestone2DueDate,
+              verificationType: 'deliverable_evidence' as const,
+            },
+          ];
 
-    const m1Formatted = formatStroopsToUsdc(m1Stroops);
-    const m2Formatted = formatStroopsToUsdc(m2Stroops);
+    const normalizedMilestones = rawDraftMilestones.map((m, idx) => {
+      const stroops = parseUsdcToStroops(m.amountUsdc);
+      return {
+        index: idx,
+        title: m.title.trim(),
+        description: m.description.trim(),
+        dueDate: m.dueDate?.trim() || null,
+        verificationType: m.verificationType,
+        stroops,
+        amountFormatted: formatStroopsToUsdc(stroops),
+      };
+    });
+
+    const totalStroops = normalizedMilestones.reduce(
+      (acc, item) => acc + item.stroops,
+      0n
+    );
     const totalFormatted = formatStroopsToUsdc(totalStroops);
 
     const configuredFee = resolveConfiguredTramaPlatformFee();
+    const resolvedCategory: SmartBriefTemplateId =
+      input.category ?? 'event_photography';
 
     const slug = slugifyTitle(input.eventName);
     const engagementId = `TRAMA-${Date.now().toString(36).toUpperCase()}-${crypto
@@ -307,6 +385,7 @@ export class AgreementService {
 
     const agreementCommitment = createSaltedCommitment({
       engagementId,
+      category: resolvedCategory,
       title: input.title,
       eventDate: input.eventDate,
       initiatorRole,
@@ -314,10 +393,11 @@ export class AgreementService {
       arbiterAddress: cleanArbiter,
       totalAmountUsdc: totalFormatted,
       platformFeeBps: configuredFee.bps,
-      milestones: [
-        { index: 0, amountUsdc: m1Formatted },
-        { index: 1, amountUsdc: m2Formatted },
-      ],
+      milestones: normalizedMilestones.map((m) => ({
+        index: m.index,
+        amountUsdc: m.amountFormatted,
+        verificationType: m.verificationType,
+      })),
     });
 
     const pinData = generateCheckinPin();
@@ -351,7 +431,7 @@ export class AgreementService {
         .values({
           slug,
           engagementId,
-          category: 'event_photography',
+          category: resolvedCategory,
           initiatorRole,
           title: input.title,
           eventName: input.eventName,
@@ -374,6 +454,7 @@ export class AgreementService {
           organizerTokenHash: organizerAccess?.tokenHash ?? null,
           pendingInitiatorDeployEncrypted,
           isDemo: false,
+          isSandbox: Boolean(input.isSandbox),
           status: 'awaiting_acceptance',
           escrowIntegrationMode: this.escrowPort.isOfficialSdkConfigured()
             ? 'trustless-work-sdk-v2'
@@ -383,28 +464,18 @@ export class AgreementService {
 
       const insertedMilestones = await tx
         .insert(milestones)
-        .values([
-          {
+        .values(
+          normalizedMilestones.map((m) => ({
             agreementId: agreement.id,
-            index: 0,
-            title: input.milestone1Title,
-            description: input.milestone1Description,
-            dueDate: input.milestone1DueDate?.trim() || null,
-            verificationType: 'checkin_pin_qr',
-            amountUsdc: m1Formatted,
-            status: 'pending',
-          },
-          {
-            agreementId: agreement.id,
-            index: 1,
-            title: input.milestone2Title,
-            description: input.milestone2Description,
-            dueDate: input.milestone2DueDate?.trim() || null,
-            verificationType: 'deliverable_evidence',
-            amountUsdc: m2Formatted,
-            status: 'pending',
-          },
-        ])
+            index: m.index,
+            title: m.title,
+            description: m.description,
+            dueDate: m.dueDate,
+            verificationType: m.verificationType,
+            amountUsdc: m.amountFormatted,
+            status: 'pending' as const,
+          }))
+        )
         .returning();
 
       return { agreement, milestones: insertedMilestones };
@@ -484,6 +555,7 @@ export class AgreementService {
     let milestoneRows: MilestoneRow[] = [];
     let evidenceRows: EvidenceRecordRow[] = [];
     let txRows: EscrowTransactionRow[] = [];
+    let extensionRows: MilestoneExtensionRequestRow[] = [];
 
     let loadedFromDb = false;
     if (isDatabaseConfigured()) {
@@ -493,32 +565,34 @@ export class AgreementService {
           .from(agreements)
           .where(eq(agreements.slug, slug))
           .limit(1);
-        if (!found) {
-          throw new DomainRuleError(
-            'AGREEMENT_NOT_FOUND',
-            'No se encontró el acuerdo solicitado.',
-            404
-          );
+        if (found) {
+          agreement = found;
+          [milestoneRows, evidenceRows, txRows, extensionRows] =
+            await Promise.all([
+              db
+                .select()
+                .from(milestones)
+                .where(eq(milestones.agreementId, agreement.id))
+                .orderBy(asc(milestones.index)),
+              db
+                .select()
+                .from(evidenceRecords)
+                .where(eq(evidenceRecords.agreementId, agreement.id))
+                .orderBy(asc(evidenceRecords.createdAt)),
+              db
+                .select()
+                .from(escrowTransactions)
+                .where(eq(escrowTransactions.agreementId, agreement.id))
+                .orderBy(asc(escrowTransactions.createdAt)),
+              db
+                .select()
+                .from(milestoneExtensionRequests)
+                .where(eq(milestoneExtensionRequests.agreementId, agreement.id))
+                .orderBy(desc(milestoneExtensionRequests.createdAt))
+                .catch(() => [] as MilestoneExtensionRequestRow[]),
+            ]);
+          loadedFromDb = true;
         }
-        agreement = found;
-        [milestoneRows, evidenceRows, txRows] = await Promise.all([
-          db
-            .select()
-            .from(milestones)
-            .where(eq(milestones.agreementId, agreement.id))
-            .orderBy(asc(milestones.index)),
-          db
-            .select()
-            .from(evidenceRecords)
-            .where(eq(evidenceRecords.agreementId, agreement.id))
-            .orderBy(asc(evidenceRecords.createdAt)),
-          db
-            .select()
-            .from(escrowTransactions)
-            .where(eq(escrowTransactions.agreementId, agreement.id))
-            .orderBy(asc(escrowTransactions.createdAt)),
-        ]);
-        loadedFromDb = true;
       } catch (err) {
         if (err instanceof DomainRuleError) {
           throw err;
@@ -617,6 +691,7 @@ export class AgreementService {
         agreementCommitmentHash: agreement.agreementCommitmentHash,
         status: agreement.status,
         isDemo: agreement.isDemo,
+        isSandbox: Boolean(agreement.isSandbox),
         escrowContractId: agreement.escrowContractId,
         escrowIntegrationMode: agreement.escrowIntegrationMode,
         escrowProtocolFeeAddress: agreement.escrowProtocolFeeAddress,
@@ -732,6 +807,19 @@ export class AgreementService {
       }),
       guidance,
       organizerCheckinCredentials,
+      extensionRequests: extensionRows.map((ext) => ({
+        id: ext.id,
+        milestoneIndex: ext.milestoneIndex,
+        requestedByAddress: ext.requestedByAddress,
+        requestedByRole: ext.requestedByRole,
+        previousDueDate: ext.previousDueDate,
+        proposedDueDate: ext.proposedDueDate,
+        reason: ext.reason,
+        status: ext.status,
+        respondedByAddress: ext.respondedByAddress,
+        respondedAt: ext.respondedAt?.toISOString() ?? null,
+        createdAt: ext.createdAt.toISOString(),
+      })),
     };
   }
 
@@ -1397,10 +1485,14 @@ export class AgreementService {
       .where(eq(milestones.agreementId, agreement.id))
       .orderBy(asc(milestones.index));
 
-    if (milestoneRows.length !== 2 || !agreement.providerAddress) {
+    if (
+      milestoneRows.length < 2 ||
+      milestoneRows.length > 5 ||
+      !agreement.providerAddress
+    ) {
       throw new DomainRuleError(
         'INVALID_MILESTONE_SETUP',
-        'El acuerdo requiere 2 hitos y prestador confirmado.',
+        'El acuerdo requiere entre 2 y 5 hitos y prestador confirmado.',
         422
       );
     }
@@ -1413,29 +1505,22 @@ export class AgreementService {
       );
     }
 
+    const providerReceiver = agreement.providerAddress;
     const prepared = await this.escrowPort.prepareDeployEscrow({
       engagementId: agreement.engagementId,
       slug: agreement.slug,
       title: agreement.title,
       agreementCommitmentHash: agreement.agreementCommitmentHash,
       clientAddress: agreement.clientAddress,
-      providerAddress: agreement.providerAddress,
+      providerAddress: providerReceiver,
       arbiterAddress: agreement.arbiterAddress,
       platformFeeBps: agreement.platformFeeBps,
-      milestones: [
-        {
-          index: 0,
-          description: milestoneRows[0].title,
-          amountUsdc: milestoneRows[0].amountUsdc,
-          receiverAddress: agreement.providerAddress,
-        },
-        {
-          index: 1,
-          description: milestoneRows[1].title,
-          amountUsdc: milestoneRows[1].amountUsdc,
-          receiverAddress: agreement.providerAddress,
-        },
-      ],
+      milestones: milestoneRows.map((m) => ({
+        index: m.index,
+        description: m.title,
+        amountUsdc: m.amountUsdc,
+        receiverAddress: providerReceiver,
+      })),
     });
     return {
       ...prepared,
@@ -1479,10 +1564,14 @@ export class AgreementService {
       .where(eq(milestones.agreementId, agreement.id))
       .orderBy(asc(milestones.index));
 
-    if (milestoneRows.length !== 2 || !agreement.providerAddress) {
+    if (
+      milestoneRows.length < 2 ||
+      milestoneRows.length > 5 ||
+      !agreement.providerAddress
+    ) {
       throw new DomainRuleError(
         'INVALID_MILESTONE_SETUP',
-        'El acuerdo requiere 2 hitos y prestador confirmado.',
+        'El acuerdo requiere entre 2 y 5 hitos y prestador confirmado.',
         422
       );
     }
@@ -1555,12 +1644,13 @@ export class AgreementService {
     if (!contractId) {
       // Primary path: Official @trustless-work/escrow-js atomic 1-tx Factory deploy
       // signed by the Contracting Client when no custom arbiter override or C... Smart Account requires direct Soroban deploy
+      const providerReceiver = agreement.providerAddress;
       if (
         this.escrowPort.isOfficialSdkConfigured() &&
         this.escrowPort.prepareDeployEscrow &&
         !agreement.arbiterAddress &&
         isValidClassicStellarAddress(agreement.clientAddress) &&
-        isValidClassicStellarAddress(agreement.providerAddress)
+        isValidClassicStellarAddress(providerReceiver)
       ) {
         const preparedDeploy = await this.escrowPort.prepareDeployEscrow({
           engagementId: agreement.engagementId,
@@ -1568,23 +1658,15 @@ export class AgreementService {
           title: agreement.title,
           agreementCommitmentHash: agreement.agreementCommitmentHash,
           clientAddress: agreement.clientAddress,
-          providerAddress: agreement.providerAddress,
+          providerAddress: providerReceiver,
           arbiterAddress: agreement.arbiterAddress,
           platformFeeBps: agreement.platformFeeBps,
-          milestones: [
-            {
-              index: 0,
-              description: milestoneRows[0].title,
-              amountUsdc: milestoneRows[0].amountUsdc,
-              receiverAddress: agreement.providerAddress,
-            },
-            {
-              index: 1,
-              description: milestoneRows[1].title,
-              amountUsdc: milestoneRows[1].amountUsdc,
-              receiverAddress: agreement.providerAddress,
-            },
-          ],
+          milestones: milestoneRows.map((m) => ({
+            index: m.index,
+            description: m.title,
+            amountUsdc: m.amountUsdc,
+            receiverAddress: providerReceiver,
+          })),
         });
         return {
           ...preparedDeploy,
@@ -1610,23 +1692,15 @@ export class AgreementService {
         title: agreement.title,
         agreementCommitmentHash: agreement.agreementCommitmentHash,
         clientAddress: agreement.clientAddress,
-        providerAddress: agreement.providerAddress,
+        providerAddress: providerReceiver,
         arbiterAddress: agreement.arbiterAddress,
         platformFeeBps: agreement.platformFeeBps,
-        milestones: [
-          {
-            index: 0,
-            description: milestoneRows[0].title,
-            amountUsdc: milestoneRows[0].amountUsdc,
-            receiverAddress: agreement.providerAddress,
-          },
-          {
-            index: 1,
-            description: milestoneRows[1].title,
-            amountUsdc: milestoneRows[1].amountUsdc,
-            receiverAddress: agreement.providerAddress,
-          },
-        ],
+        milestones: milestoneRows.map((m) => ({
+          index: m.index,
+          description: m.title,
+          amountUsdc: m.amountUsdc,
+          receiverAddress: providerReceiver,
+        })),
       });
 
       contractId = provisioned.contractId;
@@ -1736,6 +1810,7 @@ export class AgreementService {
   async prepareCheckinTransaction(params: {
     slug: string;
     actorAddress: string;
+    milestoneIndex?: number;
     mode: 'pin' | 'qr';
     codeValue: string;
     checkinNote?: string;
@@ -1772,10 +1847,20 @@ export class AgreementService {
       .where(eq(milestones.agreementId, agreement.id))
       .orderBy(asc(milestones.index));
 
+    const targetIndex = params.milestoneIndex ?? 0;
+    const targetMilestone = milestoneRows.find((m) => m.index === targetIndex);
+    if (!targetMilestone || targetMilestone.verificationType !== 'checkin_pin_qr') {
+      throw new DomainRuleError(
+        'INVALID_MILESTONE_VERIFICATION_TYPE',
+        'Este hito no utiliza verificación presencial mediante código PIN o QR.',
+        400
+      );
+    }
+
     assertCanSubmitMilestoneEvidence(
       agreement,
       milestoneRows,
-      0,
+      targetIndex,
       params.actorAddress
     );
 
@@ -1844,7 +1929,7 @@ export class AgreementService {
     const commitment = createSaltedCommitment({
       agreementSlug: agreement.slug,
       engagementId: agreement.engagementId,
-      milestoneIndex: 0,
+      milestoneIndex: targetIndex,
       verificationMethod: params.mode === 'qr' ? 'checkin_qr' : 'checkin_pin',
       providerAddress: params.actorAddress,
       verifiedAtIso: new Date().toISOString(),
@@ -1853,7 +1938,7 @@ export class AgreementService {
     const prepared = await this.escrowPort.prepareUpdateMilestoneStatus({
       contractId: agreement.escrowContractId,
       serviceProviderAddress: params.actorAddress,
-      milestoneIndex: 0,
+      milestoneIndex: targetIndex,
       newStatus: 'checked_in',
       evidenceCommitmentHash: commitment.commitment,
       forceDirectSoroban: requiresDirectSorobanRoute(agreement),
@@ -1868,11 +1953,11 @@ export class AgreementService {
         contractId: prepared.contractId,
         invocationTargetContractId:
           prepared.invocationTargetContractId || prepared.contractId,
-        milestoneIndex: 0,
+        milestoneIndex: targetIndex,
         evidenceCommitment: commitment.commitment,
       }),
       pendingEvidence: {
-        milestoneIndex: 0,
+        milestoneIndex: targetIndex,
         verificationMethod: params.mode === 'qr' ? 'checkin_qr' : 'checkin_pin',
         summary:
           params.checkinNote?.trim() ||
@@ -1889,6 +1974,7 @@ export class AgreementService {
   async prepareDeliverableEvidenceTransaction(params: {
     slug: string;
     actorAddress: string;
+    milestoneIndex?: number;
     summary: string;
     deliveryUrl: string;
     deliverableCount: number;
@@ -1911,17 +1997,30 @@ export class AgreementService {
       .where(eq(milestones.agreementId, agreement.id))
       .orderBy(asc(milestones.index));
 
+    const targetIndex = params.milestoneIndex ?? 1;
+    const targetMilestone = milestoneRows.find((m) => m.index === targetIndex);
+    if (
+      !targetMilestone ||
+      targetMilestone.verificationType !== 'deliverable_evidence'
+    ) {
+      throw new DomainRuleError(
+        'INVALID_MILESTONE_VERIFICATION_TYPE',
+        'Este hito requiere validación presencial PIN/QR en lugar de evidencia digital.',
+        400
+      );
+    }
+
     assertCanSubmitMilestoneEvidence(
       agreement,
       milestoneRows,
-      1,
+      targetIndex,
       params.actorAddress
     );
 
     if (!params.summary.trim() || params.summary.trim().length < 8) {
       throw new DomainRuleError(
         'INVALID_EVIDENCE_SUMMARY',
-        'Describe el entregable fotográfico registrado (mínimo 8 caracteres).',
+        'Describe el entregable registrado (mínimo 8 caracteres).',
         400
       );
     }
@@ -1929,8 +2028,8 @@ export class AgreementService {
     const commitment = createSaltedCommitment({
       agreementSlug: agreement.slug,
       engagementId: agreement.engagementId,
-      milestoneIndex: 1,
-      verificationMethod: 'photo_delivery_sha256',
+      milestoneIndex: targetIndex,
+      verificationMethod: 'deliverable_sha256',
       providerAddress: params.actorAddress,
       deliverableCount: params.deliverableCount,
       deliveryUrlDigest: crypto
@@ -1946,7 +2045,7 @@ export class AgreementService {
     const prepared = await this.escrowPort.prepareUpdateMilestoneStatus({
       contractId: agreement.escrowContractId,
       serviceProviderAddress: params.actorAddress,
-      milestoneIndex: 1,
+      milestoneIndex: targetIndex,
       newStatus: 'delivered',
       evidenceCommitmentHash: commitment.commitment,
       forceDirectSoroban: requiresDirectSorobanRoute(agreement),
@@ -1961,12 +2060,12 @@ export class AgreementService {
         contractId: prepared.contractId,
         invocationTargetContractId:
           prepared.invocationTargetContractId || prepared.contractId,
-        milestoneIndex: 1,
+        milestoneIndex: targetIndex,
         evidenceCommitment: commitment.commitment,
       }),
       pendingEvidence: {
-        milestoneIndex: 1,
-        verificationMethod: 'photo_delivery_sha256',
+        milestoneIndex: targetIndex,
+        verificationMethod: 'deliverable_sha256',
         summary: params.summary.trim(),
         deliveryUrl: params.deliveryUrl.trim() || null,
         deliverableCount: params.deliverableCount,
@@ -2539,7 +2638,10 @@ export class AgreementService {
       params.operationType === 'milestone_checkin' ||
       params.operationType === 'milestone_evidence'
     ) {
-      const idx = params.operationType === 'milestone_checkin' ? 0 : 1;
+      const idx =
+        params.milestoneIndex ??
+        params.pendingEvidence?.milestoneIndex ??
+        (params.operationType === 'milestone_checkin' ? 0 : 1);
       assertCanSubmitMilestoneEvidence(
         agreement,
         milestoneRows,
@@ -2931,6 +3033,586 @@ export class AgreementService {
     return this.getAgreementPublicView(params.slug, {
       viewerAddress: params.actorAddress,
       verifiedWalletProof: true,
+    });
+  }
+
+  buildOffChainMutationChallenge(params: {
+    slug: string;
+    actorAddress: string;
+  }): {
+    challengeType: 'classic_sep10' | 'webauthn_p256';
+    challengeXdr: string;
+    challengeBase64Url?: string;
+    challengeIssuedAt?: number;
+    challengeMac?: string;
+    expiresInSeconds: number;
+  } {
+    const cleanActor = params.actorAddress.trim();
+    if (!isValidStellarAddress(cleanActor)) {
+      throw new DomainRuleError(
+        'INVALID_ADDRESS',
+        'Cuenta Stellar inválida (se espera G... o Smart Account C...).',
+        400
+      );
+    }
+
+    const issuedAt = Math.floor(Date.now() / 1000);
+    const mac = createChallengeMac(
+      params.slug,
+      cleanActor,
+      issuedAt,
+      'extension-mutation'
+    );
+
+    if (isSmartAccountContractAddress(cleanActor)) {
+      const challengeBase64Url = buildOffChainWebAuthnChallengeBase64Url({
+        domain: 'extension-mutation',
+        slug: params.slug,
+        actorAddress: cleanActor,
+        issuedAt,
+        mac,
+      });
+      return {
+        challengeType: 'webauthn_p256',
+        challengeXdr: '',
+        challengeBase64Url,
+        challengeIssuedAt: issuedAt,
+        challengeMac: mac,
+        expiresInSeconds: 300,
+      };
+    }
+
+    const challengeAccount = new StellarSdk.Account(cleanActor, '0');
+    const tx = new StellarSdk.TransactionBuilder(challengeAccount, {
+      fee: '0',
+      networkPassphrase: NETWORK_PASSPHRASE,
+      timebounds: {
+        minTime: issuedAt - 30,
+        maxTime: issuedAt + 300,
+      },
+    })
+      .addOperation(
+        StellarSdk.Operation.manageData({
+          name: 'trama_ext_auth',
+          value: `${issuedAt}:${mac}`,
+        })
+      )
+      .build();
+
+    return {
+      challengeType: 'classic_sep10',
+      challengeXdr: tx.toXDR(),
+      expiresInSeconds: 300,
+    };
+  }
+
+  private async verifyOffChainMutationProof(params: {
+    slug: string;
+    actorAddress: string;
+    signedChallengeXdr?: string | null;
+    webAuthnProof?: WebAuthnOffChainProof | null;
+    pendingDeployPayload?: PendingSmartAccountDeployPayload | null;
+    challengeIssuedAt?: number;
+    challengeMac?: string;
+    expectedOrigin?: string | null;
+    expectedRpId?: string | null;
+  }): Promise<void> {
+    if (isSmartAccountContractAddress(params.actorAddress)) {
+      if (
+        !params.webAuthnProof ||
+        !Number.isInteger(params.challengeIssuedAt) ||
+        !params.challengeMac
+      ) {
+        throw new DomainRuleError(
+          'WEBAUTHN_PROOF_REQUIRED',
+          'Confirma con tu Passkey para autorizar esta gestión del acuerdo.',
+          401
+        );
+      }
+      const issuedAt = Number(params.challengeIssuedAt);
+      const nowSec = Math.floor(Date.now() / 1000);
+      if (Math.abs(nowSec - issuedAt) > 330) {
+        throw new DomainRuleError(
+          'CHALLENGE_EXPIRED',
+          'La confirmación Passkey expiró. Intenta nuevamente.',
+          403
+        );
+      }
+      const expectedMac = createChallengeMac(
+        params.slug,
+        params.actorAddress,
+        issuedAt,
+        'extension-mutation'
+      );
+      if (
+        params.challengeMac.length !== expectedMac.length ||
+        !crypto.timingSafeEqual(
+          Buffer.from(params.challengeMac, 'utf8'),
+          Buffer.from(expectedMac, 'utf8')
+        )
+      ) {
+        throw new DomainRuleError(
+          'INVALID_CHALLENGE_MAC',
+          'El código de desafío no corresponde a este acuerdo.',
+          403
+        );
+      }
+      const expectedChallengeBase64Url = buildOffChainWebAuthnChallengeBase64Url({
+        domain: 'extension-mutation',
+        slug: params.slug,
+        actorAddress: params.actorAddress,
+        issuedAt,
+        mac: expectedMac,
+      });
+      await verifySmartAccountWebAuthnOffChainProof({
+        smartAccountId: params.actorAddress,
+        expectedChallengeBase64Url,
+        proof: params.webAuthnProof,
+        pendingDeployPayload: params.pendingDeployPayload ?? null,
+        expectedOrigin: params.expectedOrigin,
+        expectedRpId: params.expectedRpId,
+      });
+      return;
+    }
+
+    if (!params.signedChallengeXdr?.trim()) {
+      throw new DomainRuleError(
+        'OFFCHAIN_SIGNATURE_REQUIRED',
+        'Confirma con tu firma para autorizar esta gestión del acuerdo.',
+        401
+      );
+    }
+
+    const parsed = StellarSdk.TransactionBuilder.fromXDR(
+      params.signedChallengeXdr.trim(),
+      NETWORK_PASSPHRASE
+    );
+    if (
+      parsed instanceof StellarSdk.FeeBumpTransaction ||
+      parsed.sequence !== '1' ||
+      parsed.source !== params.actorAddress ||
+      parsed.operations.length !== 1 ||
+      parsed.operations[0].type !== 'manageData'
+    ) {
+      throw new DomainRuleError(
+        'INVALID_CHALLENGE_STRUCTURE',
+        'La estructura del desafío firmado no es válida.',
+        403
+      );
+    }
+
+    const op = parsed.operations[0];
+    if (op.name !== 'trama_ext_auth' || !op.value) {
+      throw new DomainRuleError(
+        'INVALID_CHALLENGE_PAYLOAD',
+        'El desafío firmado no corresponde a esta acción.',
+        403
+      );
+    }
+
+    const decodedVal = Buffer.from(op.value).toString('utf8');
+    const [issuedStr, mac] = decodedVal.split(':');
+    const issuedAt = Number(issuedStr);
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (
+      !Number.isInteger(issuedAt) ||
+      Math.abs(nowSec - issuedAt) > 330 ||
+      !mac
+    ) {
+      throw new DomainRuleError(
+        'CHALLENGE_EXPIRED',
+        'La firma de confirmación expiró. Intenta nuevamente.',
+        403
+      );
+    }
+
+    const expectedMac = createChallengeMac(
+      params.slug,
+      params.actorAddress,
+      issuedAt,
+      'extension-mutation'
+    );
+    if (
+      mac.length !== expectedMac.length ||
+      !crypto.timingSafeEqual(
+        Buffer.from(mac, 'utf8'),
+        Buffer.from(expectedMac, 'utf8')
+      )
+    ) {
+      throw new DomainRuleError(
+        'INVALID_CHALLENGE_MAC',
+        'El código de desafío no corresponde a este acuerdo.',
+        403
+      );
+    }
+
+    const kp = StellarSdk.Keypair.fromPublicKey(params.actorAddress);
+    const txHash = Buffer.from(parsed.hash());
+    const validSig = parsed.signatures.some((sig) => {
+      try {
+        return kp.verify(txHash, Buffer.from(sig.signature.value));
+      } catch {
+        return false;
+      }
+    });
+    if (!validSig) {
+      throw new DomainRuleError(
+        'INVALID_CHALLENGE_SIGNATURE',
+        'La firma no corresponde a la cuenta participante.',
+        403
+      );
+    }
+  }
+
+  async requestMilestoneExtension(params: {
+    slug: string;
+    actorAddress: string;
+    milestoneIndex: number;
+    proposedDueDate: string;
+    reason: string;
+    requireCryptographicProof?: boolean;
+    signedChallengeXdr?: string | null;
+    webAuthnProof?: WebAuthnOffChainProof | null;
+    pendingDeployPayload?: PendingSmartAccountDeployPayload | null;
+    challengeIssuedAt?: number;
+    challengeMac?: string;
+    expectedOrigin?: string | null;
+    expectedRpId?: string | null;
+  }) {
+    const [agreement] = await db
+      .select()
+      .from(agreements)
+      .where(eq(agreements.slug, params.slug))
+      .limit(1);
+
+    if (!agreement) {
+      throw new DomainRuleError('AGREEMENT_NOT_FOUND', 'Acuerdo no encontrado.', 404);
+    }
+    assertNotReadOnlyDemo(agreement);
+
+    if (
+      agreement.status === 'completed' ||
+      agreement.status === 'cancelled' ||
+      agreement.status === 'dispute_resolved'
+    ) {
+      throw new DomainRuleError(
+        'AGREEMENT_ALREADY_CLOSED',
+        'No se pueden solicitar prórrogas en un acuerdo ya finalizado o cancelado.',
+        409
+      );
+    }
+
+    const cleanActor = params.actorAddress.trim();
+    const isClient =
+      cleanActor === agreement.clientAddress &&
+      cleanActor !== PENDING_CLIENT_PLACEHOLDER;
+    const isProvider = Boolean(
+      agreement.providerAddress && cleanActor === agreement.providerAddress
+    );
+
+    if (!isClient && !isProvider) {
+      throw new DomainRuleError(
+        'UNAUTHORIZED_EXTENSION_REQUESTER',
+        'Solo el contratante o el prestador del acuerdo pueden solicitar una prórroga de plazo.',
+        403
+      );
+    }
+
+    if (
+      params.requireCryptographicProof ||
+      params.signedChallengeXdr ||
+      params.webAuthnProof
+    ) {
+      await this.verifyOffChainMutationProof({
+        slug: agreement.slug,
+        actorAddress: cleanActor,
+        signedChallengeXdr: params.signedChallengeXdr,
+        webAuthnProof: params.webAuthnProof,
+        pendingDeployPayload: params.pendingDeployPayload,
+        challengeIssuedAt: params.challengeIssuedAt,
+        challengeMac: params.challengeMac,
+        expectedOrigin: params.expectedOrigin,
+        expectedRpId: params.expectedRpId,
+      });
+    }
+
+    const cleanDate = params.proposedDueDate.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(cleanDate)) {
+      throw new DomainRuleError(
+        'INVALID_PROPOSED_DUE_DATE',
+        'Ingresa una fecha propuesta válida en formato AAAA-MM-DD.',
+        400
+      );
+    }
+    const cleanReason = params.reason.trim();
+    if (cleanReason.length < 6 || cleanReason.length > 500) {
+      throw new DomainRuleError(
+        'INVALID_EXTENSION_REASON',
+        'Indica el motivo de la prórroga (entre 6 y 500 caracteres).',
+        400
+      );
+    }
+
+    const [targetM] = await db
+      .select()
+      .from(milestones)
+      .where(
+        and(
+          eq(milestones.agreementId, agreement.id),
+          eq(milestones.index, params.milestoneIndex)
+        )
+      )
+      .limit(1);
+
+    if (!targetM) {
+      throw new DomainRuleError('MILESTONE_NOT_FOUND', 'Hito no encontrado.', 404);
+    }
+
+    if (targetM.status === 'released' || targetM.status === 'resolved') {
+      throw new DomainRuleError(
+        'MILESTONE_ALREADY_SETTLED',
+        'No se puede prorrogar un hito cuyos fondos ya fueron liquidados.',
+        409
+      );
+    }
+
+    const existingPending = await db
+      .select()
+      .from(milestoneExtensionRequests)
+      .where(
+        and(
+          eq(milestoneExtensionRequests.agreementId, agreement.id),
+          eq(milestoneExtensionRequests.milestoneIndex, params.milestoneIndex),
+          eq(milestoneExtensionRequests.status, 'pending')
+        )
+      )
+      .limit(1);
+
+    if (existingPending.length > 0) {
+      throw new DomainRuleError(
+        'EXTENSION_ALREADY_PENDING',
+        'Ya existe una solicitud de prórroga pendiente de respuesta para este hito.',
+        409
+      );
+    }
+
+    await db.insert(milestoneExtensionRequests).values({
+      agreementId: agreement.id,
+      milestoneIndex: targetM.index,
+      requestedByAddress: cleanActor,
+      requestedByRole: isClient ? 'client' : 'provider',
+      previousDueDate: targetM.dueDate ?? null,
+      proposedDueDate: cleanDate,
+      reason: cleanReason,
+      status: 'pending',
+    });
+
+    return this.getAgreementPublicView(agreement.slug, {
+      viewerAddress: cleanActor,
+      verifiedWalletProof: isClient,
+    });
+  }
+
+  async respondMilestoneExtension(params: {
+    slug: string;
+    actorAddress: string;
+    requestId: string;
+    decision: 'accepted' | 'rejected';
+    requireCryptographicProof?: boolean;
+    signedChallengeXdr?: string | null;
+    webAuthnProof?: WebAuthnOffChainProof | null;
+    pendingDeployPayload?: PendingSmartAccountDeployPayload | null;
+    challengeIssuedAt?: number;
+    challengeMac?: string;
+    expectedOrigin?: string | null;
+    expectedRpId?: string | null;
+  }) {
+    const [agreement] = await db
+      .select()
+      .from(agreements)
+      .where(eq(agreements.slug, params.slug))
+      .limit(1);
+
+    if (!agreement) {
+      throw new DomainRuleError('AGREEMENT_NOT_FOUND', 'Acuerdo no encontrado.', 404);
+    }
+    assertNotReadOnlyDemo(agreement);
+
+    const [extReq] = await db
+      .select()
+      .from(milestoneExtensionRequests)
+      .where(
+        and(
+          eq(milestoneExtensionRequests.id, params.requestId),
+          eq(milestoneExtensionRequests.agreementId, agreement.id)
+        )
+      )
+      .limit(1);
+
+    if (!extReq) {
+      throw new DomainRuleError(
+        'EXTENSION_REQUEST_NOT_FOUND',
+        'No se encontró la solicitud de prórroga.',
+        404
+      );
+    }
+
+    if (extReq.status !== 'pending') {
+      throw new DomainRuleError(
+        'EXTENSION_ALREADY_RESPONDED',
+        'Esta solicitud de prórroga ya fue respondida.',
+        409
+      );
+    }
+
+    const cleanActor = params.actorAddress.trim();
+    const expectedResponder =
+      extReq.requestedByRole === 'provider'
+        ? agreement.clientAddress
+        : agreement.providerAddress;
+
+    if (
+      !expectedResponder ||
+      expectedResponder === PENDING_CLIENT_PLACEHOLDER ||
+      cleanActor !== expectedResponder
+    ) {
+      throw new DomainRuleError(
+        'UNAUTHORIZED_EXTENSION_RESPONDER',
+        'Solo la contraparte del acuerdo puede aceptar o rechazar una prórroga solicitada.',
+        403
+      );
+    }
+
+    if (
+      params.requireCryptographicProof ||
+      params.signedChallengeXdr ||
+      params.webAuthnProof
+    ) {
+      await this.verifyOffChainMutationProof({
+        slug: agreement.slug,
+        actorAddress: cleanActor,
+        signedChallengeXdr: params.signedChallengeXdr,
+        webAuthnProof: params.webAuthnProof,
+        pendingDeployPayload: params.pendingDeployPayload,
+        challengeIssuedAt: params.challengeIssuedAt,
+        challengeMac: params.challengeMac,
+        expectedOrigin: params.expectedOrigin,
+        expectedRpId: params.expectedRpId,
+      });
+    }
+
+    const now = new Date();
+    await db.transaction(async (tx) => {
+      await tx
+        .update(milestoneExtensionRequests)
+        .set({
+          status: params.decision,
+          respondedByAddress: cleanActor,
+          respondedAt: now,
+        })
+        .where(eq(milestoneExtensionRequests.id, extReq.id));
+
+      if (params.decision === 'accepted') {
+        await tx
+          .update(milestones)
+          .set({ dueDate: extReq.proposedDueDate })
+          .where(
+            and(
+              eq(milestones.agreementId, agreement.id),
+              eq(milestones.index, extReq.milestoneIndex)
+            )
+          );
+      }
+    });
+
+    return this.getAgreementPublicView(agreement.slug, {
+      viewerAddress: cleanActor,
+      verifiedWalletProof: cleanActor === agreement.clientAddress,
+    });
+  }
+
+  async cancelUnfundedAgreement(params: {
+    slug: string;
+    actorAddress: string;
+    reason?: string;
+    requireCryptographicProof?: boolean;
+    signedChallengeXdr?: string | null;
+    webAuthnProof?: WebAuthnOffChainProof | null;
+    pendingDeployPayload?: PendingSmartAccountDeployPayload | null;
+    challengeIssuedAt?: number;
+    challengeMac?: string;
+    expectedOrigin?: string | null;
+    expectedRpId?: string | null;
+  }) {
+    const [agreement] = await db
+      .select()
+      .from(agreements)
+      .where(eq(agreements.slug, params.slug))
+      .limit(1);
+
+    if (!agreement) {
+      throw new DomainRuleError('AGREEMENT_NOT_FOUND', 'Acuerdo no encontrado.', 404);
+    }
+    assertNotReadOnlyDemo(agreement);
+
+    if (
+      agreement.escrowContractId ||
+      (agreement.status !== 'awaiting_acceptance' &&
+        agreement.status !== 'accepted_awaiting_funding')
+    ) {
+      throw new DomainRuleError(
+        'CANNOT_CANCEL_FUNDED_OR_DEPLOYED_ESCROW',
+        'Este acuerdo ya tiene un contrato de custodia activo. En Trustless Work V2 los fondos protegidos no se cancelan unilateralmente ni por vencimiento automático: cualquier devolución de hitos no liberados debe tramitarse mediante disputa oficial (dispute_milestone + resolve_dispute).',
+        409
+      );
+    }
+
+    const cleanActor = params.actorAddress.trim();
+    const isClient =
+      cleanActor === agreement.clientAddress &&
+      cleanActor !== PENDING_CLIENT_PLACEHOLDER;
+    const isProvider = Boolean(
+      agreement.providerAddress && cleanActor === agreement.providerAddress
+    );
+
+    if (!isClient && !isProvider) {
+      throw new DomainRuleError(
+        'UNAUTHORIZED_CANCELLATION',
+        'Solo las partes del acuerdo pueden cancelar una propuesta aún no financiada.',
+        403
+      );
+    }
+
+    if (
+      params.requireCryptographicProof ||
+      params.signedChallengeXdr ||
+      params.webAuthnProof
+    ) {
+      await this.verifyOffChainMutationProof({
+        slug: agreement.slug,
+        actorAddress: cleanActor,
+        signedChallengeXdr: params.signedChallengeXdr,
+        webAuthnProof: params.webAuthnProof,
+        pendingDeployPayload: params.pendingDeployPayload,
+        challengeIssuedAt: params.challengeIssuedAt,
+        challengeMac: params.challengeMac,
+        expectedOrigin: params.expectedOrigin,
+        expectedRpId: params.expectedRpId,
+      });
+    }
+
+    await db
+      .update(agreements)
+      .set({
+        status: 'cancelled',
+        pendingInitiatorDeployEncrypted: null,
+        updatedAt: new Date(),
+      })
+      .where(eq(agreements.id, agreement.id));
+
+    return this.getAgreementPublicView(agreement.slug, {
+      viewerAddress: cleanActor,
+      verifiedWalletProof: isClient,
     });
   }
 }

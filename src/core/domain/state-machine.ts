@@ -33,6 +33,7 @@ export interface MilestoneStateSnapshot {
   title: string;
   amountUsdc: string;
   status: MilestoneStatus;
+  verificationType?: 'checkin_pin_qr' | 'deliverable_evidence';
   releasedNetAmountUsdc?: string | null;
 }
 
@@ -183,12 +184,14 @@ export function assertCanSubmitMilestoneEvidence(
       409
     );
   }
-  if (milestoneIndex === 1) {
-    const m0 = milestones.find((m) => m.index === 0);
-    if (!m0 || m0.status === 'pending') {
+  if (milestoneIndex > 0) {
+    const prev = milestones.find((m) => m.index === milestoneIndex - 1);
+    if (!prev || prev.status === 'pending') {
       throw new DomainRuleError(
         'PREVIOUS_MILESTONE_INCOMPLETE',
-        'Primero debes realizar el check-in del Hito 1 antes de registrar la entrega final.',
+        milestoneIndex === 1
+          ? 'Primero debes realizar el check-in o registrar el avance del Hito 1 antes de entregar el Hito 2.'
+          : `Primero debes registrar el avance del Hito ${milestoneIndex} antes de entregar el Hito ${milestoneIndex + 1}.`,
         409
       );
     }
@@ -457,8 +460,12 @@ export interface AgreementGuidanceSummary {
   inCustodyUsdc: string;
   releasedUsdc: string;
   pendingDepositUsdc: string;
+  completedMilestonesCount: number;
+  totalMilestonesCount: number;
   nextStepTitle: string;
   nextStepDescription: string;
+  nextStepTitleEn: string;
+  nextStepDescriptionEn: string;
   responsibleRole: 'contratante' | 'prestador' | 'arbitro' | 'ninguno';
 }
 
@@ -480,9 +487,13 @@ export function computeAgreementGuidance(
     agreement.status === 'completed' ||
     (agreement.status === 'cancelled' && Boolean(agreement.escrowContractId));
 
-  const settledStroops = sorted
-    .filter((m) => m.status === 'released' || m.status === 'resolved')
-    .reduce((acc, m) => acc + parseUsdcToStroops(m.amountUsdc), 0n);
+  const settledMilestones = sorted.filter(
+    (m) => m.status === 'released' || m.status === 'resolved'
+  );
+  const settledStroops = settledMilestones.reduce(
+    (acc, m) => acc + parseUsdcToStroops(m.amountUsdc),
+    0n
+  );
 
   const inCustodyStroops =
     agreement.status === 'dispute_resolved' ||
@@ -492,11 +503,15 @@ export function computeAgreementGuidance(
       : isFundedOrLater
         ? totalStroops - settledStroops
         : 0n;
-  const pendingDepositStroops = isFundedOrLater ? 0n : totalStroops;
+  const pendingDepositStroops =
+    agreement.status === 'cancelled' || isFundedOrLater ? 0n : totalStroops;
 
   let nextStepTitle = 'Acuerdo finalizado';
   let nextStepDescription =
     'Todos los hitos fueron verificados y los pagos han sido liberados en su totalidad.';
+  let nextStepTitleEn = 'Agreement completed';
+  let nextStepDescriptionEn =
+    'All milestones have been verified and funds have been released in full.';
   let responsibleRole: 'contratante' | 'prestador' | 'arbitro' | 'ninguno' =
     'ninguno';
 
@@ -504,16 +519,31 @@ export function computeAgreementGuidance(
     nextStepTitle = 'Disputa activa · Pendiente de resolución del árbitro';
     nextStepDescription =
       'Los fondos no liberados permanecen protegidos en el contrato Trustless Work V2 hasta que el árbitro (dispute_resolver) firme la distribución.';
+    nextStepTitleEn = 'Active dispute · Pending arbiter resolution';
+    nextStepDescriptionEn =
+      'Unreleased funds remain protected in the official Trustless Work V2 escrow until the designated arbiter (dispute_resolver) signs the distribution.';
     responsibleRole = 'arbitro';
   } else if (agreement.status === 'dispute_resolved') {
     nextStepTitle = 'Disputa resuelta y fondos distribuidos';
     nextStepDescription =
       'El árbitro distribuyó el saldo en custodia conforme a la resolución registrada on-chain.';
+    nextStepTitleEn = 'Dispute resolved & funds distributed';
+    nextStepDescriptionEn =
+      'The arbiter distributed the remaining escrow balance according to the on-chain resolution.';
     responsibleRole = 'ninguno';
   } else if (agreement.status === 'cancelled') {
-    nextStepTitle = 'Acuerdo cerrado con devolución de saldo restante';
-    nextStepDescription =
-      'Los fondos restantes no liberados fueron restituidos desde el contrato oficial Trustless Work V2.';
+    nextStepTitle = agreement.escrowContractId
+      ? 'Acuerdo cerrado con devolución de saldo restante'
+      : 'Acuerdo cancelado antes de depositar custodia';
+    nextStepDescription = agreement.escrowContractId
+      ? 'Los fondos restantes no liberados fueron restituidos desde el contrato oficial Trustless Work V2.'
+      : 'El acuerdo fue cancelado sin fondos bloqueados en custodia.';
+    nextStepTitleEn = agreement.escrowContractId
+      ? 'Agreement closed with remaining balance refunded'
+      : 'Agreement cancelled prior to escrow funding';
+    nextStepDescriptionEn = agreement.escrowContractId
+      ? 'Unreleased funds were returned from the official Trustless Work V2 escrow.'
+      : 'This agreement was cancelled before any funds were locked in escrow.';
     responsibleRole = 'ninguno';
   } else if (agreement.status === 'awaiting_acceptance') {
     const isProviderOriginated =
@@ -523,51 +553,69 @@ export function computeAgreementGuidance(
       nextStepTitle = 'Compartir propuesta y esperar confirmación del contratante';
       nextStepDescription =
         'Envía el enlace de la propuesta a tu cliente para que confirme las condiciones y active la custodia.';
+      nextStepTitleEn = 'Share proposal & await client confirmation';
+      nextStepDescriptionEn =
+        'Send the shareable proposal link to your client so they can review the milestones, accept, and fund escrow.';
       responsibleRole = 'contratante';
     } else {
       nextStepTitle = 'Compartir enlace y esperar aceptación del prestador';
       nextStepDescription =
-        'Envía el enlace del acuerdo al fotógrafo o prestador para que revise los hitos y confirme su cuenta.';
+        'Envía el enlace del acuerdo al profesional o prestador para que revise los hitos y confirme su cuenta.';
+      nextStepTitleEn = 'Share link & await provider acceptance';
+      nextStepDescriptionEn =
+        'Send the agreement link to the service provider so they can review the milestones and confirm their account.';
       responsibleRole = 'prestador';
     }
   } else if (agreement.status === 'accepted_awaiting_funding') {
-    nextStepTitle = `Depositar ${formatStroopsToUsdc(totalStroops)} USDC en custodia`;
+    const formattedTotal = formatStroopsToUsdc(totalStroops);
+    nextStepTitle = `Depositar ${formattedTotal} USDC en custodia`;
     nextStepDescription =
       'Las condiciones fueron aceptadas por ambas partes. El contratante debe fondear la custodia para activar la cobertura.';
+    nextStepTitleEn = `Fund ${formattedTotal} USDC into protected escrow`;
+    nextStepDescriptionEn =
+      'Terms have been accepted by both parties. The client must now deposit the agreed funds into escrow to start execution.';
     responsibleRole = 'contratante';
   } else {
-    const m0 = sorted[0];
-    const m1 = sorted[1];
-    if (m0 && m0.status === 'pending') {
-      nextStepTitle = 'Realizar check-in presencial (Hito 1)';
-      nextStepDescription =
-        'Al llegar al recinto del evento, el prestador valida el código PIN o QR mostrado por el contratante.';
-      responsibleRole = 'prestador';
-    } else if (m0 && m0.status === 'evidence_submitted') {
-      nextStepTitle = `Aprobar cumplimiento y liberar pago del Hito 1 (${m0.amountUsdc} USDC)`;
-      nextStepDescription =
-        'Check-in verificado. El contratante puede aprobar la evidencia y transferir el pago al prestador en una sola firma (o aprobar por separado).';
-      responsibleRole = 'contratante';
-    } else if (m0 && m0.status === 'approved') {
-      nextStepTitle = `Liberar pago parcial del Hito 1 (${m0.amountUsdc} USDC)`;
-      nextStepDescription =
-        'Hito 1 aprobado. El contratante debe autorizar la liberación parcial desde la custodia.';
-      responsibleRole = 'contratante';
-    } else if (m1 && m1.status === 'pending') {
-      nextStepTitle = 'Registrar entrega final de fotografías (Hito 2)';
-      nextStepDescription =
-        'El prestador debe registrar el enlace de entrega y generar la huella verificable SHA-256.';
-      responsibleRole = 'prestador';
-    } else if (m1 && m1.status === 'evidence_submitted') {
-      nextStepTitle = `Revisar entrega, aprobar y liberar pago final del Hito 2 (${m1.amountUsdc} USDC)`;
-      nextStepDescription =
-        'Entrega registrada con sello SHA-256. El contratante puede aprobar y transferir el saldo restante al prestador en una sola firma (o aprobar por separado).';
-      responsibleRole = 'contratante';
-    } else if (m1 && m1.status === 'approved') {
-      nextStepTitle = `Liberar pago final del Hito 2 (${m1.amountUsdc} USDC)`;
-      nextStepDescription =
-        'Hito 2 aprobado. El contratante debe autorizar la liberación del saldo restante.';
-      responsibleRole = 'contratante';
+    for (const m of sorted) {
+      const hNum = m.index + 1;
+      const isCheckin = m.verificationType === 'checkin_pin_qr';
+      if (m.status === 'pending') {
+        if (isCheckin) {
+          nextStepTitle = `Realizar check-in presencial (Hito ${hNum})`;
+          nextStepDescription =
+            'Al llegar al lugar acordado, el prestador valida el código PIN de 6 dígitos o QR mostrado por el contratante.';
+          nextStepTitleEn = `Complete on-site venue check-in (Milestone ${hNum})`;
+          nextStepDescriptionEn =
+            'Upon arrival at the venue, the provider validates the 6-digit PIN or QR code displayed by the client.';
+        } else {
+          nextStepTitle = `Registrar evidencia verificable del Hito ${hNum}`;
+          nextStepDescription =
+            'El prestador debe registrar el enlace o resumen del entregable y generar la huella criptográfica SHA-256.';
+          nextStepTitleEn = `Submit verifiable deliverable evidence (Milestone ${hNum})`;
+          nextStepDescriptionEn =
+            'The provider must submit the deliverable link/summary to anchor its SHA-256 cryptographic seal.';
+        }
+        responsibleRole = 'prestador';
+        break;
+      }
+      if (m.status === 'evidence_submitted') {
+        nextStepTitle = `Aprobar cumplimiento y liberar pago del Hito ${hNum} (${m.amountUsdc} USDC)`;
+        nextStepDescription =
+          'Evidencia verificada. El contratante puede aprobar y transferir el pago al prestador en una sola firma (o aprobar por separado).';
+        nextStepTitleEn = `Approve & release Milestone ${hNum} payout (${m.amountUsdc} USDC)`;
+        nextStepDescriptionEn =
+          'Evidence verified. The client can approve and transfer this payout to the provider in a single signature (or approve separately).';
+        responsibleRole = 'contratante';
+        break;
+      }
+      if (m.status === 'approved') {
+        nextStepTitle = `Liberar pago del Hito ${hNum} (${m.amountUsdc} USDC)`;
+        nextStepDescription = `Hito ${hNum} aprobado. El contratante debe autorizar la transferencia desde la custodia hacia el prestador.`;
+        nextStepTitleEn = `Release Milestone ${hNum} payout (${m.amountUsdc} USDC)`;
+        nextStepDescriptionEn = `Milestone ${hNum} is approved. The client must authorize releasing funds from escrow to the provider.`;
+        responsibleRole = 'contratante';
+        break;
+      }
     }
   }
 
@@ -576,8 +624,12 @@ export function computeAgreementGuidance(
     inCustodyUsdc: formatStroopsToUsdc(inCustodyStroops),
     releasedUsdc: formatStroopsToUsdc(settledStroops),
     pendingDepositUsdc: formatStroopsToUsdc(pendingDepositStroops),
+    completedMilestonesCount: settledMilestones.length,
+    totalMilestonesCount: sorted.length,
     nextStepTitle,
     nextStepDescription,
+    nextStepTitleEn,
+    nextStepDescriptionEn,
     responsibleRole,
   };
 }

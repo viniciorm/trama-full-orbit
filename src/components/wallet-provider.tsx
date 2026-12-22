@@ -19,6 +19,7 @@ import {
   Wallet,
   X,
 } from 'lucide-react';
+import type { SmartBriefTemplateId } from '@/core/domain/smart-brief-templates';
 import {
   WalletModalCancelledError,
   type SmartAccountRuleSummary,
@@ -26,6 +27,8 @@ import {
   type WebAuthnOffChainProof,
 } from '@/core/ports/wallet-auth-port';
 import { compositeWalletAuthAdapter } from '@/adapters/wallet/composite-wallet-auth-adapter';
+import type { StoredGuidedDemoSession } from '@/adapters/wallet/testnet-sandbox-wallet-adapter';
+import { useTramaI18n } from '@/lib/i18n';
 
 export interface AccountReadiness {
   address: string;
@@ -41,6 +44,7 @@ interface WalletContextValue {
   readiness: AccountReadiness | null;
   loadingReadiness: boolean;
   busyAction: string | null;
+  activeGuidedDemo: StoredGuidedDemoSession | null;
   connect: () => Promise<WalletSession>;
   createPasskeyAccount: (nickname?: string) => Promise<WalletSession>;
   connectExistingPasskey: (options?: {
@@ -49,6 +53,12 @@ interface WalletContextValue {
     recoveryBundleCode?: string;
   }) => Promise<WalletSession>;
   connectClassicWallet: () => Promise<WalletSession>;
+  startGuidedDemo: (options?: {
+    initialRole?: 'client' | 'provider';
+    templateId?: SmartBriefTemplateId;
+    isReset?: boolean;
+  }) => Promise<StoredGuidedDemoSession>;
+  switchGuidedDemoRole: (role: 'client' | 'provider') => Promise<WalletSession>;
   openSecurityModal: () => void;
   disconnect: () => Promise<void>;
   refreshReadiness: (addr?: string) => Promise<void>;
@@ -76,14 +86,17 @@ export function isWalletModalCancelled(error: unknown): boolean {
 }
 
 export function WalletProvider({ children }: { children: React.ReactNode }) {
+  const { locale, t } = useTramaI18n();
   const [session, setSession] = useState<WalletSession | null>(null);
+  const [activeGuidedDemo, setActiveGuidedDemo] =
+    useState<StoredGuidedDemoSession | null>(null);
   const [readiness, setReadiness] = useState<AccountReadiness | null>(null);
   const [loadingReadiness, setLoadingReadiness] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
 
   // User-First Access Modal state
   const [accessModalOpen, setAccessModalOpen] = useState(false);
-  const [passkeyLabel, setPasskeyLabel] = useState('Mi dispositivo principal');
+  const [passkeyLabel, setPasskeyLabel] = useState('');
   const [showRecoveryImport, setShowRecoveryImport] = useState(false);
   const [recoveryCodeInput, setRecoveryCodeInput] = useState('');
   const [modalBusy, setModalBusy] = useState<string | null>(null);
@@ -97,10 +110,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const [securityModalOpen, setSecurityModalOpen] = useState(false);
   const [rulesList, setRulesList] = useState<SmartAccountRuleSummary[]>([]);
   const [loadingRules, setLoadingRules] = useState(false);
-  const [backupNickname, setBackupNickname] = useState('Dispositivo de respaldo');
-  const [generatedRecoveryCode, setGeneratedRecoveryCode] = useState<string | null>(
-    null
-  );
+  const [backupNickname, setBackupNickname] = useState('');
+  const [generatedRecoveryCode, setGeneratedRecoveryCode] = useState<
+    string | null
+  >(null);
   const [copiedRecovery, setCopiedRecovery] = useState(false);
   const [withdrawDest, setWithdrawDest] = useState('');
   const [withdrawAmount, setWithdrawAmount] = useState('0.25');
@@ -133,6 +146,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     compositeWalletAuthAdapter.getRestoredSession().then((restored) => {
+      setActiveGuidedDemo(compositeWalletAuthAdapter.getActiveGuidedDemoMeta());
       if (restored) {
         setSession(restored);
         void refreshReadiness(restored.address);
@@ -154,6 +168,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const finishAccessModalSuccess = useCallback(
     async (connected: WalletSession) => {
       setSession(connected);
+      setActiveGuidedDemo(compositeWalletAuthAdapter.getActiveGuidedDemoMeta());
       setAccessModalOpen(false);
       setModalBusy(null);
       setModalError(null);
@@ -171,10 +186,16 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const createPasskeyAccount = useCallback(
     async (nickname?: string) => {
       setModalError(null);
-      setModalBusy('Creando tu cuenta protegida con Passkey (0 XLM requeridos)...');
+      setModalBusy(
+        t(
+          'Creando tu cuenta protegida con Passkey (0 XLM requeridos)...',
+          'Creating your Passkey-protected account (0 XLM required)...'
+        )
+      );
       try {
+        const defaultName = t('Mi dispositivo principal', 'My primary device');
         const connected = await compositeWalletAuthAdapter.createPasskeyAccount(
-          nickname || passkeyLabel
+          (nickname || passkeyLabel).trim() || defaultName
         );
         return await finishAccessModalSuccess(connected);
       } catch (err) {
@@ -183,13 +204,16 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
           setModalError(
             err instanceof Error
               ? err.message
-              : 'No se pudo crear la cuenta Passkey.'
+              : t(
+                  'No se pudo crear la cuenta Passkey.',
+                  'Could not create Passkey account.'
+                )
           );
         }
         throw err;
       }
     },
-    [finishAccessModalSuccess, passkeyLabel]
+    [finishAccessModalSuccess, passkeyLabel, t]
   );
 
   const connectExistingPasskey = useCallback(
@@ -199,7 +223,12 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       recoveryBundleCode?: string;
     }) => {
       setModalError(null);
-      setModalBusy('Verificando tu Passkey contra Stellar Soroban RPC...');
+      setModalBusy(
+        t(
+          'Verificando tu Passkey contra Stellar Soroban RPC...',
+          'Verifying your Passkey against Stellar Soroban RPC...'
+        )
+      );
       try {
         const connected =
           await compositeWalletAuthAdapter.connectExistingPasskey(options);
@@ -210,18 +239,26 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
           setModalError(
             err instanceof Error
               ? err.message
-              : 'No se encontró una cuenta Passkey asociada en este dispositivo.'
+              : t(
+                  'No se encontró una cuenta Passkey asociada en este dispositivo.',
+                  'No Passkey account was found on this device.'
+                )
           );
         }
         throw err;
       }
     },
-    [finishAccessModalSuccess]
+    [finishAccessModalSuccess, t]
   );
 
   const connectClassicWallet = useCallback(async () => {
     setModalError(null);
-    setModalBusy('Abriendo selector de billeteras Stellar...');
+    setModalBusy(
+      t(
+        'Abriendo selector de billeteras Stellar...',
+        'Opening Stellar wallet selector...'
+      )
+    );
     try {
       const connected = await compositeWalletAuthAdapter.connectClassicWallet();
       return await finishAccessModalSuccess(connected);
@@ -231,17 +268,63 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         setModalError(
           err instanceof Error
             ? err.message
-            : 'No se pudo conectar la billetera Stellar.'
+            : t(
+                'No se pudo conectar la billetera Stellar.',
+                'Could not connect Stellar wallet.'
+              )
         );
       }
       throw err;
     }
-  }, [finishAccessModalSuccess]);
+  }, [finishAccessModalSuccess, t]);
+
+  const startGuidedDemo = useCallback(
+    async (options?: {
+      initialRole?: 'client' | 'provider';
+      templateId?: SmartBriefTemplateId;
+      isReset?: boolean;
+    }) => {
+      setBusyAction(
+        t(
+          'Preparando entorno aislado de Demo Guiada en Stellar Testnet...',
+          'Provisioning isolated Guided Demo accounts on Stellar Testnet...'
+        )
+      );
+      try {
+        const result = await compositeWalletAuthAdapter.startGuidedDemo({
+          initialRole: options?.initialRole || 'client',
+          templateId: options?.templateId || 'event_photography',
+          locale,
+          isReset: options?.isReset,
+        });
+        setSession(result.walletSession);
+        setActiveGuidedDemo(result.sandbox);
+        await refreshReadiness(result.walletSession.address);
+        return result.sandbox;
+      } finally {
+        setBusyAction(null);
+      }
+    },
+    [locale, refreshReadiness, t]
+  );
+
+  const switchGuidedDemoRole = useCallback(
+    async (role: 'client' | 'provider') => {
+      const nextSession =
+        await compositeWalletAuthAdapter.switchGuidedDemoRole(role);
+      setSession(nextSession);
+      setActiveGuidedDemo(compositeWalletAuthAdapter.getActiveGuidedDemoMeta());
+      await refreshReadiness(nextSession.address);
+      return nextSession;
+    },
+    [refreshReadiness]
+  );
 
   const connect = useCallback(async () => {
     if (typeof window !== 'undefined' && window.__TRAMA_E2E_WALLET__) {
       const connected = await compositeWalletAuthAdapter.connectClassicWallet();
       setSession(connected);
+      setActiveGuidedDemo(null);
       await refreshReadiness(connected.address);
       return connected;
     }
@@ -256,6 +339,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const disconnect = useCallback(async () => {
     await compositeWalletAuthAdapter.disconnect();
     setSession(null);
+    setActiveGuidedDemo(null);
     setReadiness(null);
     setSecurityModalOpen(false);
   }, []);
@@ -263,14 +347,19 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const signTransaction = useCallback(
     async (unsignedXdr: string) => {
       if (!session) {
-        throw new Error('Conecta tu cuenta antes de confirmar esta operación.');
+        throw new Error(
+          t(
+            'Conecta tu cuenta antes de confirmar esta operación.',
+            'Connect your account before confirming this operation.'
+          )
+        );
       }
       return compositeWalletAuthAdapter.signTransaction(
         unsignedXdr,
         session.address
       );
     },
-    [session]
+    [session, t]
   );
 
   const signSorobanAuthEntries = useCallback(
@@ -281,7 +370,12 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     }) => {
       const targetAddr = params.expectedAddress || session?.address;
       if (!targetAddr) {
-        throw new Error('Conecta tu cuenta Passkey antes de autorizar.');
+        throw new Error(
+          t(
+            'Conecta tu cuenta Passkey antes de autorizar.',
+            'Connect your Passkey account before authorizing.'
+          )
+        );
       }
       return compositeWalletAuthAdapter.signSorobanAuthEntries({
         authEntriesXdr: params.authEntriesXdr,
@@ -289,7 +383,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         expirationLedger: params.expirationLedger,
       });
     },
-    [session?.address]
+    [session?.address, t]
   );
 
   const signWebAuthnChallenge = useCallback(
@@ -300,7 +394,12 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     }) => {
       const targetAddr = params.expectedAddress || session?.address;
       if (!targetAddr) {
-        throw new Error('Conecta tu cuenta Passkey antes de verificar.');
+        throw new Error(
+          t(
+            'Conecta tu cuenta Passkey antes de verificar.',
+            'Connect your Passkey account before verifying.'
+          )
+        );
       }
       return compositeWalletAuthAdapter.signWebAuthnChallenge({
         challengeBase64Url: params.challengeBase64Url,
@@ -308,23 +407,32 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         rpId: params.rpId,
       });
     },
-    [session?.address]
+    [session?.address, t]
   );
 
   const prepareTestnetAccount = useCallback(
     async (targetUsdc?: string) => {
       if (!session) {
-        throw new Error('Conecta primero tu cuenta.');
+        throw new Error(
+          t('Conecta primero tu cuenta.', 'Connect your account first.')
+        );
       }
       const requestedNum = targetUsdc ? Number(targetUsdc) : 0;
       const isSmartAccount = session.address.startsWith('C');
+      const isSandbox = session.providerKind === 'testnet_judge_sandbox';
       setBusyAction(
         targetUsdc
-          ? 'Acreditando USDC de prueba en Stellar Testnet (sin valor real)...'
-          : 'Habilitando recepción de USDC en Stellar Testnet...'
+          ? t(
+              'Acreditando USDC de prueba en Stellar Testnet (sin valor real)...',
+              'Crediting free Testnet USDC on Stellar Testnet (no real money)...'
+            )
+          : t(
+              'Habilitando recepción de USDC en Stellar Testnet...',
+              'Enabling USDC reception on Stellar Testnet...'
+            )
       );
       try {
-        if (isSmartAccount) {
+        if (isSmartAccount || isSandbox) {
           const topRes = await fetch('/api/testnet/account', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
@@ -338,7 +446,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
           if (!topRes.ok) {
             throw new Error(
               topBody.error?.message ||
-                'No se pudo acreditar USDC de prueba en la Smart Account.'
+                t(
+                  'No se pudo acreditar USDC de prueba en la cuenta.',
+                  'Could not credit Testnet USDC to account.'
+                )
             );
           }
           if (topBody.readiness) {
@@ -363,7 +474,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
             if (!trustPrep.ok) {
               throw new Error(
                 trustBody.error?.message ||
-                  'No se pudo preparar la habilitación de USDC en Testnet.'
+                  t(
+                    'No se pudo preparar la habilitación de USDC en Testnet.',
+                    'Could not prepare USDC activation on Testnet.'
+                  )
               );
             }
             const signedTrustXdr =
@@ -384,13 +498,19 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
             if (!trustSub.ok) {
               throw new Error(
                 trustSubBody.error?.message ||
-                  'No se pudo activar la recepción de USDC en Testnet.'
+                  t(
+                    'No se pudo activar la recepción de USDC en Testnet.',
+                    'Could not enable USDC reception on Testnet.'
+                  )
               );
             }
           }
 
           setBusyAction(
-            `Transfiriendo ${requestedNum.toFixed(2)} USDC de prueba desde tesorería aislada Testnet...`
+            t(
+              `Transfiriendo ${requestedNum.toFixed(2)} USDC de prueba desde tesorería aislada Testnet...`,
+              `Transferring ${requestedNum.toFixed(2)} Testnet USDC from isolated Testnet treasury...`
+            )
           );
           const topRes = await fetch('/api/testnet/account', {
             method: 'POST',
@@ -405,7 +525,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
           if (!topRes.ok) {
             throw new Error(
               topBody.error?.message ||
-                'No se pudo acreditar el monto solicitado en Testnet.'
+                t(
+                  'No se pudo acreditar el monto solicitado en Testnet.',
+                  'Could not credit requested Testnet USDC amount.'
+                )
             );
           }
           if (topBody.readiness) {
@@ -428,7 +551,11 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         const prepBody = await prepRes.json();
         if (!prepRes.ok) {
           throw new Error(
-            prepBody.error?.message || 'No se pudo preparar la cuenta en Testnet.'
+            prepBody.error?.message ||
+              t(
+                'No se pudo preparar la cuenta en Testnet.',
+                'Could not prepare account on Testnet.'
+              )
           );
         }
 
@@ -449,7 +576,11 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         const subBody = await subRes.json();
         if (!subRes.ok) {
           throw new Error(
-            subBody.error?.message || 'Falló el envío de preparación en Testnet.'
+            subBody.error?.message ||
+              t(
+                'Falló el envío de preparación en Testnet.',
+                'Testnet account preparation failed.'
+              )
           );
         }
         if (subBody.readiness) {
@@ -461,7 +592,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         setBusyAction(null);
       }
     },
-    [readiness?.hasUsdcTrustline, refreshReadiness, session]
+    [readiness?.hasUsdcTrustline, refreshReadiness, session, t]
   );
 
   const loadRulesForCurrentSmartAccount = useCallback(async () => {
@@ -488,14 +619,22 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const handleAddBackupPasskey = async () => {
     setSecurityError(null);
     setSecuritySuccess(null);
-    setSecurityBusy('Registrando Passkey de respaldo en tu Smart Account...');
+    setSecurityBusy(
+      t(
+        'Registrando Passkey de respaldo en tu Smart Account...',
+        'Enrolling backup Passkey on your Smart Account...'
+      )
+    );
     try {
       const res = await compositeWalletAuthAdapter.addBackupPasskey(
-        backupNickname
+        backupNickname.trim() || t('Dispositivo de respaldo', 'Backup device')
       );
       setGeneratedRecoveryCode(res.recoveryBundleCode);
       setSecuritySuccess(
-        `Passkey de respaldo vinculada en Regla #${res.contextRuleId} (verificada on-chain).`
+        t(
+          `Passkey de respaldo vinculada en Regla #${res.contextRuleId} (verificada on-chain).`,
+          `Backup Passkey enrolled in Rule #${res.contextRuleId} (verified on-chain).`
+        )
       );
       await loadRulesForCurrentSmartAccount();
     } catch (err) {
@@ -503,7 +642,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         setSecurityError(
           err instanceof Error
             ? err.message
-            : 'No se pudo agregar la Passkey de respaldo.'
+            : t(
+                'No se pudo agregar la Passkey de respaldo.',
+                'Could not enroll backup Passkey.'
+              )
         );
       }
     } finally {
@@ -514,17 +656,27 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   const handleRevokeRule = async (ruleId: number) => {
     setSecurityError(null);
     setSecuritySuccess(null);
-    setSecurityBusy(`Revocando Regla #${ruleId} en Soroban...`);
+    setSecurityBusy(
+      t(
+        `Revocando Regla #${ruleId} en Soroban...`,
+        `Revoking Rule #${ruleId} on Soroban...`
+      )
+    );
     try {
       const txHash = await compositeWalletAuthAdapter.revokeContextRule(ruleId);
       setSecuritySuccess(
-        `Regla #${ruleId} revocada on-chain (Tx: ${txHash.slice(0, 10)}…).`
+        t(
+          `Regla #${ruleId} revocada on-chain (Tx: ${txHash.slice(0, 10)}…).`,
+          `Rule #${ruleId} revoked on-chain (Tx: ${txHash.slice(0, 10)}…).`
+        )
       );
       await loadRulesForCurrentSmartAccount();
     } catch (err) {
       if (!isWalletModalCancelled(err)) {
         setSecurityError(
-          err instanceof Error ? err.message : 'No se pudo revocar la credencial.'
+          err instanceof Error
+            ? err.message
+            : t('No se pudo revocar la credencial.', 'Could not revoke credential.')
         );
       }
     } finally {
@@ -538,17 +690,30 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     setSecuritySuccess(null);
     const amt = Number(withdrawAmount);
     if (!withdrawDest.trim() || !Number.isFinite(amt) || amt <= 0) {
-      setSecurityError('Ingresa una dirección Stellar destino y un monto válido.');
+      setSecurityError(
+        t(
+          'Ingresa una dirección Stellar destino y un monto válido.',
+          'Enter a valid destination Stellar address and USDC amount.'
+        )
+      );
       return;
     }
-    setSecurityBusy('Autorizando transferencia USDC sin comisión XLM...');
+    setSecurityBusy(
+      t(
+        'Autorizando transferencia USDC sin comisión XLM...',
+        'Authorizing USDC transfer with network fee covered by TRAMA...'
+      )
+    );
     try {
       const txHash = await compositeWalletAuthAdapter.transferUsdcGasless(
         withdrawDest.trim(),
         amt
       );
       setSecuritySuccess(
-        `Envío de ${amt.toFixed(2)} USDC confirmado sin XLM (Tx: ${txHash.slice(0, 12)}…).`
+        t(
+          `Envío de ${amt.toFixed(2)} USDC confirmado sin XLM (Tx: ${txHash.slice(0, 12)}…).`,
+          `Transfer of ${amt.toFixed(2)} USDC confirmed with 0 XLM (Tx: ${txHash.slice(0, 12)}…).`
+        )
       );
       await refreshReadiness();
     } catch (err) {
@@ -556,7 +721,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         setSecurityError(
           err instanceof Error
             ? err.message
-            : 'Error al transferir USDC desde la Smart Account.'
+            : t(
+                'Error al transferir USDC desde la Smart Account.',
+                'Failed to transfer USDC from Smart Account.'
+              )
         );
       }
     } finally {
@@ -571,10 +739,13 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         readiness,
         loadingReadiness,
         busyAction,
+        activeGuidedDemo,
         connect,
         createPasskeyAccount,
         connectExistingPasskey,
         connectClassicWallet,
+        startGuidedDemo,
+        switchGuidedDemoRole,
         openSecurityModal,
         disconnect,
         refreshReadiness,
@@ -600,21 +771,27 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
               <div>
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#059669]">
                   <Fingerprint className="h-3.5 w-3.5 shrink-0" />
-                  Sin extensiones · Sin XLM · No custodial
+                  {t(
+                    'Sin extensiones · Sin XLM · No custodial',
+                    'No extensions · No XLM needed · Non-custodial'
+                  )}
                 </span>
                 <h2
                   id="trama-access-modal-title"
                   className="font-heading mt-2 text-xl font-bold text-[#0F172A]"
                 >
-                  Accede a tu cuenta en TRAMA
+                  {t('Accede a tu cuenta en TRAMA', 'Sign in to TRAMA')}
                 </h2>
                 <p className="mt-1 text-xs leading-relaxed text-[#475569]">
-                  Usa la huella, Face ID o PIN de tu dispositivo mediante Passkey (recomendado), o conecta una billetera Stellar existente.
+                  {t(
+                    'Usa la huella, Face ID o PIN de tu dispositivo mediante Passkey (recomendado), o conecta una billetera Stellar existente.',
+                    'Use your device fingerprint, Face ID, or PIN via Passkey (recommended), or connect an existing Stellar wallet.'
+                  )}
                 </p>
               </div>
               <button
                 type="button"
-                aria-label="Cerrar ventana de acceso"
+                aria-label={t('Cerrar ventana de acceso', 'Close sign-in dialog')}
                 onClick={closeAccessModalAsCancelled}
                 className="rounded-lg border border-[#E2E8F0] p-1.5 text-[#64748B] hover:text-[#0F172A]"
               >
@@ -629,17 +806,26 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
                   htmlFor="passkey-device-label"
                   className="block text-xs font-bold text-[#0F172A]"
                 >
-                  Crear cuenta nueva con Passkey (Recomendado)
+                  {t(
+                    'Crear cuenta nueva con Passkey (Recomendado)',
+                    'Create new account with Passkey (Recommended)'
+                  )}
                 </label>
                 <p className="mt-0.5 text-[11px] text-[#475569]">
-                  Despliega una Smart Account personal en Stellar Testnet con comisiones patrocinadas ($0 XLM).
+                  {t(
+                    'Prepara tu cuenta inteligente personal al instante (Lazy Deploy seguro · Comisión de red cubierta por TRAMA).',
+                    'Prepares your personal Smart Account instantly (safe Lazy Deploy · Network fee covered by TRAMA).'
+                  )}
                 </p>
                 <input
                   id="passkey-device-label"
                   type="text"
                   value={passkeyLabel}
                   onChange={(e) => setPasskeyLabel(e.target.value)}
-                  placeholder="Ej: Mi celular o Notebook"
+                  placeholder={t(
+                    'Ej: Mi celular o Notebook',
+                    'e.g., My phone or Laptop'
+                  )}
                   data-testid="input-passkey-label"
                   className="mt-2.5 min-h-[40px] w-full rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs text-[#0F172A]"
                 />
@@ -653,17 +839,26 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
                   className="mt-2.5 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[#059669] px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-[#047857] disabled:opacity-60"
                 >
                   <Fingerprint className="h-4 w-4 shrink-0" />
-                  Crear cuenta con Passkey (Huella / Face ID / PIN)
+                  {t(
+                    'Crear cuenta con Passkey (Huella / Face ID / PIN)',
+                    'Create Passkey Account (Fingerprint / Face ID / PIN)'
+                  )}
                 </button>
               </div>
 
               {/* Primary Option 2: Sign in with existing Passkey / Multi-device recovery */}
               <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] p-4">
                 <p className="text-xs font-bold text-[#0F172A]">
-                  Ya tengo una cuenta Passkey
+                  {t(
+                    'Ya tengo una cuenta Passkey',
+                    'I already have a Passkey account'
+                  )}
                 </p>
                 <p className="mt-0.5 text-[11px] text-[#475569]">
-                  Accede con tu Passkey sincronizada (iCloud / Google / 1Password) o desde un dispositivo de respaldo vinculado.
+                  {t(
+                    'Accede con tu Passkey sincronizada (iCloud / Google / 1Password) o desde un dispositivo de respaldo vinculado.',
+                    'Sign in with your synced Passkey (iCloud / Google / 1Password) or an enrolled backup device.'
+                  )}
                 </p>
                 <button
                   type="button"
@@ -675,7 +870,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
                   className="mt-2.5 inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-lg border border-[#059669] bg-white px-4 py-2 text-xs font-semibold text-[#047857] transition hover:bg-[#ECFDF5] disabled:opacity-60"
                 >
                   <KeyRound className="h-4 w-4 shrink-0" />
-                  Ingresar con Passkey existente
+                  {t('Ingresar con Passkey existente', 'Sign in with existing Passkey')}
                 </button>
 
                 <button
@@ -685,8 +880,14 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
                   className="mt-2 text-[11px] font-semibold text-[#059669] hover:underline"
                 >
                   {showRecoveryImport
-                    ? 'Ocultar código de respaldo entre dispositivos'
-                    : '¿Usas una Passkey de respaldo de otro ecosistema? Importar código'}
+                    ? t(
+                        'Ocultar código de respaldo entre dispositivos',
+                        'Hide cross-device backup code'
+                      )
+                    : t(
+                        '¿Usas una Passkey de respaldo de otro ecosistema? Importar código',
+                        'Using a backup Passkey from another ecosystem? Import code'
+                      )}
                 </button>
 
                 {showRecoveryImport && (
@@ -695,14 +896,20 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
                       htmlFor="recovery-bundle-input"
                       className="block text-[11px] font-semibold text-[#475569]"
                     >
-                      Código público de asociación de respaldo (sin claves privadas)
+                      {t(
+                        'Código público de asociación de respaldo (sin claves privadas)',
+                        'Public backup association bundle (contains zero private keys)'
+                      )}
                     </label>
                     <textarea
                       id="recovery-bundle-input"
                       rows={2}
                       value={recoveryCodeInput}
                       onChange={(e) => setRecoveryCodeInput(e.target.value)}
-                      placeholder="Pega aquí el código generado al vincular tu Passkey de respaldo..."
+                      placeholder={t(
+                        'Pega aquí el código generado al vincular tu Passkey de respaldo...',
+                        'Paste the public recovery code generated when enrolling your backup Passkey...'
+                      )}
                       data-testid="input-recovery-bundle"
                       className="w-full rounded-lg border border-[#CBD5E1] bg-white p-2 font-mono text-[11px] text-[#0F172A]"
                     />
@@ -717,7 +924,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
                       data-testid="modal-connect-recovery-bundle-btn"
                       className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-lg bg-[#0F172A] px-3 py-2 text-xs font-semibold text-white hover:bg-[#1E293B] disabled:opacity-50"
                     >
-                      Verificar y recuperar acceso con Passkey de respaldo
+                      {t(
+                        'Verificar y recuperar acceso con Passkey de respaldo',
+                        'Verify & recover access with backup Passkey'
+                      )}
                     </button>
                   </div>
                 )}
@@ -733,8 +943,17 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
                   className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-xs font-semibold text-[#475569] transition hover:border-[#0F172A] hover:text-[#0F172A] disabled:opacity-60"
                 >
                   <Wallet className="h-4 w-4 shrink-0" />
-                  Opción Web3: Conectar billetera Stellar (G...)
+                  {t(
+                    'Opción Web3: Conectar billetera Stellar (G...)',
+                    'Web3 Option: Connect Stellar Wallet (G...)'
+                  )}
                 </button>
+                <p className="mt-1 text-center text-[10px] text-[#64748B]">
+                  {t(
+                    'Compatible con Varial/Freighter, Albedo (móvil/web), xBull, LOBSTR, Hana y Rabet.',
+                    'Compatible with Varial/Freighter, Albedo (mobile/web), xBull, LOBSTR, Hana & Rabet.'
+                  )}
+                </p>
               </div>
 
               {modalBusy && (
@@ -774,13 +993,19 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
               <div className="min-w-0">
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#059669]">
                   <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-                  Smart Account OpenZeppelin v0.8.0 · 0 XLM
+                  {t(
+                    'Smart Account OpenZeppelin v0.8.0 · Comisión de red cubierta por TRAMA',
+                    'OpenZeppelin v0.8.0 Smart Account · Network fee covered by TRAMA'
+                  )}
                 </span>
                 <h2
                   id="trama-security-modal-title"
                   className="font-heading mt-2 text-lg font-bold text-[#0F172A]"
                 >
-                  Seguridad, Respaldo y Retiro de Fondos
+                  {t(
+                    'Seguridad, Respaldo y Retiro de Fondos',
+                    'Security, Backup Passkeys & USDC Withdrawal'
+                  )}
                 </h2>
                 <p className="mt-0.5 break-all font-mono text-[11px] text-[#64748B]">
                   {session.address}
@@ -788,7 +1013,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
               </div>
               <button
                 type="button"
-                aria-label="Cerrar panel de seguridad"
+                aria-label={t('Cerrar panel de seguridad', 'Close security panel')}
                 onClick={() => setSecurityModalOpen(false)}
                 className="rounded-lg border border-[#E2E8F0] p-1.5 text-[#64748B] hover:text-[#0F172A]"
               >
@@ -799,15 +1024,24 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
             {/* Active Context Rules on Soroban */}
             <div className="mt-4 rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] p-4">
               <p className="text-xs font-bold text-[#0F172A]">
-                Credenciales Passkey autorizadas on-chain ({rulesList.length})
+                {t(
+                  `Credenciales Passkey autorizadas on-chain (${rulesList.length})`,
+                  `Authorized on-chain Passkey credentials (${rulesList.length})`
+                )}
               </p>
               <p className="mt-0.5 text-[11px] text-[#64748B]">
-                Verificadas en tiempo real contra Soroban RPC. Cada regla opera en modo 1-de-1 independiente para evitar bloqueos por pérdida de dispositivo.
+                {t(
+                  'Verificadas en tiempo real contra Soroban RPC. Cada regla opera en modo 1-de-1 independiente para evitar bloqueos por pérdida de dispositivo.',
+                  'Verified live against Soroban RPC. Each rule operates in independent 1-of-1 mode to prevent lockout if a device is lost.'
+                )}
               </p>
 
               {loadingRules ? (
                 <p className="mt-2 text-xs text-[#64748B]">
-                  Consultando reglas en Soroban RPC...
+                  {t(
+                    'Consultando reglas en Soroban RPC...',
+                    'Querying rules on Soroban RPC...'
+                  )}
                 </p>
               ) : (
                 <div className="mt-3 space-y-2">
@@ -818,15 +1052,16 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
                     >
                       <div className="min-w-0">
                         <p className="font-semibold text-[#0F172A]">
-                          Regla #{rule.contextRuleId} · {rule.name}
+                          {t('Regla', 'Rule')} #{rule.contextRuleId} · {rule.name}
                           {rule.isCurrentDeviceRule && (
                             <span className="ml-2 rounded-full bg-[#ECFDF5] px-2 py-0.5 text-[10px] font-bold text-[#059669]">
-                              Activa aquí
+                              {t('Activa aquí', 'Active here')}
                             </span>
                           )}
                         </p>
                         <p className="break-all font-mono text-[10px] text-[#64748B]">
-                          Credencial: {rule.credentialIds[0]?.slice(0, 18)}…
+                          {t('Credencial', 'Credential')}:{' '}
+                          {rule.credentialIds[0]?.slice(0, 18)}…
                         </p>
                       </div>
                       {!rule.isCurrentDeviceRule && rulesList.length > 1 && (
@@ -838,7 +1073,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
                           className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-100"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
-                          Revocar
+                          {t('Revocar', 'Revoke')}
                         </button>
                       )}
                     </div>
@@ -852,7 +1087,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
                   htmlFor="backup-passkey-name"
                   className="block text-[11px] font-semibold text-[#475569]"
                 >
-                  Vincular Passkey de respaldo adicional (llave USB o segundo dispositivo)
+                  {t(
+                    'Vincular Passkey de respaldo adicional (llave USB o segundo dispositivo)',
+                    'Enroll additional backup Passkey (USB security key or second device)'
+                  )}
                 </label>
                 <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
                   <input
@@ -860,6 +1098,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
                     type="text"
                     value={backupNickname}
                     onChange={(e) => setBackupNickname(e.target.value)}
+                    placeholder={t('Dispositivo de respaldo', 'Backup device')}
                     className="min-h-[38px] flex-1 rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs"
                   />
                   <button
@@ -870,16 +1109,22 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
                     className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg bg-[#059669] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#047857] disabled:opacity-60"
                   >
                     <KeyRound className="h-3.5 w-3.5" />
-                    Agregar respaldo
+                    {t('Agregar respaldo', 'Add backup')}
                   </button>
                 </div>
 
                 {generatedRecoveryCode && (
                   <div className="mt-3 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] p-3">
                     <p className="text-[11px] font-bold text-[#047857]">
-                      Código público de asociación para tu dispositivo de respaldo:
+                      {t(
+                        'Código público de asociación para tu dispositivo de respaldo:',
+                        'Public association code for your backup device:'
+                      )}
                     </p>
-                    <p className="mt-1 break-all font-mono text-[10px] text-[#0F172A]" data-testid="generated-recovery-bundle-code">
+                    <p
+                      className="mt-1 break-all font-mono text-[10px] text-[#0F172A]"
+                      data-testid="generated-recovery-bundle-code"
+                    >
                       {generatedRecoveryCode}
                     </p>
                     <button
@@ -893,11 +1138,12 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
                     >
                       {copiedRecovery ? (
                         <>
-                          <Check className="h-3 w-3" /> Copiado
+                          <Check className="h-3 w-3" /> {t('Copiado', 'Copied')}
                         </>
                       ) : (
                         <>
-                          <Copy className="h-3 w-3" /> Copiar código de respaldo
+                          <Copy className="h-3 w-3" />{' '}
+                          {t('Copiar código de respaldo', 'Copy backup code')}
                         </>
                       )}
                     </button>
@@ -912,7 +1158,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
               className="mt-4 rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] p-4"
             >
               <p className="text-xs font-bold text-[#0F172A]">
-                Enviar o retirar USDC (Comisión de red patrocinada · 0 XLM)
+                {t(
+                  'Enviar o retirar USDC (Comisión de red cubierta por TRAMA)',
+                  'Send or withdraw USDC (Network fee covered by TRAMA)'
+                )}
               </p>
               <div className="mt-2.5 grid gap-2.5 sm:grid-cols-3">
                 <div className="min-w-0 sm:col-span-2">
@@ -920,14 +1169,17 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
                     htmlFor="withdraw-dest"
                     className="block text-[11px] font-semibold text-[#475569]"
                   >
-                    Dirección Stellar destino (G... o C...)
+                    {t(
+                      'Dirección Stellar destino (G... o C...)',
+                      'Destination Stellar address (G... or C...)'
+                    )}
                   </label>
                   <input
                     id="withdraw-dest"
                     type="text"
                     value={withdrawDest}
                     onChange={(e) => setWithdrawDest(e.target.value)}
-                    placeholder="G... o C..."
+                    placeholder="G... / C..."
                     data-testid="input-withdraw-dest"
                     className="mt-1 min-h-[38px] w-full rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 font-mono text-xs"
                   />
@@ -937,7 +1189,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
                     htmlFor="withdraw-amount"
                     className="block text-[11px] font-semibold text-[#475569]"
                   >
-                    Monto (USDC)
+                    {t('Monto (USDC)', 'Amount (USDC)')}
                   </label>
                   <input
                     id="withdraw-amount"
@@ -958,7 +1210,10 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
                 className="mt-3 inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-lg bg-[#0F172A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E293B] disabled:opacity-60"
               >
                 <Send className="h-3.5 w-3.5" />
-                Autorizar envío de USDC con Passkey
+                {t(
+                  'Autorizar envío de USDC con Passkey',
+                  'Authorize USDC transfer with Passkey'
+                )}
               </button>
             </form>
 

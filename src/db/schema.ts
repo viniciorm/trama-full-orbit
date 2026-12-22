@@ -240,9 +240,54 @@ export const egressVouchers = pgTable('egress_vouchers', {
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
+export type MilestoneExtensionStatus = 'pending' | 'accepted' | 'rejected';
+
+export const milestoneExtensionRequests = pgTable(
+  'milestone_extension_requests',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    agreementId: uuid('agreement_id')
+      .notNull()
+      .references(() => agreements.id, { onDelete: 'cascade' }),
+    milestoneIndex: integer('milestone_index').notNull(),
+    requestedByAddress: text('requested_by_address').notNull(),
+    requestedByRole: text('requested_by_role')
+      .$type<'client' | 'provider'>()
+      .notNull(),
+    previousDueDate: text('previous_due_date'),
+    proposedDueDate: text('proposed_due_date').notNull(),
+    reason: text('reason').notNull(),
+    status: text('status')
+      .$type<MilestoneExtensionStatus>()
+      .notNull()
+      .default('pending'),
+    respondedByAddress: text('responded_by_address'),
+    respondedAt: timestamp('responded_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true })
+      .defaultNow()
+      .notNull(),
+  }
+);
+
+export const demoSandboxSessions = pgTable('demo_sandbox_sessions', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  tokenHash: text('token_hash').notNull(),
+  templateId: text('template_id').notNull().default('event_photography'),
+  clientAddress: text('client_address').notNull(),
+  providerAddress: text('provider_address').notNull(),
+  agreementSlug: text('agreement_slug'),
+  opsExecuted: integer('ops_executed').notNull().default(0),
+  clientIpSubnet: text('client_ip_subnet'),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
 export type AgreementRow = typeof agreements.$inferSelect;
 export type MilestoneRow = typeof milestones.$inferSelect;
 export type EvidenceRecordRow = typeof evidenceRecords.$inferSelect;
 export type EscrowTransactionRow = typeof escrowTransactions.$inferSelect;
 export type SponsorshipLedgerRow = typeof sponsorshipLedger.$inferSelect;
 export type SponsorshipReservationRow = typeof sponsorshipReservations.$inferSelect;
+export type MilestoneExtensionRequestRow =
+  typeof milestoneExtensionRequests.$inferSelect;
+export type DemoSandboxSessionRow = typeof demoSandboxSessions.$inferSelect;

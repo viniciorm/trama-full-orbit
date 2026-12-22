@@ -1,6 +1,6 @@
 'use client';
 
-import React, { Suspense, useEffect, useState } from 'react';
+import React, { Suspense, useCallback, useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
@@ -8,95 +8,328 @@ import {
   ArrowRight,
   Building2,
   Camera,
+  Code2,
+  Film,
+  Fingerprint,
   Info,
+  PackageCheck,
+  Plus,
   QrCode,
   Scale,
   ShieldCheck,
-  Wallet,
+  Sliders,
+  Trash2,
+  Wrench,
 } from 'lucide-react';
+import { calculateEscrowFeeBreakdown } from '@/core/domain/fees';
+import {
+  SMART_BRIEF_TEMPLATES,
+  SMART_BRIEF_TEMPLATE_IDS,
+  computeConsistentMilestoneAmounts,
+  getSmartBriefTemplate,
+  type SmartBriefTemplateId,
+} from '@/core/domain/smart-brief-templates';
 import { isWalletModalCancelled, useWallet } from '@/components/wallet-provider';
-import type { FxReferenceQuote } from '@/core/ports/fx-rate-port';
+import { CURRENCY_METADATA, useTramaI18n } from '@/lib/i18n';
+
+interface EditableMilestoneRow {
+  title: string;
+  description: string;
+  percent: number;
+  amountUsdc: string;
+  dueDate: string;
+  verificationType: 'checkin_pin_qr' | 'deliverable_evidence';
+}
+
+const TEMPLATE_ICON_MAP: Record<SmartBriefTemplateId, React.ReactNode> = {
+  event_photography: <Camera className="h-4 w-4 shrink-0" />,
+  software_development: <Code2 className="h-4 w-4 shrink-0" />,
+  technical_services: <Wrench className="h-4 w-4 shrink-0" />,
+  audiovisual_production: <Film className="h-4 w-4 shrink-0" />,
+  custom_manufacturing: <PackageCheck className="h-4 w-4 shrink-0" />,
+  custom_agreement: <Sliders className="h-4 w-4 shrink-0" />,
+};
+
+function offsetIsoDate(days: number): string {
+  const d = new Date(Date.now() + days * 86_400_000);
+  return d.toISOString().slice(0, 10);
+}
+
+function buildRowsFromTemplate(
+  templateId: SmartBriefTemplateId,
+  budgetUsdc: string,
+  locale: 'es' | 'en'
+): EditableMilestoneRow[] {
+  const tpl = getSmartBriefTemplate(templateId);
+  const amounts = computeConsistentMilestoneAmounts(
+    budgetUsdc,
+    tpl.milestones.map((m) => m.percent)
+  );
+  return tpl.milestones.map((m, idx) => ({
+    title: m.title[locale],
+    description: m.description[locale],
+    percent: m.percent,
+    amountUsdc: amounts[idx] || '0.50',
+    dueDate: offsetIsoDate(m.dueOffsetDays),
+    verificationType: m.verificationType,
+  }));
+}
 
 function NewAgreementFormContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
+  const { locale, currency, activeQuote, formatRef, t } = useTramaI18n();
   const { session, connect } = useWallet();
 
   const initialRoleParam =
     searchParams.get('role') === 'provider' ? 'provider' : 'client';
+  const rawTemplateParam = searchParams.get('template') || 'event_photography';
+  const initialTemplateId: SmartBriefTemplateId = (
+    SMART_BRIEF_TEMPLATE_IDS as readonly string[]
+  ).includes(rawTemplateParam)
+    ? (rawTemplateParam as SmartBriefTemplateId)
+    : 'event_photography';
 
+  const initialTpl = getSmartBriefTemplate(initialTemplateId);
+
+  const [selectedTemplateId, setSelectedTemplateId] =
+    useState<SmartBriefTemplateId>(initialTemplateId);
   const [initiatorRole, setInitiatorRole] = useState<'client' | 'provider'>(
     initialRoleParam
   );
-  const [fxQuote, setFxQuote] = useState<FxReferenceQuote | null>(null);
+  const [totalBudgetInput, setTotalBudgetInput] = useState(
+    initialTpl.recommendedTestnetBudgetUsdc
+  );
+  const [title, setTitle] = useState(initialTpl.defaultTitle[locale]);
+  const [eventName, setEventName] = useState(
+    initialTpl.defaultProjectName[locale]
+  );
+  const [eventDate, setEventDate] = useState(offsetIsoDate(5));
+  const [eventLocation, setEventLocation] = useState(
+    initialTpl.defaultLocation[locale]
+  );
+  const [clientLabel, setClientLabel] = useState(
+    initialTpl.defaultClientLabel[locale]
+  );
+  const [providerLabel, setProviderLabel] = useState(
+    initialTpl.defaultProviderLabel[locale]
+  );
+  const [serviceScope, setServiceScope] = useState(
+    initialTpl.defaultScope[locale]
+  );
+  const [arbiterAddress, setArbiterAddress] = useState('');
+  const [milestoneRows, setMilestoneRows] = useState<EditableMilestoneRow[]>(
+    () =>
+      buildRowsFromTemplate(
+        initialTemplateId,
+        initialTpl.recommendedTestnetBudgetUsdc,
+        locale
+      )
+  );
+  const [userEditedText, setUserEditedText] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const [title, setTitle] = useState(
-    'Cobertura Fotográfica Integral — Encuentro Escénico Santiago'
+  const applyTemplate = useCallback(
+    (tplId: SmartBriefTemplateId, targetLocale: 'es' | 'en', budget?: string) => {
+      const tpl = getSmartBriefTemplate(tplId);
+      const nextBudget = budget ?? tpl.recommendedTestnetBudgetUsdc;
+      setSelectedTemplateId(tplId);
+      setTotalBudgetInput(nextBudget);
+      setTitle(tpl.defaultTitle[targetLocale]);
+      setEventName(tpl.defaultProjectName[targetLocale]);
+      setEventLocation(tpl.defaultLocation[targetLocale]);
+      setClientLabel(tpl.defaultClientLabel[targetLocale]);
+      setProviderLabel(tpl.defaultProviderLabel[targetLocale]);
+      setServiceScope(tpl.defaultScope[targetLocale]);
+      setMilestoneRows(buildRowsFromTemplate(tplId, nextBudget, targetLocale));
+      setUserEditedText(false);
+    },
+    []
   );
-  const [eventName, setEventName] = useState('Encuentro Escénico Santiago');
-  const [eventDate, setEventDate] = useState('2026-12-27 · 18:30 hrs');
-  const [eventLocation, setEventLocation] = useState(
-    'Centro Cultural Matucana, Santiago'
-  );
-  const [clientLabel, setClientLabel] = useState('Productora Nómada Cultural');
-  const [providerLabel, setProviderLabel] = useState(
-    'Fotógrafo/a acreditado/a del evento'
-  );
-  const [serviceScope, setServiceScope] = useState(
-    'Cobertura fotográfica de 5 horas (prueba de sonido, backstage, escenario principal y público). Incluye selección y edición de al menos 120 fotografías en alta resolución entregadas en galería privada dentro de 48 horas posteriores al cierre.'
-  );
-  const [arbiterAddress, setArbiterAddress] = useState('');
 
-  const [milestone1Title, setMilestone1Title] = useState(
-    'Hito 1 · Check-in presencial en recinto e inicio de cobertura'
-  );
-  const [milestone1Description, setMilestone1Description] = useState(
-    'Llegada puntual al recinto validada mediante código PIN o QR del productor al inicio del montaje.'
-  );
-  const [milestone1AmountUsdc, setMilestone1AmountUsdc] = useState('0.40');
-  const [milestone1DueDate, setMilestone1DueDate] = useState('2026-12-27');
-
-  const [milestone2Title, setMilestone2Title] = useState(
-    'Hito 2 · Entrega de galería fotográfica editada (120+ fotos)'
-  );
-  const [milestone2Description, setMilestone2Description] = useState(
-    'Registro del enlace de galería final en alta resolución con huella de integridad SHA-256 verificable.'
-  );
-  const [milestone2AmountUsdc, setMilestone2AmountUsdc] = useState('0.60');
-  const [milestone2DueDate, setMilestone2DueDate] = useState('2026-12-29');
-
+  // Sync role & template query params
   useEffect(() => {
     setInitiatorRole(
       searchParams.get('role') === 'provider' ? 'provider' : 'client'
     );
+    const qTpl = searchParams.get('template');
+    if (
+      qTpl &&
+      (SMART_BRIEF_TEMPLATE_IDS as readonly string[]).includes(qTpl) &&
+      qTpl !== selectedTemplateId
+    ) {
+      applyTemplate(qTpl as SmartBriefTemplateId, locale);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchParams]);
 
+  // If user switches ES <-> EN before typing custom text, localize template defaults automatically!
   useEffect(() => {
-    fetch('/api/fx')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => {
-        if (data?.fxReference) {
-          setFxQuote(data.fxReference);
+    if (!userEditedText) {
+      applyTemplate(selectedTemplateId, locale, totalBudgetInput);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [locale]);
+
+  const applyTotalBudget = (nextBudgetStr: string) => {
+    setTotalBudgetInput(nextBudgetStr);
+    const num = Number(nextBudgetStr);
+    if (!Number.isFinite(num) || num <= 0) return;
+    const amounts = computeConsistentMilestoneAmounts(
+      nextBudgetStr,
+      milestoneRows.map((m) => m.percent)
+    );
+    setMilestoneRows((prev) =>
+      prev.map((row, idx) => ({
+        ...row,
+        amountUsdc: amounts[idx] || row.amountUsdc,
+      }))
+    );
+  };
+
+  const updateMilestoneAmount = (idx: number, nextAmountStr: string) => {
+    setMilestoneRows((prev) => {
+      const updated = prev.map((r, i) =>
+        i === idx ? { ...r, amountUsdc: nextAmountStr } : r
+      );
+      const sum = updated.reduce(
+        (acc, r) => acc + (Number(r.amountUsdc) > 0 ? Number(r.amountUsdc) : 0),
+        0
+      );
+      if (sum > 0) {
+        setTotalBudgetInput(sum.toFixed(2));
+        let runningPct = 0;
+        return updated.map((r, i) => {
+          if (i === updated.length - 1) {
+            return { ...r, percent: Math.max(1, 100 - runningPct) };
+          }
+          const pct = Math.max(
+            1,
+            Math.round(((Number(r.amountUsdc) || 0) / sum) * 100)
+          );
+          runningPct += pct;
+          return { ...r, percent: pct };
+        });
+      }
+      return updated;
+    });
+  };
+
+  const updateMilestonePercent = (idx: number, nextPercentNum: number) => {
+    const safePct = Math.max(1, Math.min(99, Math.round(nextPercentNum || 1)));
+    setMilestoneRows((prev) => {
+      const next = prev.map((r, i) =>
+        i === idx ? { ...r, percent: safePct } : r
+      );
+      const otherIndices = next.map((_, i) => i).filter((i) => i !== idx);
+      const remainingTarget = Math.max(otherIndices.length, 100 - safePct);
+      const currentOthersSum = otherIndices.reduce(
+        (acc, i) => acc + next[i].percent,
+        0
+      );
+      let allocated = safePct;
+      otherIndices.forEach((otherIdx, pos) => {
+        if (pos === otherIndices.length - 1) {
+          next[otherIdx] = {
+            ...next[otherIdx],
+            percent: Math.max(1, 100 - allocated),
+          };
+        } else {
+          const scaled =
+            currentOthersSum > 0
+              ? Math.max(
+                  1,
+                  Math.round(
+                    (next[otherIdx].percent / currentOthersSum) * remainingTarget
+                  )
+                )
+              : Math.max(1, Math.floor(remainingTarget / otherIndices.length));
+          allocated += scaled;
+          next[otherIdx] = { ...next[otherIdx], percent: scaled };
         }
-      })
-      .catch(() => {});
-  }, []);
-
-  const m1Num = Number(milestone1AmountUsdc) || 0;
-  const m2Num = Number(milestone2AmountUsdc) || 0;
-  const totalNum = Math.round((m1Num + m2Num) * 100) / 100;
-
-  const formatClpRef = (usdcVal: number) => {
-    if (!fxQuote || usdcVal <= 0) return null;
-    return `≈ $${Math.round(usdcVal * fxQuote.clpPerUsd).toLocaleString('es-CL')} CLP ref.`;
+      });
+      const amounts = computeConsistentMilestoneAmounts(
+        totalBudgetInput,
+        next.map((m) => m.percent)
+      );
+      return next.map((m, i) => ({
+        ...m,
+        amountUsdc: amounts[i] || m.amountUsdc,
+      }));
+    });
   };
 
-  const applyAmountPreset = (a1: string, a2: string) => {
-    setMilestone1AmountUsdc(a1);
-    setMilestone2AmountUsdc(a2);
+  const handleAddMilestone = () => {
+    if (milestoneRows.length >= 5) return;
+    const nextCount = milestoneRows.length + 1;
+    const evenPct = Math.floor(100 / nextCount);
+    const percents = Array.from({ length: nextCount }, (_, i) =>
+      i === nextCount - 1 ? 100 - evenPct * (nextCount - 1) : evenPct
+    );
+    const amounts = computeConsistentMilestoneAmounts(totalBudgetInput, percents);
+    setMilestoneRows((prev) => [
+      ...prev.map((r, i) => ({
+        ...r,
+        percent: percents[i],
+        amountUsdc: amounts[i],
+      })),
+      {
+        title:
+          locale === 'en'
+            ? `Milestone ${nextCount} · Verifiable deliverable`
+            : `Hito ${nextCount} · Entregable verificable`,
+        description:
+          locale === 'en'
+            ? 'Deliverable summary and private URL anchored on-chain with a cryptographic SHA-256 hash.'
+            : 'Resumen y enlace de entrega sellados on-chain mediante huella criptográfica SHA-256.',
+        percent: percents[nextCount - 1],
+        amountUsdc: amounts[nextCount - 1],
+        dueDate: offsetIsoDate(nextCount * 4),
+        verificationType: 'deliverable_evidence',
+      },
+    ]);
   };
+
+  const handleRemoveMilestone = (idx: number) => {
+    if (milestoneRows.length <= 2) return;
+    const remaining = milestoneRows.filter((_, i) => i !== idx);
+    const rawSum = remaining.reduce((a, r) => a + r.percent, 0) || 100;
+    let accPct = 0;
+    const normalizedPcts = remaining.map((r, i) => {
+      if (i === remaining.length - 1) return Math.max(1, 100 - accPct);
+      const p = Math.max(1, Math.round((r.percent / rawSum) * 100));
+      accPct += p;
+      return p;
+    });
+    const amounts = computeConsistentMilestoneAmounts(
+      totalBudgetInput,
+      normalizedPcts
+    );
+    setMilestoneRows(
+      remaining.map((r, i) => ({
+        ...r,
+        percent: normalizedPcts[i],
+        amountUsdc: amounts[i],
+      }))
+    );
+  };
+
+  const totalSumUsdc = milestoneRows.reduce(
+    (acc, r) => acc + (Number(r.amountUsdc) > 0 ? Number(r.amountUsdc) : 0),
+    0
+  );
+  const totalFormatted = totalSumUsdc.toFixed(2);
+  const feeBreakdown = calculateEscrowFeeBreakdown(
+    totalSumUsdc > 0 ? totalFormatted : '1.00',
+    100
+  );
+  const activeTemplate = getSmartBriefTemplate(selectedTemplateId);
+  const clpQuoteRate = activeQuote
+    ? currency === 'CLP'
+      ? activeQuote.unitsPerUsd
+      : undefined
+    : undefined;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -113,15 +346,23 @@ function NewAgreementFormContent() {
         setErrorMsg(
           err instanceof Error
             ? err.message
-            : 'Conecta tu cuenta para registrar el acuerdo y generar el enlace compartible.'
+            : t(
+                'Conecta tu cuenta para registrar el acuerdo y generar el enlace compartible.',
+                'Sign in to register the agreement and generate your shareable link.'
+              )
         );
         return;
       }
     }
     const activeAddress = activeSession.address;
 
-    if (m1Num <= 0 || m2Num <= 0) {
-      setErrorMsg('Ambos hitos deben tener un monto en USDC mayor que cero.');
+    if (milestoneRows.some((m) => (Number(m.amountUsdc) || 0) <= 0)) {
+      setErrorMsg(
+        t(
+          'Todos los hitos deben tener un monto en USDC mayor que cero.',
+          'Every milestone must have a USDC amount greater than zero.'
+        )
+      );
       return;
     }
 
@@ -131,6 +372,7 @@ function NewAgreementFormContent() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
+          category: selectedTemplateId,
           title,
           eventName,
           eventDate,
@@ -146,20 +388,22 @@ function NewAgreementFormContent() {
             initiatorRole === 'provider' && activeSession.pendingDeployPayload
               ? activeSession.pendingDeployPayload
               : undefined,
-          milestone1Title,
-          milestone1Description,
-          milestone1AmountUsdc,
-          milestone1DueDate: milestone1DueDate.trim() || undefined,
-          milestone2Title,
-          milestone2Description,
-          milestone2AmountUsdc,
-          milestone2DueDate: milestone2DueDate.trim() || undefined,
-          referenceClpRate: fxQuote ? String(fxQuote.clpPerUsd) : undefined,
+          milestones: milestoneRows.map((m) => ({
+            title: m.title,
+            description: m.description,
+            amountUsdc: Number(m.amountUsdc).toFixed(2),
+            dueDate: m.dueDate.trim() || undefined,
+            verificationType: m.verificationType,
+          })),
+          referenceClpRate: clpQuoteRate ? String(clpQuoteRate) : undefined,
         }),
       });
       const body = await res.json();
       if (!res.ok) {
-        throw new Error(body.error?.message || 'No se pudo crear el acuerdo.');
+        throw new Error(
+          body.error?.message ||
+            t('No se pudo crear el acuerdo.', 'Could not create agreement.')
+        );
       }
       if (
         typeof window !== 'undefined' &&
@@ -174,11 +418,15 @@ function NewAgreementFormContent() {
       router.push(`/acuerdos/${body.agreement.slug}`);
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : 'Error al guardar el acuerdo.'
+        err instanceof Error
+          ? err.message
+          : t('Error al guardar el acuerdo.', 'Error saving agreement.')
       );
       setSubmitting(false);
     }
   };
+
+  const currencyMeta = CURRENCY_METADATA[currency];
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
@@ -188,31 +436,96 @@ function NewAgreementFormContent() {
           className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-[#475569] hover:text-[#0F172A]"
         >
           <ArrowLeft className="h-4 w-4 shrink-0" />
-          Volver al inicio
+          {t('Volver al inicio', 'Back to home')}
         </Link>
         <span className="inline-flex items-center gap-1.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1 text-xs font-semibold text-[#059669]">
-          <Camera className="h-3.5 w-3.5 shrink-0" />
-          Smart Brief · Fotografía de Evento
+          {TEMPLATE_ICON_MAP[selectedTemplateId]}
+          Smart Brief · {activeTemplate.name[locale]}
         </span>
       </div>
 
-      <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 sm:p-8">
-        <h1 className="font-heading text-2xl font-bold text-[#0F172A]">
+      <div className="rounded-2xl border border-[#E2E8F0] bg-white p-4 sm:p-8">
+        <h1 className="font-heading text-xl font-bold text-[#0F172A] sm:text-2xl">
           {initiatorRole === 'provider'
-            ? 'Crear propuesta como Fotógrafo / Prestador'
-            : 'Crear acuerdo de servicio con custodia'}
+            ? t(
+                'Crear propuesta profesional para tu cliente',
+                'Create a professional proposal for your client'
+              )
+            : t(
+                'Crear acuerdo protegido por hitos',
+                'Create a milestone-protected agreement'
+              )}
         </h1>
-        <p className="mt-1.5 text-sm text-[#475569]">
+        <p className="mt-1.5 text-xs leading-relaxed text-[#475569] sm:text-sm">
           {initiatorRole === 'provider'
-            ? 'Define tu alcance, fechas y dos hitos verificables en USDC. Al guardar, obtendrás un enlace compartible para que tu cliente revise, acepte y deposite los fondos en custodia protegida.'
-            : 'Define las condiciones del servicio y dos hitos verificables en USDC. Al guardar, obtendrás un enlace único para que el fotógrafo o prestador revise y acepte desde su propia sesión.'}
+            ? t(
+                'Elige una plantilla, configura entre 2 y 5 hitos verificables en USDC y comparte el enlace con tu cliente para que acepte y deposite la custodia protegida.',
+                'Choose a template, configure 2 to 5 verifiable USDC milestones, and share the link with your client so they can accept and fund protected escrow.'
+              )
+            : t(
+                'Elige una plantilla, define entre 2 y 5 hitos verificables en USDC y obtén un enlace privado para que el prestador acepte desde su propia sesión.',
+                'Choose a template, define 2 to 5 verifiable USDC milestones, and get a private invitation link for the service provider to accept.'
+              )}
         </p>
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-6">
-          {/* Role Selector — Solves Photographer Origination Flow */}
+          {/* Smart Brief Template Selector (Section 6 — P1) */}
           <fieldset className="space-y-2">
             <legend className="text-xs font-bold uppercase tracking-wider text-[#475569]">
-              ¿Desde qué rol estás originando este acuerdo?
+              {t(
+                '1. Selecciona una plantilla Smart Brief',
+                '1. Choose a Smart Brief template'
+              )}
+            </legend>
+            <div
+              data-testid="smart-brief-template-picker"
+              className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3"
+            >
+              {SMART_BRIEF_TEMPLATES.map((tpl) => {
+                const isSelected = tpl.id === selectedTemplateId;
+                return (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={() => applyTemplate(tpl.id, locale)}
+                    data-testid={`template-option-${tpl.id}`}
+                    aria-pressed={isSelected}
+                    className={`flex flex-col justify-between rounded-xl border p-3 text-left transition ${
+                      isSelected
+                        ? 'border-[#059669] bg-[#ECFDF5] text-[#0F172A]'
+                        : 'border-[#E2E8F0] bg-[#F8FAF9] text-[#475569] hover:border-[#CBD5E1] hover:bg-white'
+                    }`}
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0F172A]">
+                          <span className="text-[#059669]">
+                            {TEMPLATE_ICON_MAP[tpl.id]}
+                          </span>
+                          {tpl.name[locale]}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-[11px] leading-snug text-[#475569]">
+                        {tpl.tagline[locale]}
+                      </p>
+                    </div>
+                    <p className="mt-2 text-[10px] font-semibold text-[#059669]">
+                      {tpl.milestones.length} {t('hitos', 'milestones')} (
+                      {tpl.milestones.map((m) => `${m.percent}%`).join(' / ')})
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
+
+          {/* Bidirectional Role Selector */}
+          <fieldset className="space-y-2">
+            <legend className="text-xs font-bold uppercase tracking-wider text-[#475569]">
+              {t(
+                '2. ¿Desde qué rol originas este acuerdo?',
+                '2. Which role are you originating from?'
+              )}
             </legend>
             <div className="grid gap-3 sm:grid-cols-2">
               <button
@@ -229,10 +542,16 @@ function NewAgreementFormContent() {
                 <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-[#059669]" />
                 <div>
                   <p className="text-xs font-bold text-[#0F172A]">
-                    Soy el Contratante (Cliente / Productora)
+                    {t(
+                      'Soy el Contratante (Cliente / Organización)',
+                      "I'm the Contracting Client"
+                    )}
                   </p>
                   <p className="mt-0.5 text-[11px] text-[#475569]">
-                    Invitaré al prestador y depositaré el presupuesto en custodia.
+                    {t(
+                      'Invitaré al prestador y depositaré el presupuesto en custodia.',
+                      'I will invite the provider and deposit the budget into escrow.'
+                    )}
                   </p>
                 </div>
               </button>
@@ -251,31 +570,40 @@ function NewAgreementFormContent() {
                 <Camera className="mt-0.5 h-4 w-4 shrink-0 text-[#059669]" />
                 <div>
                   <p className="text-xs font-bold text-[#0F172A]">
-                    Soy el Prestador (Fotógrafo / Profesional)
+                    {t(
+                      'Soy el Prestador (Fotógrafo / Profesional)',
+                      "I'm the Service Provider / Freelancer"
+                    )}
                   </p>
                   <p className="mt-0.5 text-[11px] text-[#475569]">
-                    Enviaré esta propuesta por enlace a mi cliente para que acepte y fondee.
+                    {t(
+                      'Enviaré esta propuesta por enlace a mi cliente para que acepte y fondee.',
+                      'I will send this proposal link to my client to accept and fund.'
+                    )}
                   </p>
                 </div>
               </button>
             </div>
           </fieldset>
 
-          {/* Event & Scope */}
+          {/* Agreement Scope & Participants */}
           <div className="space-y-4">
             <div>
               <label
                 htmlFor="agreement-title"
                 className="block text-xs font-semibold text-[#0F172A]"
               >
-                Título del acuerdo
+                {t('Título del acuerdo', 'Agreement title')}
               </label>
               <input
                 id="agreement-title"
                 type="text"
                 required
                 value={title}
-                onChange={(e) => setTitle(e.target.value)}
+                onChange={(e) => {
+                  setUserEditedText(true);
+                  setTitle(e.target.value);
+                }}
                 data-testid="input-title"
                 className="mt-1 min-h-[44px] w-full rounded-lg border border-[#E2E8F0] bg-white px-3.5 py-2 text-sm text-[#0F172A] focus:border-[#059669] focus:outline-none"
               />
@@ -287,14 +615,17 @@ function NewAgreementFormContent() {
                   htmlFor="event-name"
                   className="block text-xs font-semibold text-[#0F172A]"
                 >
-                  Evento o proyecto
+                  {t('Proyecto o evento', 'Project or event name')}
                 </label>
                 <input
                   id="event-name"
                   type="text"
                   required
                   value={eventName}
-                  onChange={(e) => setEventName(e.target.value)}
+                  onChange={(e) => {
+                    setUserEditedText(true);
+                    setEventName(e.target.value);
+                  }}
                   className="mt-1 min-h-[44px] w-full rounded-lg border border-[#E2E8F0] bg-white px-3.5 py-2 text-sm text-[#0F172A] focus:border-[#059669] focus:outline-none"
                 />
               </div>
@@ -303,7 +634,7 @@ function NewAgreementFormContent() {
                   htmlFor="event-date"
                   className="block text-xs font-semibold text-[#0F172A]"
                 >
-                  Fecha y horario de citación
+                  {t('Fecha de inicio o citación', 'Start or event date')}
                 </label>
                 <input
                   id="event-date"
@@ -322,14 +653,17 @@ function NewAgreementFormContent() {
                   htmlFor="event-location"
                   className="block text-xs font-semibold text-[#0F172A]"
                 >
-                  Recinto / Ubicación
+                  {t('Ubicación o modalidad', 'Location or delivery mode')}
                 </label>
                 <input
                   id="event-location"
                   type="text"
                   required
                   value={eventLocation}
-                  onChange={(e) => setEventLocation(e.target.value)}
+                  onChange={(e) => {
+                    setUserEditedText(true);
+                    setEventLocation(e.target.value);
+                  }}
                   className="mt-1 min-h-[44px] w-full rounded-lg border border-[#E2E8F0] bg-white px-3.5 py-2 text-sm text-[#0F172A] focus:border-[#059669] focus:outline-none"
                 />
               </div>
@@ -338,14 +672,17 @@ function NewAgreementFormContent() {
                   htmlFor="client-label"
                   className="block text-xs font-semibold text-[#0F172A]"
                 >
-                  Organización o nombre del contratante
+                  {t('Nombre del contratante', 'Client name or organization')}
                 </label>
                 <input
                   id="client-label"
                   type="text"
                   required
                   value={clientLabel}
-                  onChange={(e) => setClientLabel(e.target.value)}
+                  onChange={(e) => {
+                    setUserEditedText(true);
+                    setClientLabel(e.target.value);
+                  }}
                   className="mt-1 min-h-[44px] w-full rounded-lg border border-[#E2E8F0] bg-white px-3.5 py-2 text-sm text-[#0F172A] focus:border-[#059669] focus:outline-none"
                 />
               </div>
@@ -356,14 +693,20 @@ function NewAgreementFormContent() {
                 htmlFor="provider-label"
                 className="block text-xs font-semibold text-[#0F172A]"
               >
-                Nombre o estudio del prestador
+                {t(
+                  'Nombre o estudio del prestador',
+                  'Provider name or studio'
+                )}
               </label>
               <input
                 id="provider-label"
                 type="text"
                 required
                 value={providerLabel}
-                onChange={(e) => setProviderLabel(e.target.value)}
+                onChange={(e) => {
+                  setUserEditedText(true);
+                  setProviderLabel(e.target.value);
+                }}
                 className="mt-1 min-h-[44px] w-full rounded-lg border border-[#E2E8F0] bg-white px-3.5 py-2 text-sm text-[#0F172A] focus:border-[#059669] focus:outline-none"
               />
             </div>
@@ -373,217 +716,307 @@ function NewAgreementFormContent() {
                 htmlFor="service-scope"
                 className="block text-xs font-semibold text-[#0F172A]"
               >
-                Alcance verificable del servicio
+                {t(
+                  'Alcance verificable del servicio',
+                  'Verifiable scope of work'
+                )}
               </label>
               <textarea
                 id="service-scope"
                 rows={3}
                 required
                 value={serviceScope}
-                onChange={(e) => setServiceScope(e.target.value)}
+                onChange={(e) => {
+                  setUserEditedText(true);
+                  setServiceScope(e.target.value);
+                }}
                 className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-white px-3.5 py-2.5 text-sm text-[#0F172A] focus:border-[#059669] focus:outline-none"
               />
             </div>
           </div>
 
-          {/* Milestones */}
+          {/* Dynamic 2..5 Milestones Configurator with Consistent % <-> USDC */}
           <div className="space-y-4 border-t border-[#E2E8F0] pt-6">
-            <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
               <div>
                 <h2 className="font-heading text-lg font-bold text-[#0F172A]">
-                  Hitos de cumplimiento y custodia (USDC)
+                  {t(
+                    `3. Hitos y pagos protegidos (${milestoneRows.length})`,
+                    `3. Milestones & protected payouts (${milestoneRows.length})`
+                  )}
                 </h2>
                 <p className="text-xs text-[#64748B]">
-                  Cada hito se aprueba y libera de forma independiente en el contrato oficial Trustless Work Multi-Release V2.
+                  {t(
+                    'Los porcentajes y montos se mantienen 100% consistentes con el total en USDC.',
+                    'Percentages and amounts stay strictly consistent with the total USDC budget.'
+                  )}
                 </p>
               </div>
+
               <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                <span className="text-[#64748B]">Montos rápidos:</span>
+                <span className="text-[#64748B]">
+                  {t('Presupuesto rápido:', 'Quick budget:')}
+                </span>
                 <button
                   type="button"
-                  onClick={() => applyAmountPreset('0.40', '0.60')}
+                  onClick={() => applyTotalBudget('1.00')}
                   className="min-h-[34px] rounded-md border border-[#E2E8F0] bg-[#F8FAF9] px-2.5 py-1 font-semibold text-[#0F172A] hover:border-[#059669]"
                 >
-                  1.00 USDC (Testnet ágil)
+                  1.00 USDC
                 </button>
                 <button
                   type="button"
-                  onClick={() => applyAmountPreset('100.00', '150.00')}
+                  onClick={() =>
+                    applyTotalBudget(activeTemplate.recommendedRealBudgetUsdc)
+                  }
                   className="min-h-[34px] rounded-md border border-[#E2E8F0] bg-[#F8FAF9] px-2.5 py-1 font-semibold text-[#0F172A] hover:border-[#059669]"
                 >
-                  250.00 USDC (Evento real)
+                  {activeTemplate.recommendedRealBudgetUsdc} USDC
                 </button>
               </div>
             </div>
 
-            {/* Milestone 1 */}
-            <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#059669]">
-                  <QrCode className="h-3.5 w-3.5 shrink-0" />
-                  Hito 1 · Verificación presencial (QR / PIN)
-                </span>
-                {formatClpRef(m1Num) && (
-                  <span className="tabular-nums text-xs font-medium text-[#64748B]">
-                    {formatClpRef(m1Num)}
-                  </span>
-                )}
-              </div>
-              <div className="mt-3 grid gap-3 sm:grid-cols-4">
-                <div className="min-w-0 sm:col-span-2">
-                  <label
-                    htmlFor="m1-title"
-                    className="block text-[11px] font-semibold text-[#475569]"
-                  >
-                    Título del Hito 1
-                  </label>
+            {/* Total Budget Input synchronized with milestone percentages */}
+            <div className="rounded-xl border border-[#CBD5E1] bg-[#F8FAF9] p-3.5">
+              <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+                <label
+                  htmlFor="total-budget-usdc"
+                  className="text-xs font-bold text-[#0F172A]"
+                >
+                  {t(
+                    'Presupuesto total del acuerdo (USDC)',
+                    'Total agreement budget (USDC)'
+                  )}
+                </label>
+                <div className="flex flex-wrap items-center gap-2">
                   <input
-                    id="m1-title"
-                    type="text"
-                    required
-                    value={milestone1Title}
-                    onChange={(e) => setMilestone1Title(e.target.value)}
-                    className="mt-1 min-h-[42px] w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm"
-                  />
-                </div>
-                <div className="min-w-0">
-                  <label
-                    htmlFor="m1-amount"
-                    className="block text-[11px] font-semibold text-[#475569]"
-                  >
-                    Monto Hito 1 (USDC)
-                  </label>
-                  <input
-                    id="m1-amount"
+                    id="total-budget-usdc"
                     type="number"
                     step="0.01"
-                    min="0.05"
-                    required
-                    value={milestone1AmountUsdc}
-                    onChange={(e) => setMilestone1AmountUsdc(e.target.value)}
-                    data-testid="input-m1-amount"
-                    className="tabular-nums mt-1 min-h-[42px] w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm font-semibold text-[#0F172A]"
+                    min="0.10"
+                    value={totalBudgetInput}
+                    onChange={(e) => applyTotalBudget(e.target.value)}
+                    data-testid="input-total-budget-usdc"
+                    className="tabular-nums min-h-[38px] w-32 rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-sm font-bold text-[#0F172A]"
                   />
+                  {formatRef(totalSumUsdc) && (
+                    <span className="tabular-nums text-xs font-semibold text-[#059669]">
+                      {formatRef(totalSumUsdc)}
+                    </span>
+                  )}
                 </div>
-                <div className="min-w-0">
-                  <label
-                    htmlFor="m1-due-date"
-                    className="block text-[11px] font-semibold text-[#475569]"
-                  >
-                    Fecha objetivo
-                  </label>
-                  <input
-                    id="m1-due-date"
-                    type="text"
-                    value={milestone1DueDate}
-                    onChange={(e) => setMilestone1DueDate(e.target.value)}
-                    className="mt-1 min-h-[42px] w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-xs text-[#0F172A]"
-                  />
-                </div>
-              </div>
-              <div className="mt-2.5">
-                <label
-                  htmlFor="m1-desc"
-                  className="block text-[11px] font-semibold text-[#475569]"
-                >
-                  Condición de aprobación
-                </label>
-                <input
-                  id="m1-desc"
-                  type="text"
-                  required
-                  value={milestone1Description}
-                  onChange={(e) => setMilestone1Description(e.target.value)}
-                  className="mt-1 min-h-[40px] w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-1.5 text-xs text-[#475569]"
-                />
               </div>
             </div>
 
-            {/* Milestone 2 */}
-            <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] p-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#059669]">
-                  <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-                  Hito 2 · Entrega final verificable (Sello SHA-256)
-                </span>
-                {formatClpRef(m2Num) && (
-                  <span className="tabular-nums text-xs font-medium text-[#64748B]">
-                    {formatClpRef(m2Num)}
+            {milestoneRows.map((row, idx) => (
+              <div
+                key={idx}
+                data-testid={`draft-milestone-row-${idx}`}
+                className="rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] p-4"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#059669]">
+                    {row.verificationType === 'checkin_pin_qr' ? (
+                      <QrCode className="h-3.5 w-3.5 shrink-0" />
+                    ) : (
+                      <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                    )}
+                    {t(`Hito ${idx + 1}`, `Milestone ${idx + 1}`)} ·{' '}
+                    {row.percent}%
                   </span>
+
+                  <div className="flex items-center gap-2">
+                    {formatRef(row.amountUsdc) && (
+                      <span className="tabular-nums text-xs font-medium text-[#64748B]">
+                        {formatRef(row.amountUsdc)}
+                      </span>
+                    )}
+                    {milestoneRows.length > 2 && (
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveMilestone(idx)}
+                        aria-label={t(
+                          `Eliminar Hito ${idx + 1}`,
+                          `Remove Milestone ${idx + 1}`
+                        )}
+                        className="rounded-md border border-red-200 bg-white p-1 text-red-600 hover:bg-red-50"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+
+                <div className="mt-3 grid gap-3 sm:grid-cols-12">
+                  <div className="min-w-0 sm:col-span-5">
+                    <label
+                      htmlFor={`m-${idx}-title`}
+                      className="block text-[11px] font-semibold text-[#475569]"
+                    >
+                      {t('Título del hito', 'Milestone title')}
+                    </label>
+                    <input
+                      id={`m-${idx}-title`}
+                      type="text"
+                      required
+                      value={row.title}
+                      onChange={(e) => {
+                        setUserEditedText(true);
+                        const val = e.target.value;
+                        setMilestoneRows((prev) =>
+                          prev.map((r, i) =>
+                            i === idx ? { ...r, title: val } : r
+                          )
+                        );
+                      }}
+                      className="mt-1 min-h-[40px] w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-1.5 text-xs text-[#0F172A] sm:text-sm"
+                    />
+                  </div>
+
+                  <div className="min-w-0 sm:col-span-2">
+                    <label
+                      htmlFor={`m-${idx}-pct`}
+                      className="block text-[11px] font-semibold text-[#475569]"
+                    >
+                      %
+                    </label>
+                    <input
+                      id={`m-${idx}-pct`}
+                      type="number"
+                      min="1"
+                      max="99"
+                      value={row.percent}
+                      onChange={(e) =>
+                        updateMilestonePercent(idx, Number(e.target.value))
+                      }
+                      data-testid={`input-m${idx + 1}-percent`}
+                      className="tabular-nums mt-1 min-h-[40px] w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0F172A]"
+                    />
+                  </div>
+
+                  <div className="min-w-0 sm:col-span-2">
+                    <label
+                      htmlFor={`m-${idx}-amount`}
+                      className="block text-[11px] font-semibold text-[#475569]"
+                    >
+                      USDC
+                    </label>
+                    <input
+                      id={`m-${idx}-amount`}
+                      type="number"
+                      step="0.01"
+                      min="0.05"
+                      required
+                      value={row.amountUsdc}
+                      onChange={(e) =>
+                        updateMilestoneAmount(idx, e.target.value)
+                      }
+                      data-testid={`input-m${idx + 1}-amount`}
+                      className="tabular-nums mt-1 min-h-[40px] w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0F172A]"
+                    />
+                  </div>
+
+                  <div className="min-w-0 sm:col-span-3">
+                    <label
+                      htmlFor={`m-${idx}-due`}
+                      className="block text-[11px] font-semibold text-[#475569]"
+                    >
+                      {t('Fecha objetivo', 'Target date')}
+                    </label>
+                    <input
+                      id={`m-${idx}-due`}
+                      type="date"
+                      value={row.dueDate}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setMilestoneRows((prev) =>
+                          prev.map((r, i) =>
+                            i === idx ? { ...r, dueDate: val } : r
+                          )
+                        );
+                      }}
+                      className="mt-1 min-h-[40px] w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-xs text-[#0F172A]"
+                    />
+                  </div>
+                </div>
+
+                <div className="mt-2.5 grid gap-2.5 sm:grid-cols-12">
+                  <div className="min-w-0 sm:col-span-8">
+                    <label
+                      htmlFor={`m-${idx}-desc`}
+                      className="block text-[11px] font-semibold text-[#475569]"
+                    >
+                      {t('Condición de aprobación', 'Approval condition')}
+                    </label>
+                    <input
+                      id={`m-${idx}-desc`}
+                      type="text"
+                      required
+                      value={row.description}
+                      onChange={(e) => {
+                        setUserEditedText(true);
+                        const val = e.target.value;
+                        setMilestoneRows((prev) =>
+                          prev.map((r, i) =>
+                            i === idx ? { ...r, description: val } : r
+                          )
+                        );
+                      }}
+                      className="mt-1 min-h-[38px] w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-1.5 text-xs text-[#475569]"
+                    />
+                  </div>
+
+                  <div className="min-w-0 sm:col-span-4">
+                    <label
+                      htmlFor={`m-${idx}-verify`}
+                      className="block text-[11px] font-semibold text-[#475569]"
+                    >
+                      {t('Tipo de evidencia', 'Evidence type')}
+                    </label>
+                    <select
+                      id={`m-${idx}-verify`}
+                      value={row.verificationType}
+                      onChange={(e) => {
+                        const vt = e.target.value as
+                          | 'checkin_pin_qr'
+                          | 'deliverable_evidence';
+                        setMilestoneRows((prev) =>
+                          prev.map((r, i) =>
+                            i === idx ? { ...r, verificationType: vt } : r
+                          )
+                        );
+                      }}
+                      className="mt-1 min-h-[38px] w-full rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 text-xs font-medium text-[#0F172A]"
+                    >
+                      <option value="checkin_pin_qr">
+                        {t('PIN / QR presencial', 'On-site PIN / QR')}
+                      </option>
+                      <option value="deliverable_evidence">
+                        {t('Entrega digital SHA-256', 'Deliverable SHA-256')}
+                      </option>
+                    </select>
+                  </div>
+                </div>
+              </div>
+            ))}
+
+            {milestoneRows.length < 5 && (
+              <button
+                type="button"
+                onClick={handleAddMilestone}
+                data-testid="add-milestone-btn"
+                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-dashed border-[#059669] bg-[#ECFDF5]/50 px-3.5 py-1.5 text-xs font-semibold text-[#047857] hover:bg-[#ECFDF5]"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                {t(
+                  `Agregar hito adicional (${milestoneRows.length}/5)`,
+                  `Add milestone (${milestoneRows.length}/5)`
                 )}
-              </div>
-              <div className="mt-3 grid gap-3 sm:grid-cols-4">
-                <div className="min-w-0 sm:col-span-2">
-                  <label
-                    htmlFor="m2-title"
-                    className="block text-[11px] font-semibold text-[#475569]"
-                  >
-                    Título del Hito 2
-                  </label>
-                  <input
-                    id="m2-title"
-                    type="text"
-                    required
-                    value={milestone2Title}
-                    onChange={(e) => setMilestone2Title(e.target.value)}
-                    className="mt-1 min-h-[42px] w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm"
-                  />
-                </div>
-                <div className="min-w-0">
-                  <label
-                    htmlFor="m2-amount"
-                    className="block text-[11px] font-semibold text-[#475569]"
-                  >
-                    Monto Hito 2 (USDC)
-                  </label>
-                  <input
-                    id="m2-amount"
-                    type="number"
-                    step="0.01"
-                    min="0.05"
-                    required
-                    value={milestone2AmountUsdc}
-                    onChange={(e) => setMilestone2AmountUsdc(e.target.value)}
-                    data-testid="input-m2-amount"
-                    className="tabular-nums mt-1 min-h-[42px] w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm font-semibold text-[#0F172A]"
-                  />
-                </div>
-                <div className="min-w-0">
-                  <label
-                    htmlFor="m2-due-date"
-                    className="block text-[11px] font-semibold text-[#475569]"
-                  >
-                    Fecha entrega
-                  </label>
-                  <input
-                    id="m2-due-date"
-                    type="text"
-                    value={milestone2DueDate}
-                    onChange={(e) => setMilestone2DueDate(e.target.value)}
-                    className="mt-1 min-h-[42px] w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-xs text-[#0F172A]"
-                  />
-                </div>
-              </div>
-              <div className="mt-2.5">
-                <label
-                  htmlFor="m2-desc"
-                  className="block text-[11px] font-semibold text-[#475569]"
-                >
-                  Condición de aprobación
-                </label>
-                <input
-                  id="m2-desc"
-                  type="text"
-                  required
-                  value={milestone2Description}
-                  onChange={(e) => setMilestone2Description(e.target.value)}
-                  className="mt-1 min-h-[40px] w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-1.5 text-xs text-[#475569]"
-                />
-              </div>
-            </div>
+              </button>
+            )}
           </div>
 
-          {/* Non-Custodial Dispute Governance (SEC-03) */}
+          {/* Non-Custodial Dispute Governance */}
           <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] p-4">
             <div className="flex items-start gap-2.5">
               <Scale className="mt-0.5 h-4 w-4 shrink-0 text-[#059669]" />
@@ -592,46 +1025,88 @@ function NewAgreementFormContent() {
                   htmlFor="arbiter-address"
                   className="block text-xs font-bold text-[#0F172A]"
                 >
-                  Árbitro o mediador no custodial para disputas (Opcional · Cuenta Stellar G...)
+                  {t(
+                    'Árbitro o mediador no custodial para disputas (Opcional · Cuenta Stellar G...)',
+                    'Non-custodial dispute arbiter (Optional · Classic Stellar G... account)'
+                  )}
                 </label>
                 <p className="mt-0.5 text-[11px] leading-relaxed text-[#475569]">
-                  Si se produce una disputa formal sobre fondos aún no liberados, únicamente el rol{' '}
-                  <code>dispute_resolver</code> definido en el contrato oficial Trustless Work V2 puede distribuir el saldo restante entre contratante y prestador. Si lo dejas en blanco en Testnet, se asigna el mediador configurado del entorno de pruebas.
+                  {t(
+                    'Si se abre una disputa sobre hitos aún no liberados, únicamente el rol dispute_resolver en el contrato oficial Trustless Work V2 puede distribuir ese saldo. Si lo dejas en blanco en Testnet, se utiliza el mediador del entorno de pruebas.',
+                    'If a dispute is opened on unreleased milestones, only the dispute_resolver role in the official Trustless Work V2 contract can distribute those funds. Leave blank on Testnet to use the configured test mediator.'
+                  )}
                 </p>
                 <input
                   id="arbiter-address"
                   type="text"
                   value={arbiterAddress}
                   onChange={(e) => setArbiterAddress(e.target.value)}
-                  placeholder="Opcional: G... (ej. cámara gremial o mediador acordado por ambas partes)"
+                  placeholder={t(
+                    'Opcional: G... (mediador acordado por ambas partes)',
+                    'Optional: G... (mediator agreed by both parties)'
+                  )}
                   data-testid="input-arbiter-address"
-                  className="mt-2 min-h-[42px] w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 font-mono text-xs text-[#0F172A] focus:border-[#059669] focus:outline-none"
+                  className="mt-2 min-h-[40px] w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 font-mono text-xs text-[#0F172A] focus:border-[#059669] focus:outline-none"
                 />
               </div>
             </div>
           </div>
 
-          {/* Summary Box */}
+          {/* Transparent Financial Summary Box (Sections 7 & 8) */}
           <div className="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-4">
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <p className="text-xs font-semibold text-[#047857]">
-                  Total comprometido en el acuerdo
+            <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-start">
+              <div className="space-y-1">
+                <p className="text-xs font-bold text-[#047857]">
+                  {t(
+                    'Resumen transparente de montos y comisiones',
+                    'Transparent financial & fee summary'
+                  )}
                 </p>
-                {fxQuote && (
-                  <p className="mt-0.5 flex items-center gap-1 text-[11px] text-[#047857]/80">
-                    <Info className="h-3.5 w-3.5 shrink-0" />
-                    Equivalencia informativa Reflector: {formatClpRef(totalNum)} (1 USDC = $
-                    {fxQuote.clpPerUsd.toLocaleString('es-CL')} CLP). El monto pactado en USDC no varía.
+                {activeQuote && formatRef(totalSumUsdc) && (
+                  <p className="flex items-start gap-1 text-[11px] text-[#047857]/90">
+                    <Info className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                    <span>
+                      {t('Referencia Reflector SEP-40', 'Reflector SEP-40 Reference')}
+                      : {formatRef(totalSumUsdc)} (1 USDC ≈{' '}
+                      {currencyMeta.symbol}
+                      {activeQuote.unitsPerUsd.toLocaleString(
+                        currencyMeta.localeFormat,
+                        {
+                          minimumFractionDigits: currencyMeta.decimals,
+                          maximumFractionDigits: currencyMeta.decimals,
+                        }
+                      )}{' '}
+                      {currency}).{' '}
+                      {t(
+                        'El activo de liquidación es siempre USDC; esta referencia no constituye cotización bancaria garantizada.',
+                        'Settlement asset is strictly USDC; this reference is not a guaranteed bank FX quote.'
+                      )}
+                    </span>
                   </p>
                 )}
-                <p className="mt-1 text-[11px] text-[#047857]/80">
-                  Al liberar cada hito se descuenta del monto pactado el 0.3% del protocolo Trustless Work más el parámetro configurable de entorno de prueba (sin recargos al depositar).
+                <p className="tabular-nums text-[11px] text-[#047857]/90">
+                  {t(
+                    `Comisión protocolo Trustless Work al liberar: ${feeBreakdown.protocolFeePercentLabel} (${feeBreakdown.protocolFeeUsdc} USDC) · Neto estimado prestador: ${feeBreakdown.netReceiverUsdc} USDC.`,
+                    `Trustless Work protocol fee on release: ${feeBreakdown.protocolFeePercentLabel} (${feeBreakdown.protocolFeeUsdc} USDC) · Estimated net payout to provider: ${feeBreakdown.netReceiverUsdc} USDC.`
+                  )}
+                </p>
+                <p className="text-[11px] font-semibold text-[#047857]">
+                  {t(
+                    '✓ Comisión de red cubierta por TRAMA (no necesitas XLM para operar con Passkey).',
+                    '✓ Network fee covered by TRAMA (no XLM required when operating with Passkey).'
+                  )}
                 </p>
               </div>
-              <p className="tabular-nums font-heading text-2xl font-bold text-[#059669]">
-                {totalNum.toFixed(2)} USDC
-              </p>
+              <div className="shrink-0 text-left sm:text-right">
+                <p className="tabular-nums font-heading text-2xl font-bold text-[#059669]">
+                  {totalFormatted} USDC
+                </p>
+                {formatRef(totalSumUsdc) && (
+                  <p className="tabular-nums text-xs font-semibold text-[#047857]">
+                    {formatRef(totalSumUsdc)}
+                  </p>
+                )}
+              </div>
             </div>
           </div>
 
@@ -648,21 +1123,19 @@ function NewAgreementFormContent() {
             <p className="text-xs text-[#64748B]">
               {session ? (
                 <>
-                  Originarás como{' '}
+                  {t('Originarás como', 'Originating as')}{' '}
                   <strong>
                     {initiatorRole === 'provider'
-                      ? 'prestador (fotógrafo)'
-                      : 'contratante'}
+                      ? t('prestador', 'service provider')
+                      : t('contratante', 'contracting client')}
                   </strong>{' '}
-                  con la cuenta{' '}
-                  <span className="font-mono font-semibold text-[#0F172A]">
-                    {session.address.slice(0, 6)}…{session.address.slice(-4)}
-                  </span>
+                  ({session.address.slice(0, 6)}…{session.address.slice(-4)})
                 </>
               ) : (
-                `Al continuar conectarás tu cuenta de ${
-                  initiatorRole === 'provider' ? 'prestador' : 'contratante'
-                }.`
+                t(
+                  'Al guardar podrás registrarte con Passkey en 1 paso sin perder tus datos.',
+                  'When saving, you can sign in with a Passkey in 1 step without losing your draft.'
+                )
               )}
             </p>
 
@@ -672,12 +1145,21 @@ function NewAgreementFormContent() {
               data-testid="submit-create-agreement-btn"
               className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg bg-[#059669] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#047857] disabled:opacity-60"
             >
-              {!session && <Wallet className="h-4 w-4 shrink-0" />}
+              {!session && <Fingerprint className="h-4 w-4 shrink-0" />}
               {submitting
-                ? 'Generando acuerdo y enlace...'
+                ? t(
+                    'Generando acuerdo y enlace...',
+                    'Creating agreement & invitation link...'
+                  )
                 : initiatorRole === 'provider'
-                  ? 'Crear propuesta y enlace para cliente'
-                  : 'Crear acuerdo y enlace para prestador'}
+                  ? t(
+                      'Crear propuesta y enlace para cliente',
+                      'Create proposal & link for client'
+                    )
+                  : t(
+                      'Crear acuerdo y enlace para prestador',
+                      'Create agreement & link for provider'
+                    )}
               <ArrowRight className="h-4 w-4 shrink-0" />
             </button>
           </div>
@@ -692,7 +1174,7 @@ export default function NewAgreementPage() {
     <Suspense
       fallback={
         <div className="mx-auto max-w-3xl rounded-2xl border border-[#E2E8F0] bg-white p-8 text-center text-sm text-[#64748B]">
-          Cargando formulario de acuerdo...
+          Loading Smart Brief...
         </div>
       }
     >

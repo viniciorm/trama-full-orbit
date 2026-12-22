@@ -30,7 +30,7 @@ export interface ProvisionEscrowInput {
   providerAddress: string;
   arbiterAddress?: string | null;
   platformFeeBps?: number;
-  milestones: [EscrowMilestoneDefinition, EscrowMilestoneDefinition];
+  milestones: EscrowMilestoneDefinition[];
 }
 
 export interface ProvisionedEscrowResult {

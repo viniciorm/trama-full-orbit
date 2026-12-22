@@ -6,9 +6,10 @@ import {
   ArrowRight,
   Camera,
   CheckCircle2,
+  Fingerprint,
   Sparkles,
-  Wallet,
 } from 'lucide-react';
+import { useTramaI18n } from '@/lib/i18n';
 import { isWalletModalCancelled, useWallet } from './wallet-provider';
 
 function shortAddress(addr: string): string {
@@ -16,6 +17,7 @@ function shortAddress(addr: string): string {
 }
 
 export function InteractiveTestnetLauncher() {
+  const { t } = useTramaI18n();
   const {
     session,
     readiness,
@@ -34,7 +36,9 @@ export function InteractiveTestnetLauncher() {
         return;
       }
       setLocalError(
-        err instanceof Error ? err.message : 'No se pudo conectar la billetera.'
+        err instanceof Error
+          ? err.message
+          : t('No se pudo conectar la cuenta.', 'Could not connect account.')
       );
     }
   };
@@ -50,7 +54,10 @@ export function InteractiveTestnetLauncher() {
       setLocalError(
         err instanceof Error
           ? err.message
-          : 'No se pudo obtener USDC de prueba en Stellar Testnet.'
+          : t(
+              'No se pudo obtener USDC de prueba en Stellar Testnet.',
+              'Could not obtain free Testnet USDC on Stellar Testnet.'
+            )
       );
     }
   };
@@ -63,10 +70,13 @@ export function InteractiveTestnetLauncher() {
   return (
     <div className="flex h-full flex-col justify-between">
       <div>
-        <div className="flex items-center justify-between gap-2">
+        <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-1 text-[11px] font-semibold text-[#D97706]">
-            <Sparkles className="h-3.5 w-3.5" />
-            Experiencia B · Flujo interactivo
+            <Fingerprint className="h-3.5 w-3.5 shrink-0" />
+            {t(
+              'Experiencia Real · Passkey o Wallet',
+              'Real Testnet · Passkey or Wallet'
+            )}
           </span>
           <span className="text-[11px] font-medium text-[#64748B]">
             Stellar Testnet
@@ -74,11 +84,13 @@ export function InteractiveTestnetLauncher() {
         </div>
 
         <h2 className="font-heading mt-3 text-xl font-bold text-[#0F172A]">
-          Probar con mi propia cuenta
+          {t('Operar con mi propia cuenta', 'Operate with my own account')}
         </h2>
         <p className="mt-1.5 text-sm leading-relaxed text-[#475569]">
-          Crea un acuerdo nuevo, compártelo por enlace con una segunda sesión y
-          ejecuta custodia real en dólares digitales de prueba sin costo.
+          {t(
+            'Regístrate con Passkey (sin instalar extensiones ni comprar XLM) o conecta tu billetera Stellar, comparte una invitación real entre dos sesiones y liquida por hitos.',
+            'Sign in with a Passkey (no browser extensions or XLM required) or connect your Stellar wallet, share an invitation across two sessions, and settle milestones.'
+          )}
         </p>
 
         <ol className="mt-5 space-y-3.5">
@@ -92,18 +104,26 @@ export function InteractiveTestnetLauncher() {
             >
               {session ? '✓' : '1'}
             </span>
-            <div className="flex-1">
+            <div className="min-w-0 flex-1">
               <p className="text-xs font-semibold text-[#0F172A]">
-                Activa tu cuenta con Passkey (o conecta wallet)
+                {t(
+                  'Accede con Passkey (o conecta wallet Stellar)',
+                  'Sign in with Passkey (or connect Stellar wallet)'
+                )}
               </p>
-              <p className="mt-0.5 text-[11px] text-[#64748B]">
+              <p className="mt-0.5 break-words text-[11px] text-[#64748B]">
                 {session
-                  ? `Conectada (${
+                  ? `${t('Conectada', 'Connected')} (${
                       session.accountType === 'smart_c'
-                        ? 'Passkey · 0 XLM'
-                        : 'Wallet G...'
+                        ? 'Passkey Smart Account'
+                        : session.providerKind === 'testnet_judge_sandbox'
+                          ? t('Demo Guiada', 'Guided Demo')
+                          : 'Wallet G...'
                     }): ${shortAddress(session.address)}`
-                  : 'Usa huella, Face ID o PIN sin extensiones ni XLM, o billetera Stellar (Varial/Freighter, Albedo, xBull, LOBSTR, Hana).'}
+                  : t(
+                      'Huella, Face ID o PIN del dispositivo con comisión de red cubierta por TRAMA.',
+                      'Device fingerprint, Face ID, or PIN with network fee covered by TRAMA.'
+                    )}
               </p>
             </div>
           </li>
@@ -118,18 +138,22 @@ export function InteractiveTestnetLauncher() {
             >
               {isReadyWithUsdc ? '✓' : '2'}
             </span>
-            <div className="flex-1">
+            <div className="min-w-0 flex-1">
               <p className="text-xs font-semibold text-[#0F172A]">
-                Activa saldo USDC de prueba en 1 clic
+                {t(
+                  'Obtén USDC gratuitos de prueba en 1 clic',
+                  'Get free Testnet USDC in 1 click'
+                )}
               </p>
               <p className="mt-0.5 text-[11px] text-[#64748B]">
                 {session && readiness
-                  ? `Saldo disponible: ${usdcNum.toFixed(2)} USDC (${
-                      readiness.hasUsdcTrustline
-                        ? 'recepción habilitada'
-                        : 'pendiente de activar'
-                    })`
-                  : 'El asistente integrado habilita tu cuenta y entrega USDC gratuitos de prueba.'}
+                  ? `${t('Saldo disponible', 'Available balance')}: ${usdcNum.toFixed(
+                      2
+                    )} USDC`
+                  : t(
+                      'Fondos exclusivos de Stellar Testnet sin valor monetario real.',
+                      'Stellar Testnet funds only — zero real monetary value.'
+                    )}
               </p>
             </div>
           </li>
@@ -138,13 +162,18 @@ export function InteractiveTestnetLauncher() {
             <span className="mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#A7F3D0] bg-[#ECFDF5] text-xs font-bold text-[#059669]">
               3
             </span>
-            <div className="flex-1">
+            <div className="min-w-0 flex-1">
               <p className="text-xs font-semibold text-[#0F172A]">
-                Crea el acuerdo y libera por hitos en 1 firma
+                {t(
+                  'Elige plantilla, invita y libera en 1 firma',
+                  'Pick a template, invite & release in 1 signature'
+                )}
               </p>
               <p className="mt-0.5 text-[11px] text-[#64748B]">
-                Comparte el enlace con el prestador, deposita custodia, valida PIN/QR
-                y aprueba+libera pagos con comprobantes auditables.
+                {t(
+                  'Fotografía, desarrollo de software o servicios técnicos sobre el mismo motor Trustless Work V2.',
+                  'Photography, software development, or technical services on the same Trustless Work V2 engine.'
+                )}
               </p>
             </div>
           </li>
@@ -160,8 +189,11 @@ export function InteractiveTestnetLauncher() {
               data-testid="experience-b-connect-btn"
               className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-[#059669] bg-[#ECFDF5] px-4 py-2.5 text-xs font-semibold text-[#047857] transition hover:bg-[#D1FAE5]"
             >
-              <Wallet className="h-4 w-4 shrink-0" />
-              1. Crear o ingresar con Passkey (0 XLM)
+              <Fingerprint className="h-4 w-4 shrink-0" />
+              {t(
+                '1. Crear o ingresar con Passkey',
+                '1. Create or sign in with Passkey'
+              )}
             </button>
             <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-1">
               <Link
@@ -169,7 +201,10 @@ export function InteractiveTestnetLauncher() {
                 data-testid="experience-b-create-link"
                 className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[#059669] px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-[#047857]"
               >
-                Contratar servicio (Contratante)
+                {t(
+                  'Contratar servicio (Contratante)',
+                  'Hire a service (Client)'
+                )}
                 <ArrowRight className="h-4 w-4 shrink-0" />
               </Link>
               <Link
@@ -178,7 +213,10 @@ export function InteractiveTestnetLauncher() {
                 className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-[#CBD5E1] bg-white px-4 py-2.5 text-xs font-semibold text-[#0F172A] transition hover:border-[#059669] hover:bg-[#F8FAF9]"
               >
                 <Camera className="h-4 w-4 shrink-0 text-[#059669]" />
-                Enviar propuesta (Fotógrafo / Prestador)
+                {t(
+                  'Enviar propuesta (Fotógrafo / Prestador)',
+                  'Send proposal (Photographer / Provider)'
+                )}
               </Link>
             </div>
           </div>
@@ -193,13 +231,17 @@ export function InteractiveTestnetLauncher() {
                 className="inline-flex min-h-[44px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-4 py-2 text-xs font-semibold text-[#047857] transition hover:bg-[#D1FAE5] disabled:opacity-60"
               >
                 <Sparkles className="h-3.5 w-3.5 shrink-0" />
-                {busyAction || 'Activar cuenta y obtener +5.00 USDC de prueba'}
+                {busyAction ||
+                  t(
+                    'Obtener +5.00 USDC de prueba',
+                    'Get +5.00 free Testnet USDC'
+                  )}
               </button>
             ) : (
               <div className="flex items-center justify-between rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-2 text-xs text-[#047857]">
                 <span className="inline-flex items-center gap-1.5 font-semibold">
                   <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
-                  Cuenta lista para operar
+                  {t('Cuenta lista para operar', 'Account ready to transact')}
                 </span>
                 <span className="tabular-nums font-bold">
                   {usdcNum.toFixed(2)} USDC
@@ -213,7 +255,10 @@ export function InteractiveTestnetLauncher() {
                 data-testid="experience-b-create-link"
                 className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[#059669] px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-[#047857]"
               >
-                Crear acuerdo como Contratante
+                {t(
+                  'Crear acuerdo como Contratante',
+                  'Create agreement as Client'
+                )}
                 <ArrowRight className="h-4 w-4 shrink-0" />
               </Link>
               <Link
@@ -222,14 +267,20 @@ export function InteractiveTestnetLauncher() {
                 className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg border border-[#CBD5E1] bg-white px-4 py-2.5 text-xs font-semibold text-[#0F172A] transition hover:border-[#059669] hover:bg-[#F8FAF9]"
               >
                 <Camera className="h-4 w-4 shrink-0 text-[#059669]" />
-                Crear propuesta como Fotógrafo
+                {t(
+                  'Crear propuesta como Prestador',
+                  'Create proposal as Provider'
+                )}
               </Link>
             </div>
           </div>
         )}
 
         {localError && (
-          <p role="alert" className="rounded-lg bg-red-50 p-2 text-[11px] text-red-700">
+          <p
+            role="alert"
+            className="rounded-lg bg-red-50 p-2 text-[11px] text-red-700"
+          >
             {localError}
           </p>
         )}

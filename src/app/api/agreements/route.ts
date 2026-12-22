@@ -29,8 +29,10 @@ export async function POST(request: NextRequest) {
     });
     const rawBody = await request.text();
     assertMaxPayloadBytes(rawBody, 49_152);
-    const body = JSON.parse(rawBody);
-    const created = await agreementService.createAgreement(body);
+    const body = JSON.parse(rawBody) as Record<string, unknown>;
+    // Public `/api/agreements` creations can never impersonate internal Guided Demo sandbox agreements
+    const sanitizedBody = { ...body, isSandbox: false };
+    const created = await agreementService.createAgreement(sanitizedBody as never);
     return NextResponse.json(created, { status: 201 });
   } catch (error) {
     return handleApiError(error);

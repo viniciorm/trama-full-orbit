@@ -1,0 +1,105 @@
+{
+  "executedAt": "2026-12-22T20:40:57.577Z",
+  "reflectorCurrencies": {
+    "CLP": {
+      "unitsPerUsd": 1017.04,
+      "oracleTimestamp": 1797972000,
+      "koyweCorridorSupported": true
+    },
+    "USD": {
+      "unitsPerUsd": 1,
+      "oracleTimestamp": 1797972057,
+      "koyweCorridorSupported": false
+    },
+    "EUR": {
+      "unitsPerUsd": 0.9344,
+      "oracleTimestamp": 1797972000,
+      "koyweCorridorSupported": false
+    },
+    "ARS": {
+      "unitsPerUsd": 1627.5,
+      "oracleTimestamp": 1797972000,
+      "koyweCorridorSupported": true
+    },
+    "BRL": {
+      "unitsPerUsd": 5.6572,
+      "oracleTimestamp": 1797972000,
+      "koyweCorridorSupported": true
+    },
+    "MXN": {
+      "unitsPerUsd": 19.9641,
+      "oracleTimestamp": 1797972000,
+      "koyweCorridorSupported": true
+    },
+    "COP": {
+      "unitsPerUsd": 3476.46,
+      "oracleTimestamp": 1797972000,
+      "koyweCorridorSupported": true
+    },
+    "PEN": {
+      "unitsPerUsd": 3.4748,
+      "oracleTimestamp": 1797972000,
+      "koyweCorridorSupported": true
+    }
+  },
+  "diagnosticsProtection": {
+    "unauthenticatedStatus": 401,
+    "authorizedStatus": 200,
+    "circuitBreakerLevel": "OK"
+  },
+  "guidedEvaluatorDemo": {
+    "slug": "santiago-stage-summit-efd2b58be02cf09a",
+    "clientAddress": "GDKVH6NKXDZ6FAOXNPZ6KEBWHFNWPT6EZ26JABCTAVQQVFFVU3NOQVN5",
+    "providerAddress": "GCVYYUHLBBLNJ3GZABPJXHVZKAO2E2YX37UC63XDOSTAIXJMNCY74LOS",
+    "escrowContractId": "CABTI4NUKJNLCRLVSXT5LBCJ7MVWCBK56BZN2JH7XTHTDDW7HNQDG22A",
+    "forbiddenXdrBlockedStatus": 403,
+    "txs": {
+      "fund": "dc4c532298afec3f606323183c2fffacab8d276fb32f1272b0cce826952fd659",
+      "checkin": "0695691616fdd1f19d67b571371d7c1bb133e065bd8d8714cbd120cc2036dc50",
+      "release1": "4ce43189f3a8f80e410658b267d1fb05c650195c5671e3faf147992ff87f136e",
+      "evidence2": "129b7cc272f3c65ae2d1a7143ba7c900aea0ed6c095323312fcd965b905e4cc0",
+      "release2": "bbdf4d153358acff647dbfa736b93a100e1d522358821f69956d029a7f586613"
+    },
+    "resetIsolatedSlug": "booking-portal-v1-0-47a4c09154aa5c51"
+  },
+  "photographerPasskeyToPasskey": {
+    "slug": "festival-escenico-full-orbit-392130f884d11e63",
+    "clientSmartAccount": "CAIFKAQZVUBGK5KNOH4QHFHULIFTO4B7GSACFO7YTUAX2WJ4OS5O46BT",
+    "providerSmartAccount": "CBIV5IKALBLNAOAWHL3RADNVEJ2OPSJIIJ3LLUPMEKBEXCH2SII4VTKT",
+    "escrowContractId": "CBES5UTQYH6DE3LVZJXKEFDX5OERSI43MSKSMFW6ZFATUWKUBXXTS6OS",
+    "providerNetUsdcBalance": 0.987,
+    "onChainEscrowBalanceAfterSettlement": "0.00",
+    "txs": {
+      "fund": "cd7f4ec08bfb213e2bf87858800ec82e34b36f35df48bc24246e50abb30662eb",
+      "checkin": "eabd1b6812ab4c10dbe48794326aad36f9ecb17e9b9b77e57656f6457f6b04d2",
+      "release1": "9ffc287831eac93f5c27d10b3af0deda3ceb4242b06b4c26150ce1d3ae4791ab",
+      "evidence2": "3350dfb82cc61f557f4ff657c6a5055ca924a728d9039d35ccc4e45f055f7be7",
+      "release2": "e4d51480035851cbe69375898820f821c25be18dfadc638fc840e853feed6b80"
+    }
+  },
+  "softwareTemplate3MilestonesAndExtension": {
+    "slug": "booking-portal-mvp-373835fc0849902e",
+    "escrowContractId": "CBEUYOZMYHEVH232VSRU4VORFUCO4NAAUPVCZJPMSFAFYGVRMQNARGWM",
+    "updatedMilestone2DueDate": "2027-01-09",
+    "txs": {
+      "fund": "4867d0fe0c2f2ab63d3b29deec8210147ed468faa3bf234134186b3244dbb933",
+      "evidence_0": "53dc63a37a0bb79767c7a835d0df917679f780b2d2c54f9b0867a7decb7c5626",
+      "release_0": "306e51cad1a6d1ce2c093f9a311d5394fa1a256d0a6f2875661796820d7e3121",
+      "evidence_1": "d52cc3eb1a0fe1033ed7859c68c743ec16db1e5e142e5d8915995ddfd6f29f15",
+      "release_1": "70fb3eb14bad0275329be9cb9650666f3470a777ff709740f266d7253ef70afb",
+      "evidence_2": "d220113d94aa50a45a4e88cf9ae44b006e2dfb1bfdac0dc2671a868199440c17",
+      "release_2": "f2d2ee410f26f87afa705fd1c5eb25247b0a17533c98e8572413f989edc14a6b"
+    }
+  },
+  "technicalServices3MilestonesAndDisputeRefund": {
+    "slug": "office-402-hvac-15d52035a3403546",
+    "escrowContractId": "CAESPXRIIEOBIJRPVA3M74ZZL4KEYJEQQY3OVEBCVCLR7UQ5YM3EZMVM",
+    "blockedFundedCancelStatus": 409,
+    "disputeTx": "f38c3146ab9b775db981fcf6868a6ef99709d91de56c2ceb3b3718b1f24dea7a",
+    "refundResolveTx": "239504d8397c3bfed959f1ee32884b255e1d2eb75815310a3f648c165d8bcb35"
+  },
+  "unfundedCancellationGuard": {
+    "slug": "draft-consulting-scope-bdd856a77d02efde",
+    "finalStatus": "cancelled"
+  }
+}
