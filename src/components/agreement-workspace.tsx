@@ -17,12 +17,13 @@ import {
   MapPin,
   QrCode,
   RefreshCw,
+  Scale,
   ShieldCheck,
   Sparkles,
   UserCheck,
   Wallet,
 } from 'lucide-react';
-import { useWallet } from './wallet-provider';
+import { isWalletModalCancelled, useWallet } from './wallet-provider';
 import type { FxReferenceQuote } from '@/core/ports/fx-rate-port';
 
 interface AgreementViewPayload {
@@ -30,6 +31,7 @@ interface AgreementViewPayload {
     id: string;
     slug: string;
     engagementId: string;
+    initiatorRole?: 'client' | 'provider';
     title: string;
     eventName: string;
     eventDate: string;
@@ -39,6 +41,8 @@ interface AgreementViewPayload {
     providerLabel: string;
     clientAddress: string;
     providerAddress: string | null;
+    arbiterAddress?: string | null;
+    escrowResolverAddress?: string | null;
     totalAmountUsdc: string;
     platformFeeBps?: number;
     referenceClpRate: string | null;
@@ -67,6 +71,7 @@ interface AgreementViewPayload {
     index: number;
     title: string;
     description: string;
+    dueDate?: string | null;
     verificationType: 'checkin_pin_qr' | 'deliverable_evidence';
     amountUsdc: string;
     estimatedNetUsdc?: string;
@@ -344,6 +349,28 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
     }
   };
 
+  const handleInlinePrepareTestnet = async (amount?: string) => {
+    setErrorMsg(null);
+    setSuccessMsg(null);
+    try {
+      await prepareTestnetAccount(amount);
+      setSuccessMsg(
+        amount
+          ? `Saldo de prueba actualizado (+${amount} USDC Testnet).`
+          : 'Recepción de USDC habilitada en tu cuenta Testnet.'
+      );
+    } catch (err) {
+      if (isWalletModalCancelled(err)) {
+        return;
+      }
+      setErrorMsg(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo preparar la cuenta en Stellar Testnet.'
+      );
+    }
+  };
+
   const handleAcceptAgreement = async () => {
     setErrorMsg(null);
     setSuccessMsg(null);
@@ -353,6 +380,9 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
         const connected = await connect();
         actor = connected.address;
       } catch (err) {
+        if (isWalletModalCancelled(err)) {
+          return;
+        }
         setErrorMsg(
           err instanceof Error ? err.message : 'Conecta tu cuenta para aceptar.'
         );
@@ -360,22 +390,58 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
       }
     }
 
-    setActionBusy('Aceptando condiciones del acuerdo...');
+    setActionBusy('Preparando confirmación criptográfica de aceptación...');
     try {
+      const chalRes = await fetch(
+        `/api/agreements/${encodeURIComponent(
+          slug
+        )}/accept?address=${encodeURIComponent(actor)}`,
+        { cache: 'no-store' }
+      );
+      const chalBody = await chalRes.json();
+      if (!chalRes.ok) {
+        throw new Error(
+          chalBody.error?.message ||
+            'No se pudo generar el desafío de aceptación.'
+        );
+      }
+
+      setActionBusy('Confirma la aceptación del acuerdo en tu billetera...');
+      const signedChallengeXdr = await signTransaction(chalBody.challengeXdr);
+
+      setActionBusy('Registrando aceptación verificada...');
       const res = await fetch(`/api/agreements/${encodeURIComponent(slug)}/accept`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ providerAddress: actor }),
+        body: JSON.stringify({
+          counterpartyAddress: actor,
+          providerAddress: actor,
+          signedChallengeXdr,
+        }),
       });
       const body = await res.json();
       if (!res.ok) {
         throw new Error(body.error?.message || 'No se pudo aceptar el acuerdo.');
       }
-      await fetchAgreement(actor);
+      if (typeof window !== 'undefined' && body.organizerAccessToken) {
+        window.localStorage.setItem(
+          `trama:org-token:${slug}`,
+          String(body.organizerAccessToken)
+        );
+      }
+      await Promise.all([
+        fetchAgreement(actor, body.organizerAccessToken),
+        refreshReadiness(actor),
+      ]);
       setSuccessMsg(
-        'Condiciones aceptadas. Ahora el contratante puede depositar los fondos en custodia.'
+        data?.agreement.initiatorRole === 'provider'
+          ? 'Propuesta aceptada como contratante. Ya puedes depositar los fondos en custodia protegida.'
+          : 'Condiciones aceptadas con firma verificada. Ahora el contratante puede depositar los fondos en custodia.'
       );
     } catch (err) {
+      if (isWalletModalCancelled(err)) {
+        return;
+      }
       setErrorMsg(
         err instanceof Error ? err.message : 'Error al aceptar el acuerdo.'
       );
@@ -441,6 +507,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
               actorAddress: session.address,
               signedXdr,
               operationType: prepBody.operationType,
+              prepareToken: prepBody.prepareToken,
               predictedContractId: prepBody.contractId,
               invocationTargetContractId: prepBody.invocationTargetContractId,
               adminAddress: prepBody.adminAddress,
@@ -482,6 +549,9 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
       ]);
       setSuccessMsg(doneLabel);
     } catch (err) {
+      if (isWalletModalCancelled(err)) {
+        return;
+      }
       setErrorMsg(
         err instanceof Error ? err.message : 'Ocurrió un error en la operación.'
       );
@@ -516,7 +586,12 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
 
   const { agreement, milestones, evidences, transactions, guidance } = data;
   const isReadOnlyDemo = Boolean(agreement.isDemo);
-  const isClient = !isReadOnlyDemo && session?.address === agreement.clientAddress;
+  const isClientPending = agreement.clientAddress.startsWith('PENDING_CLIENT_');
+  const isProviderInitiated = agreement.initiatorRole === 'provider';
+  const isClient =
+    !isReadOnlyDemo &&
+    !isClientPending &&
+    session?.address === agreement.clientAddress;
   const isProvider =
     !isReadOnlyDemo &&
     Boolean(agreement.providerAddress) &&
@@ -655,11 +730,13 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
               ) : (
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-3 py-1 text-xs font-semibold text-[#D97706]">
                   {agreement.status === 'awaiting_acceptance'
-                    ? 'Esperando aceptación del prestador'
+                    ? isProviderInitiated
+                      ? 'Esperando aceptación del contratante'
+                      : 'Esperando aceptación del prestador'
                     : 'Pendiente de fondear custodia'}
                 </span>
               )}
-              <span className="text-xs font-medium text-[#64748B]">
+              <span className="break-all text-xs font-medium text-[#64748B]">
                 ID {agreement.engagementId}
               </span>
             </div>
@@ -712,7 +789,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
             />
           </div>
 
-          <div className="mt-4 grid grid-cols-3 gap-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] p-3.5">
+          <div className="mt-4 grid grid-cols-1 gap-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] p-3.5 sm:grid-cols-3">
             <div>
               <p className="text-[11px] font-semibold text-[#64748B]">
                 Comprometido
@@ -785,39 +862,44 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
 
       {/* Feedback Alerts */}
       {actionBusy && (
-        <div className="flex items-center gap-2.5 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-4 text-xs font-semibold text-[#047857]">
-          <RefreshCw className="h-4 w-4 animate-spin shrink-0" />
+        <div
+          aria-live="polite"
+          className="flex items-center gap-2.5 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-4 text-xs font-semibold text-[#047857]"
+        >
+          <RefreshCw className="h-4 w-4 shrink-0 animate-spin" />
           <span>{actionBusy}</span>
         </div>
       )}
 
       {errorMsg && (
         <div
+          role="alert"
           data-testid="error-alert"
           className="flex items-start gap-2.5 rounded-xl border border-red-200 bg-red-50 p-4 text-xs font-medium text-red-700"
         >
-          <AlertCircle className="h-4 w-4 shrink-0 mt-0.5" />
-          <span>{errorMsg}</span>
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span className="min-w-0 break-words">{errorMsg}</span>
         </div>
       )}
 
       {successMsg && (
         <div
+          aria-live="polite"
           data-testid="success-alert"
           className="flex items-start gap-2.5 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-4 text-xs font-semibold text-[#047857]"
         >
-          <CheckCircle2 className="h-4 w-4 shrink-0 mt-0.5" />
-          <span>{successMsg}</span>
+          <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0" />
+          <span className="min-w-0 break-words">{successMsg}</span>
         </div>
       )}
 
       {/* Navigation Tabs */}
-      <div className="flex gap-2 border-b border-[#E2E8F0]">
+      <div className="flex flex-wrap gap-2 border-b border-[#E2E8F0]">
         <button
           type="button"
           onClick={() => setActiveTab('seguimiento')}
           data-testid="tab-seguimiento"
-          className={`border-b-2 px-4 py-2.5 text-xs font-semibold transition ${
+          className={`min-h-[44px] border-b-2 px-3 py-2.5 text-xs font-semibold transition sm:px-4 ${
             activeTab === 'seguimiento'
               ? 'border-[#059669] text-[#059669]'
               : 'border-transparent text-[#64748B] hover:text-[#0F172A]'
@@ -829,7 +911,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
           type="button"
           onClick={() => setActiveTab('comprobantes')}
           data-testid="tab-comprobantes"
-          className={`border-b-2 px-4 py-2.5 text-xs font-semibold transition ${
+          className={`min-h-[44px] border-b-2 px-3 py-2.5 text-xs font-semibold transition sm:px-4 ${
             activeTab === 'comprobantes'
               ? 'border-[#059669] text-[#059669]'
               : 'border-transparent text-[#64748B] hover:text-[#0F172A]'
@@ -842,7 +924,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
       {activeTab === 'seguimiento' ? (
         <div className="grid gap-6 lg:grid-cols-12">
           {/* Left 8 Cols: Primary Flow & Milestones */}
-          <div className="space-y-5 lg:col-span-8">
+          <div className="min-w-0 space-y-5 lg:col-span-8">
             {/* Testnet Quick Readiness Helper if wallet lacks USDC trustline or client needs Testnet USDC */}
             {session && readiness && !readiness.hasUsdcTrustline && (
               <div className="rounded-2xl border border-[#FDE68A] bg-[#FFFBEB] p-5">
@@ -850,38 +932,55 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                   Preparación requerida en Stellar Testnet
                 </p>
                 <p className="mt-1 text-xs text-[#475569]">
-                  Antes de recibir o depositar custodia en USDC de prueba, activa la recepción de USDC en tu cuenta conectada.
+                  Antes de recibir pagos o depositar custodia en USDC de prueba, activa la recepción de USDC en tu cuenta conectada.
                 </p>
                 <button
                   type="button"
+                  disabled={Boolean(actionBusy)}
                   onClick={() =>
-                    void prepareTestnetAccount(isClient ? '5' : undefined)
+                    void handleInlinePrepareTestnet(
+                      isClient
+                        ? String(
+                            Math.max(
+                              5,
+                              Math.ceil(Number(agreement.totalAmountUsdc) + 2)
+                            )
+                          )
+                        : undefined
+                    )
                   }
                   data-testid="inline-prepare-testnet-btn"
-                  className="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-[#059669] px-4 py-2 text-xs font-semibold text-white hover:bg-[#047857]"
+                  className="mt-3 inline-flex min-h-[42px] items-center gap-1.5 rounded-lg bg-[#059669] px-4 py-2 text-xs font-semibold text-white hover:bg-[#047857] disabled:opacity-60"
                 >
-                  <Sparkles className="h-3.5 w-3.5" />
+                  <Sparkles className="h-3.5 w-3.5 shrink-0" />
                   {isClient
-                    ? 'Habilitar cuenta y obtener 5.00 USDC de prueba'
+                    ? 'Habilitar cuenta y obtener USDC de prueba'
                     : 'Habilitar recepción de USDC en mi cuenta'}
                 </button>
               </div>
             )}
 
-            {/* Step 4: Provider Acceptance Card (Shareable View) */}
+            {/* Step 4: Counterparty Acceptance Card (Bidirectional: Provider OR Client) */}
             {!isReadOnlyDemo && agreement.status === 'awaiting_acceptance' && (
-              <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6">
+              <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 sm:p-6">
                 <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#059669]">
-                  <UserCheck className="h-4 w-4" />
-                  Propuesta lista para aceptación del prestador
+                  <UserCheck className="h-4 w-4 shrink-0" />
+                  {isProviderInitiated
+                    ? 'Propuesta del prestador lista para aceptación del contratante'
+                    : 'Propuesta lista para aceptación del prestador'}
                 </div>
                 <p className="mt-2 text-sm text-[#475569]">
-                  {isClient
-                    ? 'Comparte el enlace de esta página con el fotógrafo. Cuando lo abra desde su propia sesión y acepte las condiciones, podrás depositar los fondos en custodia.'
-                    : `${agreement.clientLabel} te invita a cubrir "${agreement.eventName}" bajo custodia protegida de ${agreement.totalAmountUsdc} USDC dividida en 2 hitos verificables.`}
+                  {isProviderInitiated
+                    ? isProvider
+                      ? `Comparte el enlace de esta página con ${agreement.clientLabel}. Cuando lo abra desde su propia sesión y acepte tu propuesta, podrá depositar los ${agreement.totalAmountUsdc} USDC en custodia protegida.`
+                      : `${agreement.providerLabel} te envió esta propuesta para "${agreement.eventName}" por ${agreement.totalAmountUsdc} USDC dividida en 2 hitos verificables.`
+                    : isClient
+                      ? 'Comparte el enlace de esta página con el fotógrafo. Cuando lo abra desde su propia sesión y acepte las condiciones, podrás depositar los fondos en custodia.'
+                      : `${agreement.clientLabel} te invita a cubrir "${agreement.eventName}" bajo custodia protegida de ${agreement.totalAmountUsdc} USDC dividida en 2 hitos verificables.`}
                 </p>
 
-                {!isClient && (
+                {((isProviderInitiated && !isProvider) ||
+                  (!isProviderInitiated && !isClient)) && (
                   <button
                     type="button"
                     disabled={Boolean(actionBusy)}
@@ -889,8 +988,10 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                     data-testid="accept-agreement-btn"
                     className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[#059669] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#047857] disabled:opacity-60 sm:w-auto"
                   >
-                    {!session && <Wallet className="h-4 w-4" />}
-                    Aceptar condiciones como prestador
+                    {!session && <Wallet className="h-4 w-4 shrink-0" />}
+                    {isProviderInitiated
+                      ? 'Aceptar propuesta como contratante'
+                      : 'Aceptar condiciones como prestador'}
                   </button>
                 )}
               </div>
@@ -938,7 +1039,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                           type="button"
                           disabled={Boolean(actionBusy)}
                           onClick={() =>
-                            void prepareTestnetAccount(
+                            void handleInlinePrepareTestnet(
                               String(
                                 Math.max(
                                   5,
@@ -950,7 +1051,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                           data-testid="topup-testnet-usdc-btn"
                           className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-4 py-2 text-xs font-semibold text-[#059669] hover:bg-[#D1FAE5]"
                         >
-                          <Sparkles className="h-3.5 w-3.5" />
+                          <Sparkles className="h-3.5 w-3.5 shrink-0" />
                           Obtener USDC de prueba primero
                         </button>
                       )}
@@ -1017,7 +1118,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                         className="h-36 w-36 rounded-xl border border-[#E2E8F0] bg-white p-2"
                       />
                     )}
-                    <div className="space-y-2 text-center sm:text-left">
+                    <div className="min-w-0 space-y-2 text-center sm:text-left">
                       <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
                         PIN presencial de 6 dígitos
                       </p>
@@ -1027,11 +1128,11 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                       >
                         {data.organizerCheckinCredentials.pin}
                       </p>
-                      <p className="text-[11px] text-[#64748B]">
+                      <p className="break-all text-[11px] text-[#64748B]">
                         Token QR:{' '}
                         <code
                           data-testid="organizer-qr-token"
-                          className="rounded bg-white px-1.5 py-0.5 font-mono text-[10px] text-[#0F172A]"
+                          className="break-all rounded bg-white px-1.5 py-0.5 font-mono text-[10px] text-[#0F172A]"
                         >
                           {data.organizerCheckinCredentials.qrToken}
                         </code>
@@ -1218,12 +1319,16 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                       </div>
 
                       <div>
-                        <label className="block text-[11px] font-semibold text-[#475569]">
+                        <label
+                          htmlFor={`checkin-code-${m.index}`}
+                          className="block text-[11px] font-semibold text-[#475569]"
+                        >
                           {checkinMode === 'pin'
                             ? 'Ingresa el PIN de 6 dígitos mostrado por el contratante'
                             : 'Pega o escanea el código de verificación QR del recinto'}
                         </label>
                         <input
+                          id={`checkin-code-${m.index}`}
                           type="text"
                           value={checkinCode}
                           onChange={(e) => setCheckinCode(e.target.value)}
@@ -1238,10 +1343,14 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                       </div>
 
                       <div>
-                        <label className="block text-[11px] font-semibold text-[#475569]">
+                        <label
+                          htmlFor={`checkin-note-${m.index}`}
+                          className="block text-[11px] font-semibold text-[#475569]"
+                        >
                           Nota operativa de llegada
                         </label>
                         <input
+                          id={`checkin-note-${m.index}`}
                           type="text"
                           value={checkinNote}
                           onChange={(e) => setCheckinNote(e.target.value)}
@@ -1285,11 +1394,15 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                       </p>
 
                       <div className="grid gap-3 sm:grid-cols-3">
-                        <div className="sm:col-span-2">
-                          <label className="block text-[11px] font-semibold text-[#475569]">
+                        <div className="min-w-0 sm:col-span-2">
+                          <label
+                            htmlFor={`delivery-url-${m.index}`}
+                            className="block text-[11px] font-semibold text-[#475569]"
+                          >
                             Enlace de galería privada entregada
                           </label>
                           <input
+                            id={`delivery-url-${m.index}`}
                             type="url"
                             value={deliveryUrl}
                             onChange={(e) => setDeliveryUrl(e.target.value)}
@@ -1297,11 +1410,15 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                             className="mt-1 min-h-[42px] w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-xs text-[#0F172A]"
                           />
                         </div>
-                        <div>
-                          <label className="block text-[11px] font-semibold text-[#475569]">
+                        <div className="min-w-0">
+                          <label
+                            htmlFor={`deliverable-count-${m.index}`}
+                            className="block text-[11px] font-semibold text-[#475569]"
+                          >
                             Cantidad de fotos
                           </label>
                           <input
+                            id={`deliverable-count-${m.index}`}
                             type="number"
                             min="1"
                             value={deliverableCount}
@@ -1313,10 +1430,14 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                       </div>
 
                       <div>
-                        <label className="block text-[11px] font-semibold text-[#475569]">
+                        <label
+                          htmlFor={`evidence-summary-${m.index}`}
+                          className="block text-[11px] font-semibold text-[#475569]"
+                        >
                           Resumen de cumplimiento
                         </label>
                         <textarea
+                          id={`evidence-summary-${m.index}`}
                           rows={2}
                           value={evidenceSummary}
                           onChange={(e) => setEvidenceSummary(e.target.value)}
@@ -1418,12 +1539,12 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
           </div>
 
           {/* Right 4 Cols: Scope, Participants & Compact Receipts Preview */}
-          <aside className="space-y-5 lg:col-span-4">
+          <aside className="min-w-0 space-y-5 lg:col-span-4">
             <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5">
               <h3 className="font-heading text-sm font-bold text-[#0F172A]">
                 Alcance y participantes
               </h3>
-              <p className="mt-2 text-xs leading-relaxed text-[#475569]">
+              <p className="mt-2 break-words text-xs leading-relaxed text-[#475569]">
                 {agreement.serviceScope}
               </p>
 
@@ -1436,7 +1557,9 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                     {agreement.clientLabel}
                   </dd>
                   <dd className="font-mono text-[11px] text-[#64748B]">
-                    {shortHash(agreement.clientAddress, 8, 6)}
+                    {isClientPending
+                      ? 'Pendiente de aceptación del contratante'
+                      : shortHash(agreement.clientAddress, 8, 6)}
                   </dd>
                 </div>
 
@@ -1451,6 +1574,28 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                     {agreement.providerAddress
                       ? shortHash(agreement.providerAddress, 8, 6)
                       : 'Pendiente de aceptación'}
+                  </dd>
+                </div>
+
+                <div>
+                  <dt className="inline-flex items-center gap-1 font-semibold text-[#64748B]">
+                    <Scale className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
+                    Resolución de disputas (No custodial)
+                  </dt>
+                  <dd className="mt-0.5 text-[11px] text-[#475569]">
+                    {agreement.arbiterAddress
+                      ? `Árbitro designado al crear el acuerdo: ${shortHash(
+                          agreement.arbiterAddress,
+                          8,
+                          6
+                        )}`
+                      : agreement.escrowResolverAddress
+                        ? `Mediador on-chain Testnet: ${shortHash(
+                            agreement.escrowResolverAddress,
+                            8,
+                            6
+                          )}`
+                        : 'Rol dispute_resolver oficial Trustless Work V2 (solo puede distribuir saldo no liberado ante disputa formal).'}
                   </dd>
                 </div>
 

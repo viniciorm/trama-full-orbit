@@ -7,7 +7,10 @@ import React, {
   useEffect,
   useState,
 } from 'react';
-import type { WalletSession } from '@/core/ports/wallet-auth-port';
+import {
+  WalletModalCancelledError,
+  type WalletSession,
+} from '@/core/ports/wallet-auth-port';
 import { walletAuthAdapter } from '@/adapters/wallet/stellar-wallets-kit-adapter';
 
 export interface AccountReadiness {
@@ -98,12 +101,108 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       if (!session) {
         throw new Error('Conecta primero tu cuenta.');
       }
+      const requestedNum = targetUsdc ? Number(targetUsdc) : 0;
+      const isSmartAccount = session.address.startsWith('C');
       setBusyAction(
         targetUsdc
-          ? 'Obteniendo USDC de prueba en Stellar Testnet...'
+          ? 'Acreditando USDC de prueba en Stellar Testnet (sin valor real)...'
           : 'Habilitando recepción de USDC en Stellar Testnet...'
       );
       try {
+        // Smart Accounts C... hold USDC via SEP-41 SAC directly (no classic trustline required)
+        if (isSmartAccount) {
+          const topRes = await fetch('/api/testnet/account', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'testnet_treasury_topup',
+              address: session.address,
+              targetUsdcAmount: targetUsdc || '5',
+            }),
+          });
+          const topBody = await topRes.json();
+          if (!topRes.ok) {
+            throw new Error(
+              topBody.error?.message ||
+                'No se pudo acreditar USDC de prueba en la Smart Account.'
+            );
+          }
+          if (topBody.readiness) {
+            setReadiness(topBody.readiness);
+          } else {
+            await refreshReadiness(session.address);
+          }
+          return;
+        }
+
+        // Classic G... account: if requesting > 20 USDC (e.g. 250 USDC real-event preset),
+        // enable trustline once if needed, then credit from isolated Testnet treasury (eliminates 25 USDC DEX cap QA-01)
+        if (targetUsdc && requestedNum > 20) {
+          if (!readiness?.hasUsdcTrustline) {
+            const trustPrep = await fetch('/api/testnet/account', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                action: 'prepare_trustline',
+                address: session.address,
+              }),
+            });
+            const trustBody = await trustPrep.json();
+            if (!trustPrep.ok) {
+              throw new Error(
+                trustBody.error?.message ||
+                  'No se pudo preparar la habilitación de USDC en Testnet.'
+              );
+            }
+            const signedTrustXdr = await walletAuthAdapter.signTransaction(
+              trustBody.unsignedXdr,
+              session.address
+            );
+            const trustSub = await fetch('/api/testnet/account', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                action: 'submit_classic_tx',
+                address: session.address,
+                signedXdr: signedTrustXdr,
+              }),
+            });
+            const trustSubBody = await trustSub.json();
+            if (!trustSub.ok) {
+              throw new Error(
+                trustSubBody.error?.message ||
+                  'No se pudo activar la recepción de USDC en Testnet.'
+              );
+            }
+          }
+
+          setBusyAction(
+            `Transfiriendo ${requestedNum.toFixed(2)} USDC de prueba desde tesorería aislada Testnet...`
+          );
+          const topRes = await fetch('/api/testnet/account', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action: 'testnet_treasury_topup',
+              address: session.address,
+              targetUsdcAmount: String(requestedNum),
+            }),
+          });
+          const topBody = await topRes.json();
+          if (!topRes.ok) {
+            throw new Error(
+              topBody.error?.message ||
+                'No se pudo acreditar el monto solicitado en Testnet.'
+            );
+          }
+          if (topBody.readiness) {
+            setReadiness(topBody.readiness);
+          } else {
+            await refreshReadiness(session.address);
+          }
+          return;
+        }
+
         const prepRes = await fetch('/api/testnet/account', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
@@ -149,7 +248,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
         setBusyAction(null);
       }
     },
-    [refreshReadiness, session]
+    [readiness?.hasUsdcTrustline, refreshReadiness, session]
   );
 
   return (
@@ -168,6 +267,13 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     >
       {children}
     </WalletContext.Provider>
+  );
+}
+
+export function isWalletModalCancelled(error: unknown): boolean {
+  return (
+    error instanceof WalletModalCancelledError ||
+    (error instanceof Error && error.name === 'WalletModalCancelledError')
   );
 }
 

@@ -1,24 +1,33 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
-import { useRouter } from 'next/navigation';
+import React, { Suspense, useEffect, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
 import {
   ArrowLeft,
   ArrowRight,
+  Building2,
   Camera,
   Info,
   QrCode,
+  Scale,
   ShieldCheck,
   Wallet,
 } from 'lucide-react';
-import { useWallet } from '@/components/wallet-provider';
+import { isWalletModalCancelled, useWallet } from '@/components/wallet-provider';
 import type { FxReferenceQuote } from '@/core/ports/fx-rate-port';
 
-export default function NewAgreementPage() {
+function NewAgreementFormContent() {
   const router = useRouter();
+  const searchParams = useSearchParams();
   const { session, connect } = useWallet();
 
+  const initialRoleParam =
+    searchParams.get('role') === 'provider' ? 'provider' : 'client';
+
+  const [initiatorRole, setInitiatorRole] = useState<'client' | 'provider'>(
+    initialRoleParam
+  );
   const [fxQuote, setFxQuote] = useState<FxReferenceQuote | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -38,6 +47,7 @@ export default function NewAgreementPage() {
   const [serviceScope, setServiceScope] = useState(
     'Cobertura fotográfica de 5 horas (prueba de sonido, backstage, escenario principal y público). Incluye selección y edición de al menos 120 fotografías en alta resolución entregadas en galería privada dentro de 48 horas posteriores al cierre.'
   );
+  const [arbiterAddress, setArbiterAddress] = useState('');
 
   const [milestone1Title, setMilestone1Title] = useState(
     'Hito 1 · Check-in presencial en recinto e inicio de cobertura'
@@ -46,6 +56,7 @@ export default function NewAgreementPage() {
     'Llegada puntual al recinto validada mediante código PIN o QR del productor al inicio del montaje.'
   );
   const [milestone1AmountUsdc, setMilestone1AmountUsdc] = useState('0.40');
+  const [milestone1DueDate, setMilestone1DueDate] = useState('2026-12-27');
 
   const [milestone2Title, setMilestone2Title] = useState(
     'Hito 2 · Entrega de galería fotográfica editada (120+ fotos)'
@@ -54,6 +65,13 @@ export default function NewAgreementPage() {
     'Registro del enlace de galería final en alta resolución con huella de integridad SHA-256 verificable.'
   );
   const [milestone2AmountUsdc, setMilestone2AmountUsdc] = useState('0.60');
+  const [milestone2DueDate, setMilestone2DueDate] = useState('2026-12-29');
+
+  useEffect(() => {
+    setInitiatorRole(
+      searchParams.get('role') === 'provider' ? 'provider' : 'client'
+    );
+  }, [searchParams]);
 
   useEffect(() => {
     fetch('/api/fx')
@@ -90,21 +108,21 @@ export default function NewAgreementPage() {
         const connected = await connect();
         activeAddress = connected.address;
       } catch (err) {
+        if (isWalletModalCancelled(err)) {
+          return;
+        }
         setErrorMsg(
           err instanceof Error
             ? err.message
-            : 'Debes conectar tu cuenta de contratante para crear el acuerdo.'
+            : 'Conecta tu cuenta para registrar el acuerdo y generar el enlace compartible.'
         );
         return;
       }
     }
 
-    if (m1Num <= 0 || m2Num <= 0 || m1Num === m2Num) {
-      // Note: allow any positive differentiated or custom amounts; warn gently if <= 0
-      if (m1Num <= 0 || m2Num <= 0) {
-        setErrorMsg('Ambos hitos deben tener un monto en USDC mayor que cero.');
-        return;
-      }
+    if (m1Num <= 0 || m2Num <= 0) {
+      setErrorMsg('Ambos hitos deben tener un monto en USDC mayor que cero.');
+      return;
     }
 
     setSubmitting(true);
@@ -120,13 +138,18 @@ export default function NewAgreementPage() {
           serviceScope,
           clientLabel,
           providerLabel,
-          clientAddress: activeAddress,
+          initiatorRole,
+          initiatorAddress: activeAddress,
+          clientAddress: initiatorRole === 'client' ? activeAddress : undefined,
+          arbiterAddress: arbiterAddress.trim() || undefined,
           milestone1Title,
           milestone1Description,
           milestone1AmountUsdc,
+          milestone1DueDate: milestone1DueDate.trim() || undefined,
           milestone2Title,
           milestone2Description,
           milestone2AmountUsdc,
+          milestone2DueDate: milestone2DueDate.trim() || undefined,
           referenceClpRate: fxQuote ? String(fxQuote.clpPerUsd) : undefined,
         }),
       });
@@ -155,37 +178,96 @@ export default function NewAgreementPage() {
 
   return (
     <div className="mx-auto max-w-3xl space-y-6">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <Link
           href="/"
-          className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#475569] hover:text-[#0F172A]"
+          className="inline-flex min-h-[36px] items-center gap-1.5 text-xs font-semibold text-[#475569] hover:text-[#0F172A]"
         >
-          <ArrowLeft className="h-4 w-4" />
+          <ArrowLeft className="h-4 w-4 shrink-0" />
           Volver al inicio
         </Link>
         <span className="inline-flex items-center gap-1.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1 text-xs font-semibold text-[#059669]">
-          <Camera className="h-3.5 w-3.5" />
+          <Camera className="h-3.5 w-3.5 shrink-0" />
           Smart Brief · Fotografía de Evento
         </span>
       </div>
 
-      <div className="rounded-2xl border border-[#E2E8F0] bg-white p-6 sm:p-8">
+      <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 sm:p-8">
         <h1 className="font-heading text-2xl font-bold text-[#0F172A]">
-          Crear acuerdo de servicio con custodia
+          {initiatorRole === 'provider'
+            ? 'Crear propuesta como Fotógrafo / Prestador'
+            : 'Crear acuerdo de servicio con custodia'}
         </h1>
         <p className="mt-1.5 text-sm text-[#475569]">
-          Define las condiciones del servicio y dos hitos verificables en USDC. Al guardar,
-          obtendrás un enlace único para que el fotógrafo revise y acepte desde su propia sesión.
+          {initiatorRole === 'provider'
+            ? 'Define tu alcance, fechas y dos hitos verificables en USDC. Al guardar, obtendrás un enlace compartible para que tu cliente revise, acepte y deposite los fondos en custodia protegida.'
+            : 'Define las condiciones del servicio y dos hitos verificables en USDC. Al guardar, obtendrás un enlace único para que el fotógrafo o prestador revise y acepte desde su propia sesión.'}
         </p>
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-6">
+          {/* Role Selector — Solves Photographer Origination Flow */}
+          <fieldset className="space-y-2">
+            <legend className="text-xs font-bold uppercase tracking-wider text-[#475569]">
+              ¿Desde qué rol estás originando este acuerdo?
+            </legend>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <button
+                type="button"
+                onClick={() => setInitiatorRole('client')}
+                data-testid="role-select-client-btn"
+                aria-pressed={initiatorRole === 'client'}
+                className={`flex min-h-[56px] items-start gap-3 rounded-xl border p-3.5 text-left transition ${
+                  initiatorRole === 'client'
+                    ? 'border-[#059669] bg-[#ECFDF5] text-[#0F172A]'
+                    : 'border-[#E2E8F0] bg-white text-[#475569] hover:border-[#CBD5E1]'
+                }`}
+              >
+                <Building2 className="mt-0.5 h-4 w-4 shrink-0 text-[#059669]" />
+                <div>
+                  <p className="text-xs font-bold text-[#0F172A]">
+                    Soy el Contratante (Cliente / Productora)
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-[#475569]">
+                    Invitaré al prestador y depositaré el presupuesto en custodia.
+                  </p>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setInitiatorRole('provider')}
+                data-testid="role-select-provider-btn"
+                aria-pressed={initiatorRole === 'provider'}
+                className={`flex min-h-[56px] items-start gap-3 rounded-xl border p-3.5 text-left transition ${
+                  initiatorRole === 'provider'
+                    ? 'border-[#059669] bg-[#ECFDF5] text-[#0F172A]'
+                    : 'border-[#E2E8F0] bg-white text-[#475569] hover:border-[#CBD5E1]'
+                }`}
+              >
+                <Camera className="mt-0.5 h-4 w-4 shrink-0 text-[#059669]" />
+                <div>
+                  <p className="text-xs font-bold text-[#0F172A]">
+                    Soy el Prestador (Fotógrafo / Profesional)
+                  </p>
+                  <p className="mt-0.5 text-[11px] text-[#475569]">
+                    Enviaré esta propuesta por enlace a mi cliente para que acepte y fondee.
+                  </p>
+                </div>
+              </button>
+            </div>
+          </fieldset>
+
           {/* Event & Scope */}
           <div className="space-y-4">
             <div>
-              <label className="block text-xs font-semibold text-[#0F172A]">
+              <label
+                htmlFor="agreement-title"
+                className="block text-xs font-semibold text-[#0F172A]"
+              >
                 Título del acuerdo
               </label>
               <input
+                id="agreement-title"
                 type="text"
                 required
                 value={title}
@@ -196,11 +278,15 @@ export default function NewAgreementPage() {
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <label className="block text-xs font-semibold text-[#0F172A]">
-                  Evento
+              <div className="min-w-0">
+                <label
+                  htmlFor="event-name"
+                  className="block text-xs font-semibold text-[#0F172A]"
+                >
+                  Evento o proyecto
                 </label>
                 <input
+                  id="event-name"
                   type="text"
                   required
                   value={eventName}
@@ -208,11 +294,15 @@ export default function NewAgreementPage() {
                   className="mt-1 min-h-[44px] w-full rounded-lg border border-[#E2E8F0] bg-white px-3.5 py-2 text-sm text-[#0F172A] focus:border-[#059669] focus:outline-none"
                 />
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-[#0F172A]">
+              <div className="min-w-0">
+                <label
+                  htmlFor="event-date"
+                  className="block text-xs font-semibold text-[#0F172A]"
+                >
                   Fecha y horario de citación
                 </label>
                 <input
+                  id="event-date"
                   type="text"
                   required
                   value={eventDate}
@@ -223,11 +313,15 @@ export default function NewAgreementPage() {
             </div>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              <div>
-                <label className="block text-xs font-semibold text-[#0F172A]">
+              <div className="min-w-0">
+                <label
+                  htmlFor="event-location"
+                  className="block text-xs font-semibold text-[#0F172A]"
+                >
                   Recinto / Ubicación
                 </label>
                 <input
+                  id="event-location"
                   type="text"
                   required
                   value={eventLocation}
@@ -235,11 +329,15 @@ export default function NewAgreementPage() {
                   className="mt-1 min-h-[44px] w-full rounded-lg border border-[#E2E8F0] bg-white px-3.5 py-2 text-sm text-[#0F172A] focus:border-[#059669] focus:outline-none"
                 />
               </div>
-              <div>
-                <label className="block text-xs font-semibold text-[#0F172A]">
-                  Organización contratante
+              <div className="min-w-0">
+                <label
+                  htmlFor="client-label"
+                  className="block text-xs font-semibold text-[#0F172A]"
+                >
+                  Organización o nombre del contratante
                 </label>
                 <input
+                  id="client-label"
                   type="text"
                   required
                   value={clientLabel}
@@ -250,10 +348,14 @@ export default function NewAgreementPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#0F172A]">
-                Rol o nombre referencial del prestador
+              <label
+                htmlFor="provider-label"
+                className="block text-xs font-semibold text-[#0F172A]"
+              >
+                Nombre o estudio del prestador
               </label>
               <input
+                id="provider-label"
                 type="text"
                 required
                 value={providerLabel}
@@ -263,10 +365,14 @@ export default function NewAgreementPage() {
             </div>
 
             <div>
-              <label className="block text-xs font-semibold text-[#0F172A]">
+              <label
+                htmlFor="service-scope"
+                className="block text-xs font-semibold text-[#0F172A]"
+              >
                 Alcance verificable del servicio
               </label>
               <textarea
+                id="service-scope"
                 rows={3}
                 required
                 value={serviceScope}
@@ -284,7 +390,7 @@ export default function NewAgreementPage() {
                   Hitos de cumplimiento y custodia (USDC)
                 </h2>
                 <p className="text-xs text-[#64748B]">
-                  Cada hito se aprueba y libera de forma independiente en el contrato multi-release.
+                  Cada hito se aprueba y libera de forma independiente en el contrato oficial Trustless Work Multi-Release V2.
                 </p>
               </div>
               <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
@@ -292,14 +398,14 @@ export default function NewAgreementPage() {
                 <button
                   type="button"
                   onClick={() => applyAmountPreset('0.40', '0.60')}
-                  className="rounded-md border border-[#E2E8F0] bg-[#F8FAF9] px-2 py-1 font-semibold text-[#0F172A] hover:border-[#059669]"
+                  className="min-h-[34px] rounded-md border border-[#E2E8F0] bg-[#F8FAF9] px-2.5 py-1 font-semibold text-[#0F172A] hover:border-[#059669]"
                 >
                   1.00 USDC (Testnet ágil)
                 </button>
                 <button
                   type="button"
                   onClick={() => applyAmountPreset('100.00', '150.00')}
-                  className="rounded-md border border-[#E2E8F0] bg-[#F8FAF9] px-2 py-1 font-semibold text-[#0F172A] hover:border-[#059669]"
+                  className="min-h-[34px] rounded-md border border-[#E2E8F0] bg-[#F8FAF9] px-2.5 py-1 font-semibold text-[#0F172A] hover:border-[#059669]"
                 >
                   250.00 USDC (Evento real)
                 </button>
@@ -310,7 +416,7 @@ export default function NewAgreementPage() {
             <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#059669]">
-                  <QrCode className="h-3.5 w-3.5" />
+                  <QrCode className="h-3.5 w-3.5 shrink-0" />
                   Hito 1 · Verificación presencial (QR / PIN)
                 </span>
                 {formatClpRef(m1Num) && (
@@ -319,12 +425,16 @@ export default function NewAgreementPage() {
                   </span>
                 )}
               </div>
-              <div className="mt-3 grid gap-3 sm:grid-cols-3">
-                <div className="sm:col-span-2">
-                  <label className="block text-[11px] font-semibold text-[#475569]">
+              <div className="mt-3 grid gap-3 sm:grid-cols-4">
+                <div className="min-w-0 sm:col-span-2">
+                  <label
+                    htmlFor="m1-title"
+                    className="block text-[11px] font-semibold text-[#475569]"
+                  >
                     Título del Hito 1
                   </label>
                   <input
+                    id="m1-title"
                     type="text"
                     required
                     value={milestone1Title}
@@ -332,11 +442,15 @@ export default function NewAgreementPage() {
                     className="mt-1 min-h-[42px] w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm"
                   />
                 </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-[#475569]">
+                <div className="min-w-0">
+                  <label
+                    htmlFor="m1-amount"
+                    className="block text-[11px] font-semibold text-[#475569]"
+                  >
                     Monto Hito 1 (USDC)
                   </label>
                   <input
+                    id="m1-amount"
                     type="number"
                     step="0.01"
                     min="0.05"
@@ -347,12 +461,31 @@ export default function NewAgreementPage() {
                     className="tabular-nums mt-1 min-h-[42px] w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm font-semibold text-[#0F172A]"
                   />
                 </div>
+                <div className="min-w-0">
+                  <label
+                    htmlFor="m1-due-date"
+                    className="block text-[11px] font-semibold text-[#475569]"
+                  >
+                    Fecha objetivo
+                  </label>
+                  <input
+                    id="m1-due-date"
+                    type="text"
+                    value={milestone1DueDate}
+                    onChange={(e) => setMilestone1DueDate(e.target.value)}
+                    className="mt-1 min-h-[42px] w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-xs text-[#0F172A]"
+                  />
+                </div>
               </div>
               <div className="mt-2.5">
-                <label className="block text-[11px] font-semibold text-[#475569]">
+                <label
+                  htmlFor="m1-desc"
+                  className="block text-[11px] font-semibold text-[#475569]"
+                >
                   Condición de aprobación
                 </label>
                 <input
+                  id="m1-desc"
                   type="text"
                   required
                   value={milestone1Description}
@@ -366,7 +499,7 @@ export default function NewAgreementPage() {
             <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] p-4">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#059669]">
-                  <ShieldCheck className="h-3.5 w-3.5" />
+                  <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
                   Hito 2 · Entrega final verificable (Sello SHA-256)
                 </span>
                 {formatClpRef(m2Num) && (
@@ -375,12 +508,16 @@ export default function NewAgreementPage() {
                   </span>
                 )}
               </div>
-              <div className="mt-3 grid gap-3 sm:grid-cols-3">
-                <div className="sm:col-span-2">
-                  <label className="block text-[11px] font-semibold text-[#475569]">
+              <div className="mt-3 grid gap-3 sm:grid-cols-4">
+                <div className="min-w-0 sm:col-span-2">
+                  <label
+                    htmlFor="m2-title"
+                    className="block text-[11px] font-semibold text-[#475569]"
+                  >
                     Título del Hito 2
                   </label>
                   <input
+                    id="m2-title"
                     type="text"
                     required
                     value={milestone2Title}
@@ -388,11 +525,15 @@ export default function NewAgreementPage() {
                     className="mt-1 min-h-[42px] w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm"
                   />
                 </div>
-                <div>
-                  <label className="block text-[11px] font-semibold text-[#475569]">
+                <div className="min-w-0">
+                  <label
+                    htmlFor="m2-amount"
+                    className="block text-[11px] font-semibold text-[#475569]"
+                  >
                     Monto Hito 2 (USDC)
                   </label>
                   <input
+                    id="m2-amount"
                     type="number"
                     step="0.01"
                     min="0.05"
@@ -403,17 +544,64 @@ export default function NewAgreementPage() {
                     className="tabular-nums mt-1 min-h-[42px] w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-sm font-semibold text-[#0F172A]"
                   />
                 </div>
+                <div className="min-w-0">
+                  <label
+                    htmlFor="m2-due-date"
+                    className="block text-[11px] font-semibold text-[#475569]"
+                  >
+                    Fecha entrega
+                  </label>
+                  <input
+                    id="m2-due-date"
+                    type="text"
+                    value={milestone2DueDate}
+                    onChange={(e) => setMilestone2DueDate(e.target.value)}
+                    className="mt-1 min-h-[42px] w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-xs text-[#0F172A]"
+                  />
+                </div>
               </div>
               <div className="mt-2.5">
-                <label className="block text-[11px] font-semibold text-[#475569]">
+                <label
+                  htmlFor="m2-desc"
+                  className="block text-[11px] font-semibold text-[#475569]"
+                >
                   Condición de aprobación
                 </label>
                 <input
+                  id="m2-desc"
                   type="text"
                   required
                   value={milestone2Description}
                   onChange={(e) => setMilestone2Description(e.target.value)}
                   className="mt-1 min-h-[40px] w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-1.5 text-xs text-[#475569]"
+                />
+              </div>
+            </div>
+          </div>
+
+          {/* Non-Custodial Dispute Governance (SEC-03) */}
+          <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] p-4">
+            <div className="flex items-start gap-2.5">
+              <Scale className="mt-0.5 h-4 w-4 shrink-0 text-[#059669]" />
+              <div className="min-w-0 flex-1">
+                <label
+                  htmlFor="arbiter-address"
+                  className="block text-xs font-bold text-[#0F172A]"
+                >
+                  Árbitro o mediador no custodial para disputas (Opcional · Cuenta Stellar G...)
+                </label>
+                <p className="mt-0.5 text-[11px] leading-relaxed text-[#475569]">
+                  Si se produce una disputa formal sobre fondos aún no liberados, únicamente el rol{' '}
+                  <code>dispute_resolver</code> definido en el contrato oficial Trustless Work V2 puede distribuir el saldo restante entre contratante y prestador. Si lo dejas en blanco en Testnet, se asigna el mediador configurado del entorno de pruebas.
+                </p>
+                <input
+                  id="arbiter-address"
+                  type="text"
+                  value={arbiterAddress}
+                  onChange={(e) => setArbiterAddress(e.target.value)}
+                  placeholder="Opcional: G... (ej. cámara gremial o mediador acordado por ambas partes)"
+                  data-testid="input-arbiter-address"
+                  className="mt-2 min-h-[42px] w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 font-mono text-xs text-[#0F172A] focus:border-[#059669] focus:outline-none"
                 />
               </div>
             </div>
@@ -444,7 +632,10 @@ export default function NewAgreementPage() {
           </div>
 
           {errorMsg && (
-            <div className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-700">
+            <div
+              role="alert"
+              className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-700"
+            >
               {errorMsg}
             </div>
           )}
@@ -453,13 +644,21 @@ export default function NewAgreementPage() {
             <p className="text-xs text-[#64748B]">
               {session ? (
                 <>
-                  Firmarás como contratante con la cuenta{' '}
+                  Originarás como{' '}
+                  <strong>
+                    {initiatorRole === 'provider'
+                      ? 'prestador (fotógrafo)'
+                      : 'contratante'}
+                  </strong>{' '}
+                  con la cuenta{' '}
                   <span className="font-mono font-semibold text-[#0F172A]">
                     {session.address.slice(0, 6)}…{session.address.slice(-4)}
                   </span>
                 </>
               ) : (
-                'Al continuar conectarás tu cuenta Stellar de contratante.'
+                `Al continuar conectarás tu cuenta de ${
+                  initiatorRole === 'provider' ? 'prestador' : 'contratante'
+                }.`
               )}
             </p>
 
@@ -469,15 +668,31 @@ export default function NewAgreementPage() {
               data-testid="submit-create-agreement-btn"
               className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg bg-[#059669] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#047857] disabled:opacity-60"
             >
-              {!session && <Wallet className="h-4 w-4" />}
+              {!session && <Wallet className="h-4 w-4 shrink-0" />}
               {submitting
                 ? 'Generando acuerdo y enlace...'
-                : 'Crear acuerdo y generar enlace'}
-              <ArrowRight className="h-4 w-4" />
+                : initiatorRole === 'provider'
+                  ? 'Crear propuesta y enlace para cliente'
+                  : 'Crear acuerdo y enlace para prestador'}
+              <ArrowRight className="h-4 w-4 shrink-0" />
             </button>
           </div>
         </form>
       </div>
     </div>
+  );
+}
+
+export default function NewAgreementPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="mx-auto max-w-3xl rounded-2xl border border-[#E2E8F0] bg-white p-8 text-center text-sm text-[#64748B]">
+          Cargando formulario de acuerdo...
+        </div>
+      }
+    >
+      <NewAgreementFormContent />
+    </Suspense>
   );
 }

@@ -36,7 +36,7 @@ export default function RootLayout({
       </head>
       <body className="min-h-screen bg-[#F8FAF9] text-[#0F172A]">
         <WalletProvider>
-          <div className="flex min-h-screen flex-col">
+          <div className="flex min-h-screen flex-col overflow-x-clip">
             <TramaHeader />
             <main className="mx-auto w-full max-w-5xl flex-1 px-4 py-6 sm:px-6 lg:py-10">
               {children}

@@ -91,29 +91,33 @@ export default async function HomePage() {
           cuando se valida la presencia en terreno y la entrega acordada.
         </p>
 
-        <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:items-center">
+        <div className="mt-6 flex flex-col gap-3 sm:flex-row sm:flex-wrap sm:items-center">
           {activeCustodyDemo && (
             <Link
               href={`/acuerdos/${activeCustodyDemo.slug}`}
               data-testid="hero-explore-demo-link"
               className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg border border-[#CBD5E1] bg-white px-5 py-3 text-sm font-semibold text-[#0F172A] transition hover:border-[#059669] hover:bg-[#F8FAF9]"
             >
-              <Eye className="h-4 w-4 text-[#059669]" />
+              <Eye className="h-4 w-4 shrink-0 text-[#059669]" />
               Explorar demo sin conectar cuenta
             </Link>
           )}
           <Link
-            href="/nuevo"
+            href="/nuevo?role=client"
             data-testid="hero-create-agreement-link"
             className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg bg-[#059669] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#047857]"
           >
-            Crear acuerdo interactivo
-            <ArrowRight className="h-4 w-4" />
+            Contratar servicio
+            <ArrowRight className="h-4 w-4 shrink-0" />
           </Link>
-          <span className="inline-flex items-center gap-2 text-xs font-medium text-[#64748B]">
+          <Link
+            href="/nuevo?role=provider"
+            data-testid="hero-provider-proposal-link"
+            className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-5 py-3 text-sm font-semibold text-[#047857] transition hover:bg-[#D1FAE5]"
+          >
             <Camera className="h-4 w-4 shrink-0 text-[#059669]" />
-            Caso activo: Cobertura fotográfica de eventos (2 hitos)
-          </span>
+            Soy Fotógrafo / Prestador: crear propuesta
+          </Link>
         </div>
       </section>
 
@@ -125,7 +129,7 @@ export default async function HomePage() {
         {/* Experience A: Read-Only Public Demo without connecting a wallet */}
         <article
           data-testid="public-demo-experience-a"
-          className="flex flex-col justify-between rounded-2xl border border-[#E2E8F0] bg-white p-6 lg:col-span-7"
+          className="flex min-w-0 flex-col justify-between rounded-2xl border border-[#E2E8F0] bg-white p-5 sm:p-6 lg:col-span-7"
         >
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -260,7 +264,7 @@ export default async function HomePage() {
         {/* Experience B: Interactive Testnet Flow with User's Own Wallet */}
         <article
           data-testid="public-demo-experience-b"
-          className="rounded-2xl border border-[#E2E8F0] bg-white p-6 lg:col-span-5"
+          className="min-w-0 rounded-2xl border border-[#E2E8F0] bg-white p-5 sm:p-6 lg:col-span-5"
         >
           <InteractiveTestnetLauncher />
         </article>
@@ -357,16 +361,15 @@ export default async function HomePage() {
         </div>
       </section>
 
-      {/* Recent & Showcase Agreements Directory */}
-      <section className="rounded-2xl border border-[#E2E8F0] bg-white p-6">
-        <div className="flex items-center justify-between gap-3">
+      {/* Public Showcase Agreements Directory */}
+      <section className="rounded-2xl border border-[#E2E8F0] bg-white p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="font-heading text-lg font-bold text-[#0F172A]">
-              Registro de acuerdos en Stellar Testnet
+              Casos públicos verificables en Stellar Testnet
             </h2>
             <p className="text-xs text-[#64748B]">
-              Explora los casos de demostración de solo lectura o los acuerdos
-              interactivos creados por usuarios.
+              Por privacidad, aquí solo se listan acuerdos públicos de demostración. Los acuerdos creados por usuarios son privados y accesibles únicamente mediante su enlace compartible único.
             </p>
           </div>
           <Link
