@@ -23,7 +23,7 @@ export async function POST(
 
     const { slug } = await context.params;
     const rawBody = await request.text();
-    assertMaxPayloadBytes(rawBody, 16_384);
+    assertMaxPayloadBytes(rawBody, 49_152);
     const body = JSON.parse(rawBody) as {
       action:
         | 'deploy_escrow'
@@ -37,6 +37,10 @@ export async function POST(
         | 'dispute_resolve'
         | 'withdraw_remaining_funds';
       actorAddress: string;
+      pendingDeployPayload?: {
+        func: string;
+        auth: string[];
+      };
       milestoneIndex?: number;
       checkinMode?: 'pin' | 'qr';
       checkinCode?: string;
@@ -61,7 +65,11 @@ export async function POST(
     if (body.action === 'fund_escrow') {
       const prepared = await agreementService.prepareFundingTransaction(
         slug,
-        actorAddress
+        actorAddress,
+        {
+          pendingDeployPayload: body.pendingDeployPayload,
+          clientIp: ip,
+        }
       );
       return NextResponse.json(prepared);
     }

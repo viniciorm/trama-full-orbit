@@ -17,19 +17,22 @@ import {
   OZ_WEBAUTHN_VERIFIER_TESTNET,
 } from '@/adapters/stellar/smart-account-registry';
 import {
-  DomainRuleError,
-  isSmartAccountContractAddress,
-} from '@/core/domain/state-machine';
+  consumeEgressVoucherForUsdcTransfer,
+  enforcePoolAOnboardingGuard,
+  estimateOperationFeeStroops,
+  getLiveSorobanCostRegime,
+  incrementSponsoredAccountMutation,
+  recordSponsoredOperationMetric,
+  type EconomicOperationKind,
+} from '@/adapters/stellar/soroban-economics-guard';
+import { DomainRuleError } from '@/core/domain/state-machine';
 import { db, isDatabaseConfigured } from '@/db';
 import { agreements } from '@/db/schema';
+import type { SponsorshipPoolId } from '@/db/schema';
 
 const DEFAULT_OZ_RELAYER_TESTNET_URL =
   'https://channels.openzeppelin.com/testnet';
-const MAX_RELAYER_FEE_STROOPS =
-  process.env.TRAMA_RELAYER_MAX_INVOKE_FEE_STROOPS?.trim() || '600000000'; // Testnet ceiling on *max* (refundable) fee bid per invocation
-const MAX_RELAYER_DEPLOY_FEE_STROOPS =
-  process.env.TRAMA_RELAYER_MAX_DEPLOY_FEE_STROOPS?.trim() || '600000000'; // Testnet ceiling for OZ Smart Account deploys
-const CHANNEL_POOL_SIZE = 4;
+const CHANNEL_POOL_SIZE = 4; // Channels 0..2: Pool A & B; Channel 3: Dedicated Protected Pool C Vault
 
 const ALLOWED_ESCROW_FUNCTIONS = new Set([
   'fund_escrow',
@@ -64,12 +67,22 @@ const ALLOWED_TW_ESCROW_WASMS = new Set([
 export interface RelayerSubmissionReceipt {
   txHash: string;
   ledger: number;
-  providerUsed: 'openzeppelin-relayer-channels' | 'testnet-channel-pool-fallback';
+  providerUsed:
+    | 'openzeppelin-relayer-channels'
+    | 'testnet-channel-pool-fallback'
+    | 'testnet-pool-c-settlement-vault';
+  poolUsed?: SponsorshipPoolId;
+  estimatedFeeStroops?: string;
   maxFeeBidStroops?: string;
+  inFlightRequiredStroops?: string;
   feeChargedStroops?: string;
+  refundStroops?: string;
+  failoverTriggered?: boolean;
 }
 
 interface ChannelWorker {
+  index: number;
+  poolRole: 'AB' | 'C';
   keypair: StellarSdk.Keypair;
   queue: Promise<unknown>;
   funded: boolean;
@@ -77,7 +90,7 @@ interface ChannelWorker {
 
 let localTestnetChannelPool: ChannelWorker[] | null = null;
 let localPoolInitPromise: Promise<ChannelWorker[]> | null = null;
-let channelRoundRobin = 0;
+let abChannelRoundRobin = 0;
 
 // Short-lived in-flight & replay deduplication cache (keyed by SHA-256 of func+auth)
 const recentSubmissionByDigest = new Map<
@@ -132,16 +145,59 @@ async function readContractWasmHashHex(
   }
 }
 
+function deriveContractIdFromCreateV2(
+  createOp: StellarSdk.xdr.CreateContractArgsV2
+): string {
+  const preimage = createOp.contractIdPreimage;
+  const hashPreimage = StellarSdk.xdr.HashIdPreimage.envelopeTypeContractId(
+    new StellarSdk.xdr.HashIdPreimageContractId({
+      networkId: StellarSdk.hash(Buffer.from(NETWORK_PASSPHRASE, 'utf8')),
+      contractIdPreimage: preimage,
+    })
+  );
+  return StellarSdk.StrKey.encodeContract(
+    StellarSdk.hash(hashPreimage.toXDR())
+  );
+}
+
+function mapToEconomicOperationKind(params: {
+  operationKind: 'smart_account_deploy' | 'contract_invoke';
+  targetContractId: string | null;
+  functionName: string | null;
+}): EconomicOperationKind {
+  if (params.operationKind === 'smart_account_deploy') {
+    return 'smart_account_deploy';
+  }
+  if (params.targetContractId === USDC_SAC) {
+    return 'usdc_egress_transfer';
+  }
+  const fn = params.functionName || '';
+  if (ALLOWED_SMART_ACCOUNT_SELF_ADMIN_FUNCTIONS.has(fn)) {
+    return 'self_admin';
+  }
+  if (fn === 'fund_escrow') return 'fund_escrow';
+  if (fn === 'change_milestone_status') return 'milestone_checkin';
+  if (fn === 'approve_milestone' || fn === 'approve_milestones') {
+    return 'milestone_approve';
+  }
+  if (fn === 'approve_and_release_milestones') {
+    return 'milestone_approve_and_release';
+  }
+  if (fn === 'release_funds' || fn === 'release_milestones') {
+    return 'milestone_release';
+  }
+  if (fn === 'dispute_milestone' || fn === 'dispute_milestones') {
+    return 'milestone_dispute';
+  }
+  if (fn === 'resolve_dispute') return 'dispute_resolve';
+  if (fn === 'withdraw_remaining_funds') return 'withdraw_remaining_funds';
+  return 'milestone_evidence';
+}
+
 /**
- * Validates every `{ func, auth }` payload against TRAMA's 11 non-custodial
- * security invariants BEFORE forwarding to OpenZeppelin Relayer Channels or
- * Testnet channel pool fallback.
- *
- * Guarantees:
- * - Zero `sorobanCredentialsSourceAccount` entries (Relayer can NEVER dispose of funds).
- * - Strict contract & function allowlist (Smart Account deploy with pinned OZ v0.8.0 WASM,
- *   official TW Multi-Release V2 escrows, Smart Account self-admin, or user-signed USDC SAC transfer).
- * - Non-void cryptographic signature present on every Smart Account auth entry.
+ * Validates every `{ func, auth }` payload against TRAMA's non-custodial
+ * security & economic invariants BEFORE forwarding to OpenZeppelin Relayer Channels
+ * or the pool-isolated Testnet fallback.
  */
 export async function validateRelayerFuncAndAuthFirewall(params: {
   funcXdr: string;
@@ -151,7 +207,11 @@ export async function validateRelayerFuncAndAuthFirewall(params: {
   hostFunc: StellarSdk.xdr.HostFunction;
   authEntries: StellarSdk.xdr.SorobanAuthorizationEntry[];
   operationKind: 'smart_account_deploy' | 'contract_invoke';
+  economicKind: EconomicOperationKind;
   targetContractId: string | null;
+  derivedDeployContractId: string | null;
+  matchedAgreementId: string | null;
+  usdcTransferAmountStroops: bigint | null;
   functionName: string | null;
   authorizedSmartAccounts: string[];
 }> {
@@ -173,7 +233,9 @@ export async function validateRelayerFuncAndAuthFirewall(params: {
   }
 
   for (const entry of authEntries) {
-    if ((entry.credentials.type as string) === 'sorobanCredentialsSourceAccount') {
+    if (
+      (entry.credentials.type as string) === 'sorobanCredentialsSourceAccount'
+    ) {
       throw new DomainRuleError(
         'RELAYER_SOURCE_ACCOUNT_AUTH_FORBIDDEN',
         'Operación bloqueada: el Relayer jamás autoriza operaciones con credenciales de sourceAccount.',
@@ -230,13 +292,50 @@ export async function validateRelayerFuncAndAuthFirewall(params: {
       );
     }
 
+    // Verify deterministic salt == sha256(credentialId) to block malformed/spoofed deploys
+    const keyData = Buffer.from(parsedSigner.values[1]);
+    if (keyData.length <= 65 || keyData[0] !== 0x04) {
+      throw new DomainRuleError(
+        'RELAYER_INVALID_P256_KEYDATA',
+        'Datos de llave pública WebAuthn P-256 inválidos en CreateContractV2.',
+        403
+      );
+    }
+    const credIdBytes = keyData.subarray(65);
+    const preimage = createV2.contractIdPreimage;
+    if (preimage.type !== 'contractIdPreimageFromAddress') {
+      throw new DomainRuleError(
+        'RELAYER_DEPLOY_PREIMAGE_INVALID',
+        'Preimage de dirección Smart Account inválido.',
+        403
+      );
+    }
+    const actualSalt = Buffer.from(preimage.fromAddress.salt.toBytes());
+    const expectedSalt = crypto
+      .createHash('sha256')
+      .update(credIdBytes)
+      .digest();
+    if (!actualSalt.equals(expectedSalt)) {
+      throw new DomainRuleError(
+        'RELAYER_DEPLOY_SALT_MISMATCH',
+        'El salt de CreateContractV2 no coincide con SHA-256(credentialId).',
+        403
+      );
+    }
+
+    const derivedDeployContractId = deriveContractIdFromCreateV2(createV2);
+
     return {
       hostFunc,
       authEntries,
       operationKind: 'smart_account_deploy',
+      economicKind: 'smart_account_deploy',
       targetContractId: null,
+      derivedDeployContractId,
+      matchedAgreementId: null,
+      usdcTransferAmountStroops: null,
       functionName: 'create_contract_v2',
-      authorizedSmartAccounts: [],
+      authorizedSmartAccounts: [derivedDeployContractId],
     };
   }
 
@@ -304,8 +403,10 @@ export async function validateRelayerFuncAndAuthFirewall(params: {
   }
 
   const rpc = new StellarSdk.rpc.Server(RPC_URL);
+  let matchedAgreementId: string | null = null;
+  let usdcTransferAmountStroops: bigint | null = null;
 
-  // Allowlist check 1: User-initiated USDC SAC transfer (only from the authenticated signer itself)
+  // Allowlist check 1: User-initiated USDC SAC transfer (only from the authenticated signer itself, amount > 0)
   if (targetContractId === USDC_SAC) {
     if (functionName !== 'transfer') {
       throw new DomainRuleError(
@@ -326,8 +427,29 @@ export async function validateRelayerFuncAndAuthFirewall(params: {
         403
       );
     }
+    try {
+      usdcTransferAmountStroops = BigInt(
+        StellarSdk.scValToNative(callArgs[2]).toString()
+      );
+    } catch {
+      usdcTransferAmountStroops = 0n;
+    }
+    if (usdcTransferAmountStroops <= 0n) {
+      throw new DomainRuleError(
+        'RELAYER_SAC_ZERO_AMOUNT_FORBIDDEN',
+        'Transferencia USDC de monto cero o negativo bloqueada por política anti-abuso.',
+        403
+      );
+    }
+    if (usdcTransferAmountStroops < 100_000n) {
+      throw new DomainRuleError(
+        'RELAYER_SAC_DUST_AMOUNT_FORBIDDEN',
+        'El retiro patrocinado de USDC requiere un monto mínimo de 0.01 USDC para evitar abuso de gas.',
+        403
+      );
+    }
   } else if (ALLOWED_SMART_ACCOUNT_SELF_ADMIN_FUNCTIONS.has(functionName)) {
-    // Allowlist check 2: Self-administration of the user's own OZ v0.8.0 Smart Account (Rule 1 backup / revocation)
+    // Allowlist check 2: Self-administration of the user's own OZ v0.8.0 Smart Account
     if (!authorizedSmartAccounts.includes(targetContractId)) {
       throw new DomainRuleError(
         'RELAYER_SELF_ADMIN_MISMATCH',
@@ -344,17 +466,22 @@ export async function validateRelayerFuncAndAuthFirewall(params: {
       );
     }
   } else if (ALLOWED_ESCROW_FUNCTIONS.has(functionName)) {
-    // Allowlist check 3: Official Trustless Work Multi-Release V2 escrow contract
-    let isKnownTramaEscrow = false;
+    // Allowlist check 3 (`V2c` closed): Must be an official TW Multi-Release V2 escrow REGISTERED in TRAMA!
     if (isDatabaseConfigured()) {
       const [foundAg] = await db
         .select({ id: agreements.id })
         .from(agreements)
         .where(eq(agreements.escrowContractId, targetContractId))
         .limit(1);
-      isKnownTramaEscrow = Boolean(foundAg);
-    }
-    if (!isKnownTramaEscrow) {
+      if (!foundAg) {
+        throw new DomainRuleError(
+          'RELAYER_EXTERNAL_ESCROW_FORBIDDEN',
+          'El Relayer de TRAMA solo patrocina acuerdos registrados en la plataforma.',
+          403
+        );
+      }
+      matchedAgreementId = foundAg.id;
+    } else {
       const escrowWasm = await readContractWasmHashHex(rpc, targetContractId);
       if (!escrowWasm || !ALLOWED_TW_ESCROW_WASMS.has(escrowWasm)) {
         throw new DomainRuleError(
@@ -372,11 +499,21 @@ export async function validateRelayerFuncAndAuthFirewall(params: {
     );
   }
 
+  const economicKind = mapToEconomicOperationKind({
+    operationKind: 'contract_invoke',
+    targetContractId,
+    functionName,
+  });
+
   return {
     hostFunc,
     authEntries,
     operationKind: 'contract_invoke',
+    economicKind,
     targetContractId,
+    derivedDeployContractId: null,
+    matchedAgreementId,
+    usdcTransferAmountStroops,
     functionName,
     authorizedSmartAccounts,
   };
@@ -407,7 +544,7 @@ async function getOrInitTestnetChannelPool(): Promise<ChannelWorker[]> {
       try {
         const acc = await horizon.loadAccount(kp.publicKey());
         const nativeBal = acc.balances.find((b) => b.asset_type === 'native');
-        funded = Number(nativeBal?.balance || '0') >= 10;
+        funded = Number(nativeBal?.balance || '0') >= 150;
       } catch {
         funded = false;
       }
@@ -417,7 +554,13 @@ async function getOrInitTestnetChannelPool(): Promise<ChannelWorker[]> {
         );
         funded = fb.ok;
       }
-      workers.push({ keypair: kp, queue: Promise.resolve(), funded });
+      workers.push({
+        index: i,
+        poolRole: i === CHANNEL_POOL_SIZE - 1 ? 'C' : 'AB',
+        keypair: kp,
+        queue: Promise.resolve(),
+        funded,
+      });
     }
 
     localTestnetChannelPool = workers;
@@ -430,27 +573,95 @@ async function getOrInitTestnetChannelPool(): Promise<ChannelWorker[]> {
   return localPoolInitPromise;
 }
 
+/**
+ * Queries the live XLM balance (in stroops) of the dedicated `Pool C` Settlement Vault
+ * sponsor account (`worker[3]`) so pre-funding reservations verify real backing capacity.
+ */
+export async function getAvailablePoolCSponsorBalanceStroops(): Promise<bigint> {
+  try {
+    const pool = await getOrInitTestnetChannelPool();
+    const vaultWorker =
+      pool.find((w) => w.poolRole === 'C') || pool[pool.length - 1];
+    const horizon = new StellarSdk.Horizon.Server(HORIZON_URL);
+    const acc = await horizon.loadAccount(vaultWorker.keypair.publicKey());
+    const native = acc.balances.find((b) => b.asset_type === 'native');
+    return BigInt(Math.round(Number(native?.balance || '0') * 1e7));
+  } catch {
+    return 0n;
+  }
+}
+
+/**
+ * Determines whether an OpenZeppelin Relayer Channels error represents a quota,
+ * rate-limit (`HTTP 429`), fee-limit (`FEE_LIMIT_EXCEEDED`), or upstream outage
+ * eligible for immediate automatic failover to TRAMA's pool-isolated fallback.
+ */
+export function isEligibleForRelayerFailover(err: unknown): boolean {
+  if (err instanceof DomainRuleError) {
+    if (err.httpStatus === 429 || err.httpStatus >= 500 || err.httpStatus === 408) {
+      return true;
+    }
+    const upper = `${err.code} ${err.message}`.toUpperCase();
+    if (
+      upper.includes('FEE_LIMIT') ||
+      upper.includes('RATE_LIMIT') ||
+      upper.includes('QUOTA') ||
+      upper.includes('MAX_FEE') ||
+      upper.includes('INSUFFICIENT_BALANCE') ||
+      upper.includes('CHANNEL')
+    ) {
+      return true;
+    }
+    return false;
+  }
+  return true; // Network/fetch timeout errors trigger reconciliation + failover
+}
+
 async function submitViaOpenZeppelinRelayerChannels(params: {
   funcXdr: string;
   authEntriesXdr: string[];
   apiKey: string;
+  baseUrlOverride?: string;
+  fetchImpl?: typeof fetch;
 }): Promise<RelayerSubmissionReceipt> {
-  const baseUrl = resolveOzRelayerBaseUrl();
-  const res = await fetch(baseUrl, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${params.apiKey}`,
-    },
-    body: JSON.stringify({
-      func: params.funcXdr,
-      auth: params.authEntriesXdr,
-    }),
-  });
+  const baseUrl = (params.baseUrlOverride || resolveOzRelayerBaseUrl()).replace(
+    /\/+$/,
+    ''
+  );
+  const fetchFn = params.fetchImpl || fetch;
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 18_000);
+
+  let res: Response;
+  try {
+    res = await fetchFn(baseUrl, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${params.apiKey}`,
+      },
+      body: JSON.stringify({
+        func: params.funcXdr,
+        auth: params.authEntriesXdr,
+      }),
+      signal: controller.signal,
+    });
+  } catch (err) {
+    throw new DomainRuleError(
+      'OZ_RELAYER_NETWORK_TIMEOUT',
+      err instanceof Error
+        ? err.message
+        : 'Timeout de red al contactar OpenZeppelin Relayer Channels.',
+      504
+    );
+  } finally {
+    clearTimeout(timeoutId);
+  }
 
   const body = (await res.json().catch(() => ({}))) as {
     success?: boolean;
     hash?: string;
+    code?: string;
     message?: string;
     error?: string;
     data?: { hash?: string; ledger?: number; status?: string };
@@ -458,17 +669,22 @@ async function submitViaOpenZeppelinRelayerChannels(params: {
 
   const txHash = body.data?.hash || body.hash || '';
   if (!res.ok || body.success === false || !txHash) {
+    const errText = [body.code, body.message, body.error]
+      .filter(Boolean)
+      .join(' · ');
     throw new DomainRuleError(
-      'OZ_RELAYER_REJECTED',
-      body.message ||
-        body.error ||
+      body.code === 'FEE_LIMIT_EXCEEDED'
+        ? 'FEE_LIMIT_EXCEEDED'
+        : 'OZ_RELAYER_REJECTED',
+      errText ||
         `OpenZeppelin Relayer Channels rechazó la operación (HTTP ${res.status}).`,
-      res.status >= 400 && res.status < 500 ? res.status : 502
+      res.status >= 400 && res.status < 600 ? res.status : 502
     );
   }
 
   const rpc = new StellarSdk.rpc.Server(RPC_URL);
   let ledger = body.data?.ledger || 0;
+  let feeChargedStroops: string | undefined;
   if (!ledger) {
     const poll = await rpc.pollTransaction(txHash, { attempts: 25 });
     if (poll.status !== StellarSdk.rpc.Api.GetTransactionStatus.SUCCESS) {
@@ -479,27 +695,61 @@ async function submitViaOpenZeppelinRelayerChannels(params: {
       );
     }
     ledger = poll.ledger;
+    feeChargedStroops = (
+      poll as unknown as { resultXdr?: StellarSdk.xdr.TransactionResult }
+    ).resultXdr?.feeCharged?.toString();
   }
 
   return {
     txHash,
     ledger,
     providerUsed: 'openzeppelin-relayer-channels',
+    feeChargedStroops,
   };
+}
+
+/**
+ * Before retrying via fallback after an ambiguous upstream timeout (`502`/`504`),
+ * checks on-chain whether a `CreateContractV2` already deployed the contract so we
+ * never waste fees or fail with duplicate deployment.
+ */
+async function reconcileAmbiguousCreateBeforeFallback(
+  derivedContractId: string | null
+): Promise<boolean> {
+  if (!derivedContractId) return false;
+  const rpc = new StellarSdk.rpc.Server(RPC_URL);
+  const wasm = await readContractWasmHashHex(rpc, derivedContractId);
+  return wasm === OZ_SMART_ACCOUNT_WASM_V080;
 }
 
 async function submitViaTestnetChannelPoolFallback(params: {
   hostFunc: StellarSdk.xdr.HostFunction;
   authEntries: StellarSdk.xdr.SorobanAuthorizationEntry[];
-  operationKind: 'smart_account_deploy' | 'contract_invoke';
+  economicKind: EconomicOperationKind;
+  pool: SponsorshipPoolId;
+  failoverTriggered?: boolean;
 }): Promise<RelayerSubmissionReceipt> {
-  const feeCap =
-    params.operationKind === 'smart_account_deploy'
-      ? MAX_RELAYER_DEPLOY_FEE_STROOPS
-      : MAX_RELAYER_FEE_STROOPS;
-  const pool = await getOrInitTestnetChannelPool();
-  const worker = pool[channelRoundRobin % pool.length];
-  channelRoundRobin = (channelRoundRobin + 1) % pool.length;
+  const regime = await getLiveSorobanCostRegime();
+  const est = estimateOperationFeeStroops(params.economicKind, regime);
+  const envOverrideCap =
+    params.economicKind === 'smart_account_deploy'
+      ? process.env.TRAMA_RELAYER_MAX_DEPLOY_FEE_STROOPS?.trim()
+      : process.env.TRAMA_RELAYER_MAX_INVOKE_FEE_STROOPS?.trim();
+  const feeCap = envOverrideCap
+    ? BigInt(envOverrideCap)
+    : est.dynamicCeilingStroops;
+
+  const poolWorkers = await getOrInitTestnetChannelPool();
+  let worker: ChannelWorker;
+  if (params.pool === 'C') {
+    worker =
+      poolWorkers.find((w) => w.poolRole === 'C') ||
+      poolWorkers[poolWorkers.length - 1];
+  } else {
+    const abWorkers = poolWorkers.filter((w) => w.poolRole === 'AB');
+    worker = abWorkers[abChannelRoundRobin % abWorkers.length];
+    abChannelRoundRobin = (abChannelRoundRobin + 1) % abWorkers.length;
+  }
 
   const task = worker.queue
     .catch(() => {})
@@ -507,8 +757,11 @@ async function submitViaTestnetChannelPoolFallback(params: {
       const rpc = new StellarSdk.rpc.Server(RPC_URL);
       const channelAcc = await rpc.getAccount(worker.keypair.publicKey());
 
+      const inclusionBaseBid =
+        regime.recommendedInclusionBaseFeeStroops.toString();
+
       const rawTx = new StellarSdk.TransactionBuilder(channelAcc, {
-        fee: '100000',
+        fee: inclusionBaseBid,
         networkPassphrase: NETWORK_PASSPHRASE,
       })
         .addOperation(
@@ -542,13 +795,17 @@ async function submitViaTestnetChannelPoolFallback(params: {
       }
 
       const assembled = StellarSdk.rpc.assembleTransaction(rawTx, sim).build();
-      if (BigInt(assembled.fee) > BigInt(feeCap)) {
+      if (BigInt(assembled.fee) > feeCap) {
         throw new DomainRuleError(
           'RELAYER_FEE_CAP_EXCEEDED',
-          `La comisión total Soroban (${assembled.fee} stroops) excede el máximo de seguridad permitido por operación patrocinada (${feeCap} stroops).`,
+          `La comisión total Soroban (${assembled.fee} stroops) excede el techo dinámico permitido para ${params.economicKind} (${feeCap} stroops).`,
           422
         );
       }
+
+      const declaredResourceFee = BigInt(sim.minResourceFee || '0');
+      const initialValidatorCollect =
+        regime.sorobanInclusionP90Stroops + declaredResourceFee;
 
       assembled.sign(worker.keypair);
 
@@ -583,16 +840,33 @@ async function submitViaTestnetChannelPoolFallback(params: {
       } catch {
         feeChargedStroops = undefined;
       }
+
+      const actualNet = BigInt(
+        feeChargedStroops || est.estimatedNetStroops.toString()
+      );
+      const refundStroops =
+        initialValidatorCollect > actualNet
+          ? (initialValidatorCollect - actualNet).toString()
+          : '0';
+
       console.info(
-        `[relayer] ${sendRes.hash} maxFeeBid=${assembled.fee} feeCharged=${feeChargedStroops ?? 'n/a'}`
+        `[relayer][Pool-${params.pool}] ${sendRes.hash} maxBid=${assembled.fee} netCharged=${actualNet} refund=${refundStroops}`
       );
 
       return {
         txHash: sendRes.hash,
         ledger: poll.ledger,
-        providerUsed: 'testnet-channel-pool-fallback',
+        providerUsed:
+          params.pool === 'C'
+            ? 'testnet-pool-c-settlement-vault'
+            : 'testnet-channel-pool-fallback',
+        poolUsed: params.pool,
+        estimatedFeeStroops: est.estimatedNetStroops.toString(),
         maxFeeBidStroops: assembled.fee,
-        feeChargedStroops,
+        inFlightRequiredStroops: assembled.fee,
+        feeChargedStroops: actualNet.toString(),
+        refundStroops,
+        failoverTriggered: Boolean(params.failoverTriggered),
       };
     });
 
@@ -609,8 +883,60 @@ export class OpenZeppelinRelayerService {
     funcXdr: string;
     authEntriesXdr: string[];
     expectedActorAddress?: string;
+    clientIp?: string | null;
+    hasVerifiedAgreementContext?: boolean;
+    ozFetchOverride?: typeof fetch;
+    ozApiKeyOverride?: string;
+    ozBaseUrlOverride?: string;
   }): Promise<RelayerSubmissionReceipt> {
     const validated = await validateRelayerFuncAndAuthFirewall(params);
+    const regime = await getLiveSorobanCostRegime();
+    const est = estimateOperationFeeStroops(validated.economicKind, regime);
+    const actor =
+      params.expectedActorAddress ||
+      validated.authorizedSmartAccounts[0] ||
+      'unknown';
+
+    // Idempotent check if Smart Account is already deployed on-chain before charging Pool A
+    if (
+      validated.operationKind === 'smart_account_deploy' &&
+      validated.derivedDeployContractId
+    ) {
+      const alreadyLive = await reconcileAmbiguousCreateBeforeFallback(
+        validated.derivedDeployContractId
+      );
+      if (alreadyLive) {
+        return {
+          txHash: 'ALREADY_DEPLOYED_ONCHAIN',
+          ledger: 0,
+          providerUsed: 'testnet-channel-pool-fallback',
+          poolUsed: 'A',
+          feeChargedStroops: '0',
+        };
+      }
+    }
+
+    // Enforce Pool A / Pool B anti-abuse & quota guards BEFORE execution
+    if (
+      validated.economicKind === 'smart_account_deploy' ||
+      validated.economicKind === 'self_admin'
+    ) {
+      await enforcePoolAOnboardingGuard({
+        operationKind: validated.economicKind,
+        actorAddress: actor,
+        clientIp: params.clientIp,
+        hasVerifiedAgreementContext: params.hasVerifiedAgreementContext,
+        regime,
+      });
+    } else if (
+      validated.economicKind === 'usdc_egress_transfer' &&
+      validated.usdcTransferAmountStroops !== null
+    ) {
+      await consumeEgressVoucherForUsdcTransfer({
+        contractId: actor,
+        amountStroops: validated.usdcTransferAmountStroops,
+      });
+    }
 
     const payloadDigest = crypto
       .createHash('sha256')
@@ -630,32 +956,93 @@ export class OpenZeppelinRelayerService {
     }
 
     const executionPromise = (async () => {
-      const ozKey = resolveOzRelayerApiKey();
+      const ozKey = params.ozApiKeyOverride || resolveOzRelayerApiKey();
+      let failoverTriggered = false;
+      let receipt: RelayerSubmissionReceipt | null = null;
+
       if (ozKey) {
         try {
-          return await submitViaOpenZeppelinRelayerChannels({
+          receipt = await submitViaOpenZeppelinRelayerChannels({
             funcXdr: params.funcXdr,
             authEntriesXdr: params.authEntriesXdr,
             apiKey: ozKey,
+            baseUrlOverride: params.ozBaseUrlOverride,
+            fetchImpl: params.ozFetchOverride,
           });
+          receipt.poolUsed = est.pool;
         } catch (err) {
-          // Only fall back to audited Testnet pool on transient network/5xx capacity issues,
-          // NEVER when OZ rejected invalid XDR/auth (4xx).
+          if (!isEligibleForRelayerFailover(err)) {
+            throw err;
+          }
+          failoverTriggered = true;
+          console.warn(
+            `[relayer] OpenZeppelin Channels quota/outage (${
+              err instanceof Error ? err.message : String(err)
+            }); failing over safely to Pool ${est.pool}.`
+          );
+
+          // Reconcile on-chain state before fallback on ambiguous network timeouts
           if (
             err instanceof DomainRuleError &&
-            err.httpStatus >= 400 &&
-            err.httpStatus < 500
+            err.httpStatus >= 500 &&
+            validated.operationKind === 'smart_account_deploy' &&
+            (await reconcileAmbiguousCreateBeforeFallback(
+              validated.derivedDeployContractId
+            ))
           ) {
-            throw err;
+            return {
+              txHash: 'ALREADY_DEPLOYED_ONCHAIN',
+              ledger: 0,
+              providerUsed: 'openzeppelin-relayer-channels' as const,
+              poolUsed: 'A' as const,
+              feeChargedStroops: '0',
+              failoverTriggered: false,
+            };
           }
         }
       }
 
-      return submitViaTestnetChannelPoolFallback({
-        hostFunc: validated.hostFunc,
-        authEntries: validated.authEntries,
-        operationKind: validated.operationKind,
-      });
+      if (!receipt) {
+        receipt = await submitViaTestnetChannelPoolFallback({
+          hostFunc: validated.hostFunc,
+          authEntries: validated.authEntries,
+          economicKind: validated.economicKind,
+          pool: est.pool,
+          failoverTriggered,
+        });
+      }
+
+      if (validated.economicKind === 'self_admin') {
+        await incrementSponsoredAccountMutation(actor);
+      }
+
+      if (receipt.txHash && receipt.txHash !== 'ALREADY_DEPLOYED_ONCHAIN') {
+        await recordSponsoredOperationMetric({
+          txHash: receipt.txHash,
+          operationKind: validated.economicKind,
+          agreementId: validated.matchedAgreementId,
+          actorAddress: actor,
+          clientIp: params.clientIp,
+          isNewAccount: validated.economicKind === 'smart_account_deploy',
+          isDispute:
+            validated.economicKind === 'milestone_dispute' ||
+            validated.economicKind === 'dispute_resolve',
+          providerUsed: receipt.providerUsed,
+          estimatedFeeStroops:
+            receipt.estimatedFeeStroops || est.estimatedNetStroops.toString(),
+          declaredMaxFeeStroops:
+            receipt.maxFeeBidStroops || est.dynamicCeilingStroops.toString(),
+          inFlightRequiredStroops:
+            receipt.inFlightRequiredStroops ||
+            receipt.maxFeeBidStroops ||
+            est.dynamicCeilingStroops.toString(),
+          actualNetFeeStroops:
+            receipt.feeChargedStroops || est.estimatedNetStroops.toString(),
+          regime,
+        }).catch(() => {});
+      }
+
+      return receipt;
     })();
 
     recentSubmissionByDigest.set(payloadDigest, {

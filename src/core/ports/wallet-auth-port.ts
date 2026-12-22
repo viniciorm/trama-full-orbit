@@ -3,6 +3,11 @@ export type WalletAuthProviderKind =
   | 'wallets_kit_g'
   | 'testnet_judge_sandbox';
 
+export interface PendingSmartAccountDeployPayload {
+  func: string;
+  auth: string[];
+}
+
 export interface WalletSession {
   address: string;
   accountType: 'classic_g' | 'smart_c';
@@ -11,6 +16,8 @@ export interface WalletSession {
   credentialId?: string;
   contextRuleId?: number;
   backedUp?: boolean;
+  isDeployedOnChain?: boolean;
+  pendingDeployPayload?: PendingSmartAccountDeployPayload | null;
   networkPassphrase: string;
 }
 
@@ -72,4 +79,5 @@ export interface WalletAuthPort {
     expectedAddress: string;
     rpId?: string;
   }): Promise<WebAuthnOffChainProof>;
+  ensureDeployedOnChain?(expectedAddress?: string): Promise<WalletSession>;
 }

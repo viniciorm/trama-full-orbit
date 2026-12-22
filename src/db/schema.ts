@@ -76,6 +76,7 @@ export const agreements = pgTable(
     escrowResolverAddress: text('escrow_resolver_address'),
     escrowProtocolFeeAddress: text('escrow_protocol_fee_address'),
     organizerTokenHash: text('organizer_token_hash'),
+    pendingInitiatorDeployEncrypted: text('pending_initiator_deploy_encrypted'),
     isDemo: boolean('is_demo').notNull().default(false),
     isSandbox: boolean('is_sandbox').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -184,7 +185,64 @@ export const smartAccountCredentials = pgTable('smart_account_credentials', {
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
+export type SponsorshipPoolId = 'A' | 'B' | 'C';
+
+export const sponsorshipLedger = pgTable(
+  'sponsorship_ledger',
+  {
+    id: uuid('id').defaultRandom().primaryKey(),
+    txHash: text('tx_hash').notNull(),
+    pool: text('pool').$type<SponsorshipPoolId>().notNull(),
+    operationType: text('operation_type').notNull(),
+    agreementId: uuid('agreement_id').references(() => agreements.id, {
+      onDelete: 'set null',
+    }),
+    actorAddress: text('actor_address').notNull(),
+    clientIpSubnet: text('client_ip_subnet'),
+    isNewAccount: boolean('is_new_account').notNull().default(false),
+    isRetry: boolean('is_retry').notNull().default(false),
+    isDispute: boolean('is_dispute').notNull().default(false),
+    providerUsed: text('provider_used').notNull(),
+    estimatedFeeStroops: text('estimated_fee_stroops').notNull(),
+    declaredMaxFeeStroops: text('declared_max_fee_stroops').notNull(),
+    inFlightRequiredStroops: text('in_flight_required_stroops').notNull(),
+    actualNetFeeStroops: text('actual_net_fee_stroops').notNull(),
+    refundStroops: text('refund_stroops').notNull().default('0'),
+    estimationDeltaStroops: text('estimation_delta_stroops').notNull().default('0'),
+    rentRatePer1KbStroops: text('rent_rate_per_1kb_stroops').notNull().default('1'),
+    network: text('network').notNull().default('testnet'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [uniqueIndex('sponsorship_ledger_tx_hash_idx').on(table.txHash)]
+);
+
+export const sponsorshipReservations = pgTable('sponsorship_reservations', {
+  agreementId: uuid('agreement_id')
+    .primaryKey()
+    .references(() => agreements.id, { onDelete: 'cascade' }),
+  slug: text('slug').notNull(),
+  pendingMilestonesCount: integer('pending_milestones_count').notNull().default(2),
+  reservedStroops: text('reserved_stroops').notNull(),
+  consumedStroops: text('consumed_stroops').notNull().default('0'),
+  rentRateSnapshotStroops: text('rent_rate_snapshot_stroops').notNull(),
+  status: text('status')
+    .$type<'active' | 'settled' | 'released'>()
+    .notNull()
+    .default('active'),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const egressVouchers = pgTable('egress_vouchers', {
+  contractId: text('contract_id').primaryKey(),
+  remainingTransfers: integer('remaining_transfers').notNull().default(0),
+  totalGranted: integer('total_granted').notNull().default(0),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
 export type AgreementRow = typeof agreements.$inferSelect;
 export type MilestoneRow = typeof milestones.$inferSelect;
 export type EvidenceRecordRow = typeof evidenceRecords.$inferSelect;
 export type EscrowTransactionRow = typeof escrowTransactions.$inferSelect;
+export type SponsorshipLedgerRow = typeof sponsorshipLedger.$inferSelect;
+export type SponsorshipReservationRow = typeof sponsorshipReservations.$inferSelect;

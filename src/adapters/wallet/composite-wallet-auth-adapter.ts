@@ -94,6 +94,16 @@ export class CompositeWalletAuthAdapter implements WalletAuthPort {
     return this.passkeyAdapter.signWebAuthnChallenge(params);
   }
 
+  async ensureDeployedOnChain(expectedAddress?: string): Promise<WalletSession> {
+    const restored = await this.getRestoredSession();
+    const target = expectedAddress || restored?.address || '';
+    if (target.startsWith('C')) {
+      return this.passkeyAdapter.ensureDeployedOnChain(target);
+    }
+    if (restored) return restored;
+    throw new Error('No hay sesión activa.');
+  }
+
   async listOnChainRules(contractId: string): Promise<SmartAccountRuleSummary[]> {
     return this.passkeyAdapter.listOnChainRules(contractId);
   }

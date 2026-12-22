@@ -102,11 +102,10 @@ function NewAgreementFormContent() {
     e.preventDefault();
     setErrorMsg(null);
 
-    let activeAddress = session?.address;
-    if (!activeAddress) {
+    let activeSession = session;
+    if (!activeSession) {
       try {
-        const connected = await connect();
-        activeAddress = connected.address;
+        activeSession = await connect();
       } catch (err) {
         if (isWalletModalCancelled(err)) {
           return;
@@ -119,6 +118,7 @@ function NewAgreementFormContent() {
         return;
       }
     }
+    const activeAddress = activeSession.address;
 
     if (m1Num <= 0 || m2Num <= 0) {
       setErrorMsg('Ambos hitos deben tener un monto en USDC mayor que cero.');
@@ -142,6 +142,10 @@ function NewAgreementFormContent() {
           initiatorAddress: activeAddress,
           clientAddress: initiatorRole === 'client' ? activeAddress : undefined,
           arbiterAddress: arbiterAddress.trim() || undefined,
+          pendingDeployPayload:
+            initiatorRole === 'provider' && activeSession.pendingDeployPayload
+              ? activeSession.pendingDeployPayload
+              : undefined,
           milestone1Title,
           milestone1Description,
           milestone1AmountUsdc,

@@ -25,23 +25,66 @@ export function canonicalizeJson(value: unknown): string {
 export interface SaltedCommitment {
   canonicalPayload: string;
   salt: string;
-  commitment: string; // format: "sha256:<64-hex>"
+  /**
+   * Compact on-chain & off-chain commitment format (`s256:<43-char-base64url>`, 48 bytes total,
+   * saving 23 bytes per commitment vs legacy 71-byte `sha256:<64-hex>` while preserving full
+   * 256-bit collision resistance and backward verification compatibility).
+   */
+  commitment: string;
+  legacyHexCommitment: string;
+}
+
+function bytesToBase64UrlCompact(buf: Buffer): string {
+  return buf
+    .toString('base64')
+    .replace(/\+/g, '-')
+    .replace(/\//g, '_')
+    .replace(/=+$/g, '');
+}
+
+function base64UrlCompactToBytes(b64u: string): Buffer | null {
+  if (!/^[A-Za-z0-9_-]{43}$/.test(b64u)) return null;
+  const std = b64u.replace(/-/g, '+').replace(/_/g, '/') + '=';
+  const decoded = Buffer.from(std, 'base64');
+  return decoded.length === 32 ? decoded : null;
+}
+
+/**
+ * Normalizes either a compact `s256:<43-char-base64url>` commitment or a legacy
+ * `sha256:<64-hex>` commitment to its canonical 32-byte Buffer (`null` if invalid).
+ */
+export function decodeCommitmentDigestBytes(commitment: string): Buffer | null {
+  const clean = (commitment || '').trim();
+  if (clean.startsWith('s256:')) {
+    return base64UrlCompactToBytes(clean.slice(5));
+  }
+  if (clean.startsWith('sha256:')) {
+    const hex = clean.slice(7);
+    if (!/^[0-9a-fA-F]{64}$/.test(hex)) return null;
+    return Buffer.from(hex.toLowerCase(), 'hex');
+  }
+  return null;
 }
 
 export function createSaltedCommitment(
   payload: Record<string, unknown>,
-  providedSalt?: string
+  providedSalt?: string,
+  options?: { encoding?: 'base64url' | 'hex' }
 ): SaltedCommitment {
   const salt = providedSalt ?? crypto.randomBytes(32).toString('hex');
   const canonicalPayload = canonicalizeJson(payload);
-  const digest = crypto
+  const digestBytes = crypto
     .createHash('sha256')
     .update(`${canonicalPayload}||${salt}`, 'utf8')
-    .digest('hex');
+    .digest();
+  const legacyHexCommitment = `sha256:${digestBytes.toString('hex')}`;
+  const compactCommitment = `s256:${bytesToBase64UrlCompact(digestBytes)}`;
   return {
     canonicalPayload,
     salt,
-    commitment: `sha256:${digest}`,
+    commitment:
+      options?.encoding === 'hex' ? legacyHexCommitment : compactCommitment,
+    legacyHexCommitment,
   };
 }
 
@@ -50,16 +93,34 @@ export function verifySaltedCommitment(
   salt: string,
   expectedCommitment: string
 ): boolean {
-  const digest = crypto
+  const expectedBytes = decodeCommitmentDigestBytes(expectedCommitment);
+  if (!expectedBytes) return false;
+  const actualBytes = crypto
     .createHash('sha256')
     .update(`${canonicalPayload}||${salt}`, 'utf8')
-    .digest('hex');
-  const actual = `sha256:${digest}`;
-  if (actual.length !== expectedCommitment.length) return false;
-  return crypto.timingSafeEqual(
-    Buffer.from(actual, 'utf8'),
-    Buffer.from(expectedCommitment, 'utf8')
-  );
+    .digest();
+  if (actualBytes.length !== expectedBytes.length) return false;
+  return crypto.timingSafeEqual(actualBytes, expectedBytes);
+}
+
+/**
+ * Compacts human-readable strings stored in Soroban `Escrow` persistent storage
+ * while keeping them clean, readable, and valid UTF-8 in Trustless Work Viewer.
+ * Full rich descriptions always remain stored off-chain in PostgreSQL.
+ */
+export function compactOnChainLabel(input: string, maxUtf8Bytes = 40): string {
+  const normalized = (input || '').replace(/\s+/g, ' ').trim();
+  if (!normalized) return 'TRAMA';
+  const buf = Buffer.from(normalized, 'utf8');
+  if (buf.length <= maxUtf8Bytes) return normalized;
+  // Ellipsis `…` is 3 bytes in UTF-8 (0xE2 0x80 0xA6)
+  const ellipsisBytes = Buffer.byteLength('…', 'utf8');
+  const maxPrefixBytes = Math.max(1, maxUtf8Bytes - ellipsisBytes);
+  let out = normalized;
+  while (Buffer.from(out, 'utf8').length > maxPrefixBytes && out.length > 1) {
+    out = out.slice(0, -1);
+  }
+  return `${out.trimEnd()}…`;
 }
 
 export function generateCheckinPin(): {
@@ -123,7 +184,8 @@ type ServerSecretPurpose =
   | 'checkin-pin'
   | 'challenge-hmac'
   | 'prepare-token-hmac'
-  | 'accept-challenge-hmac';
+  | 'accept-challenge-hmac'
+  | 'pending-deploy-payload';
 
 function resolveMasterServerSecret(): string {
   const explicit = process.env.TRAMA_PIN_ENCRYPTION_SECRET?.trim() || '';
@@ -210,6 +272,9 @@ export function decryptCheckinPinAtRest(storedValue: string): string {
   const isV2 = storedValue.startsWith(PIN_CIPHER_V2_PREFIX);
   const isV1 = storedValue.startsWith(PIN_CIPHER_PREFIX);
   if (!isV2 && !isV1) {
+    if (storedValue.startsWith('enc:')) {
+      throw new Error('Cross-purpose ciphertext cannot be decrypted as Check-in PIN.');
+    }
     return storedValue;
   }
   const prefix = isV2 ? PIN_CIPHER_V2_PREFIX : PIN_CIPHER_PREFIX;
@@ -230,6 +295,41 @@ export function decryptCheckinPinAtRest(storedValue: string): string {
     decipher.final(),
   ]);
   return decrypted.toString('utf8');
+}
+
+export function encryptPendingDeployAtRest(plainJson: string): string {
+  const key = derivePurposeKey('pending-deploy-payload');
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const encrypted = Buffer.concat([
+    cipher.update(plainJson, 'utf8'),
+    cipher.final(),
+  ]);
+  const authTag = cipher.getAuthTag();
+  return `enc:deploy:v1:${iv.toString('hex')}:${authTag.toString('hex')}:${encrypted.toString('hex')}`;
+}
+
+export function decryptPendingDeployAtRest(cipherText: string): string {
+  const prefix = 'enc:deploy:v1:';
+  if (!cipherText.startsWith(prefix)) {
+    throw new Error('Invalid encrypted pending deploy payload prefix.');
+  }
+  const parts = cipherText.slice(prefix.length).split(':');
+  if (parts.length !== 3) {
+    throw new Error('Malformed encrypted pending deploy payload.');
+  }
+  const [ivHex, tagHex, encHex] = parts;
+  const key = derivePurposeKey('pending-deploy-payload');
+  const decipher = crypto.createDecipheriv(
+    'aes-256-gcm',
+    key,
+    Buffer.from(ivHex, 'hex')
+  );
+  decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
+  return Buffer.concat([
+    decipher.update(Buffer.from(encHex, 'hex')),
+    decipher.final(),
+  ]).toString('utf8');
 }
 
 export function generateOrganizerAccessToken(): {

@@ -40,6 +40,7 @@ export async function POST(request: NextRequest) {
     const receipt = await ozRelayerService.sponsorAndSubmitFuncAuth({
       funcXdr: body.func,
       authEntriesXdr: Array.isArray(body.auth) ? body.auth : [],
+      clientIp: ip,
     });
 
     return NextResponse.json({
@@ -49,6 +50,9 @@ export async function POST(request: NextRequest) {
         ledger: receipt.ledger,
         status: 'SUCCESS',
         providerUsed: receipt.providerUsed,
+        poolUsed: receipt.poolUsed,
+        feeChargedStroops: receipt.feeChargedStroops,
+        failoverTriggered: Boolean(receipt.failoverTriggered),
       },
     });
   } catch (error) {

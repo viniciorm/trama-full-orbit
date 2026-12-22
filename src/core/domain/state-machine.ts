@@ -544,9 +544,9 @@ export function computeAgreementGuidance(
         'Al llegar al recinto del evento, el prestador valida el código PIN o QR mostrado por el contratante.';
       responsibleRole = 'prestador';
     } else if (m0 && m0.status === 'evidence_submitted') {
-      nextStepTitle = `Aprobar Hito 1 (${m0.amountUsdc} USDC)`;
+      nextStepTitle = `Aprobar cumplimiento y liberar pago del Hito 1 (${m0.amountUsdc} USDC)`;
       nextStepDescription =
-        'Check-in verificado. El contratante debe confirmar y aprobar el primer hito.';
+        'Check-in verificado. El contratante puede aprobar la evidencia y transferir el pago al prestador en una sola firma (o aprobar por separado).';
       responsibleRole = 'contratante';
     } else if (m0 && m0.status === 'approved') {
       nextStepTitle = `Liberar pago parcial del Hito 1 (${m0.amountUsdc} USDC)`;
@@ -559,9 +559,9 @@ export function computeAgreementGuidance(
         'El prestador debe registrar el enlace de entrega y generar la huella verificable SHA-256.';
       responsibleRole = 'prestador';
     } else if (m1 && m1.status === 'evidence_submitted') {
-      nextStepTitle = `Revisar evidencia y aprobar Hito 2 (${m1.amountUsdc} USDC)`;
+      nextStepTitle = `Revisar entrega, aprobar y liberar pago final del Hito 2 (${m1.amountUsdc} USDC)`;
       nextStepDescription =
-        'Entrega registrada con sello SHA-256. El contratante debe revisar y aprobar el segundo hito.';
+        'Entrega registrada con sello SHA-256. El contratante puede aprobar y transferir el saldo restante al prestador en una sola firma (o aprobar por separado).';
       responsibleRole = 'contratante';
     } else if (m1 && m1.status === 'approved') {
       nextStepTitle = `Liberar pago final del Hito 2 (${m1.amountUsdc} USDC)`;

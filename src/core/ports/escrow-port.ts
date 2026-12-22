@@ -42,6 +42,9 @@ export interface ProvisionedEscrowResult {
   deployLedger: number;
   initTxHash?: string;
   initLedger?: number;
+  deployFeeChargedStroops?: string;
+  deployMaxFeeStroops?: string;
+  usedOfficialFactory?: boolean;
   routeUsed: EscrowIntegrationRoute;
 }
 
@@ -51,6 +54,7 @@ export interface PreparedEscrowTx {
   funcXdr?: string;
   authEntriesXdr?: string[];
   expirationLedger?: number;
+  estimatedFeeStroops?: string;
   prepareToken?: string;
   contractId: string;
   /**
@@ -77,6 +81,11 @@ export interface SubmittedEscrowReceipt {
   indexerLagging?: boolean;
   alreadyConfirmedOnChain?: boolean;
   extractedProtocolFeeAddress?: string | null;
+  feeChargedStroops?: string;
+  maxFeeBidStroops?: string;
+  inFlightRequiredStroops?: string;
+  providerUsed?: string;
+  poolUsed?: string;
 }
 
 export interface OfficialIndexerSnapshot {

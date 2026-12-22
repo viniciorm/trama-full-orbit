@@ -8,6 +8,7 @@ import {
   escrowTransactions,
   evidenceRecords,
   milestones,
+  sponsorshipReservations,
   type AgreementRow,
   type EscrowTransactionRow,
   type EvidenceRecordRow,
@@ -25,7 +26,9 @@ import {
   createPrepareOperationToken,
   createSaltedCommitment,
   decryptCheckinPinAtRest,
+  decryptPendingDeployAtRest,
   encryptCheckinPinAtRest,
+  encryptPendingDeployAtRest,
   generateCheckinPin,
   generateOrganizerAccessToken,
   verifyCheckinPin,
@@ -59,13 +62,30 @@ import type {
   EscrowOperationType,
   EscrowPort,
 } from '@/core/ports/escrow-port';
-import type { WebAuthnOffChainProof } from '@/core/ports/wallet-auth-port';
+import type {
+  PendingSmartAccountDeployPayload,
+  WebAuthnOffChainProof,
+} from '@/core/ports/wallet-auth-port';
 import { escrowPortAdapter } from '@/adapters/escrow/hybrid-trustless-work-adapter';
 import { NETWORK_PASSPHRASE } from '@/adapters/escrow/trustless-work-v2-adapter';
+import { getAvailablePoolCSponsorBalanceStroops } from '@/adapters/stellar/oz-relayer-service';
 import {
+  grantEgressVouchersOnSettlement,
+  recordSponsoredOperationMetric,
+  reservePoolCForAgreement,
+} from '@/adapters/stellar/soroban-economics-guard';
+import {
+  ensureSmartAccountDeployedOnChain,
   toBase64Url,
+  verifyPendingSmartAccountDeployPayload,
   verifySmartAccountWebAuthnOffChainProof,
 } from '@/adapters/stellar/smart-account-registry';
+import { inspectTestnetAccount } from '@/adapters/stellar/testnet-account-helper';
+
+const pendingDeployPayloadSchema = z.object({
+  func: z.string().trim().min(10),
+  auth: z.array(z.string().trim()).default([]),
+});
 
 export const createAgreementSchema = z.object({
   title: z.string().trim().min(5).max(160),
@@ -79,6 +99,7 @@ export const createAgreementSchema = z.object({
   initiatorAddress: z.string().trim().optional(),
   clientAddress: z.string().trim().optional(),
   arbiterAddress: z.string().trim().optional(),
+  pendingDeployPayload: pendingDeployPayloadSchema.optional(),
   milestone1Title: z.string().trim().min(4).max(140),
   milestone1Description: z.string().trim().min(6).max(500),
   milestone1AmountUsdc: z.string().trim(),
@@ -152,6 +173,7 @@ function loadStaticShowcaseRows() {
       failedCheckinAttempts: 0,
       checkinLockedUntil: null,
       sponsoredOpsCount: 0,
+      pendingInitiatorDeployEncrypted: null,
       isSandbox: false,
       status: ag.status as AgreementRow['status'],
       organizerTokenHash: null,
@@ -219,7 +241,15 @@ function buildOffChainWebAuthnChallengeBase64Url(params: {
 }
 
 export class AgreementService {
-  constructor(private readonly escrowPort: EscrowPort = escrowPortAdapter) {}
+  private readonly enforceLiveNetworkPrechecks: boolean;
+
+  constructor(
+    private readonly escrowPort: EscrowPort = escrowPortAdapter,
+    options?: { enforceLiveNetworkPrechecks?: boolean }
+  ) {
+    this.enforceLiveNetworkPrechecks =
+      options?.enforceLiveNetworkPrechecks ?? escrowPort === escrowPortAdapter;
+  }
 
   async createAgreement(rawInput: CreateAgreementInput) {
     assertDatabaseAvailableForWrite();
@@ -295,6 +325,26 @@ export class AgreementService {
     const organizerAccess =
       initiatorRole === 'client' ? generateOrganizerAccessToken() : null;
 
+    // Safe Lazy Deploy (`autoSubmit: false`): when a photographer/provider originates a proposal
+    // with an undeployed `C...` Smart Account, verify the deterministic sealed `CreateContractV2`
+    // constructor (0 txs / 0 XLM spent at draft creation!) and encrypt it at rest so it can be
+    // deployed JIT once a real client accepts the proposal.
+    let pendingInitiatorDeployEncrypted: string | null = null;
+    if (
+      initiatorRole === 'provider' &&
+      resolvedProviderAddress &&
+      isSmartAccountContractAddress(resolvedProviderAddress) &&
+      input.pendingDeployPayload
+    ) {
+      verifyPendingSmartAccountDeployPayload(
+        input.pendingDeployPayload,
+        resolvedProviderAddress
+      );
+      pendingInitiatorDeployEncrypted = encryptPendingDeployAtRest(
+        JSON.stringify(input.pendingDeployPayload)
+      );
+    }
+
     const created = await db.transaction(async (tx) => {
       const [agreement] = await tx
         .insert(agreements)
@@ -322,6 +372,7 @@ export class AgreementService {
           checkinPinHash: pinData.pinHash,
           checkinPinSalt: pinData.salt,
           organizerTokenHash: organizerAccess?.tokenHash ?? null,
+          pendingInitiatorDeployEncrypted,
           isDemo: false,
           status: 'awaiting_acceptance',
           escrowIntegrationMode: this.escrowPort.isOfficialSdkConfigured()
@@ -648,6 +699,22 @@ export class AgreementService {
           signerAddress: tx.signerAddress,
           amountUsdc: tx.amountUsdc,
           feeSponsored: tx.feeSponsored,
+          feeChargedStroops:
+            typeof parsedSummary.feeChargedStroops === 'string'
+              ? parsedSummary.feeChargedStroops
+              : null,
+          maxFeeBidStroops:
+            typeof parsedSummary.maxFeeBidStroops === 'string'
+              ? parsedSummary.maxFeeBidStroops
+              : null,
+          providerUsed:
+            typeof parsedSummary.providerUsed === 'string'
+              ? parsedSummary.providerUsed
+              : null,
+          poolUsed:
+            typeof parsedSummary.poolUsed === 'string'
+              ? parsedSummary.poolUsed
+              : null,
           network: tx.network,
           routeUsed:
             typeof parsedSummary.routeUsed === 'string'
@@ -1116,10 +1183,12 @@ export class AgreementService {
     options?: {
       signedChallengeXdr?: string | null;
       webAuthnProof?: WebAuthnOffChainProof | null;
+      pendingDeployPayload?: PendingSmartAccountDeployPayload | null;
       challengeIssuedAt?: number;
       challengeMac?: string;
       expectedOrigin?: string | null;
       expectedRpId?: string | null;
+      clientIp?: string | null;
       requireCryptographicProof?: boolean;
     }
   ) {
@@ -1146,7 +1215,7 @@ export class AgreementService {
     }
 
     // SEC-01: Enforce cryptographic ownership proof on all public HTTP acceptance requests
-    // for BOTH classic G... accounts (SEP-10 signature) AND Smart Accounts C... (WebAuthn P-256 live on-chain signer proof)
+    // for BOTH classic G... accounts (SEP-10 signature) AND Smart Accounts C... (live on-chain or verified lazy constructor)
     if (
       options?.requireCryptographicProof ||
       options?.signedChallengeXdr ||
@@ -1203,6 +1272,7 @@ export class AgreementService {
           smartAccountId: cleanActor,
           expectedChallengeBase64Url,
           proof: options.webAuthnProof,
+          pendingDeployPayload: options.pendingDeployPayload ?? null,
           expectedOrigin: options.expectedOrigin,
           expectedRpId: options.expectedRpId,
         });
@@ -1223,6 +1293,44 @@ export class AgreementService {
     }
 
     const isProviderInitiated = agreement.initiatorRole === 'provider';
+
+    // Safe Lazy Deploy JIT at Acceptance:
+    // - If client initiated and `C_provider` accepts: deploy `C_provider` JIT now so `service_provider`
+    //   is anchored on-chain before funding (prevents front-running and ensures valid receiver).
+    // - If provider initiated (`C_provider` created draft at 0 XLM) and client accepts: deploy
+    //   `C_provider` JIT from its encrypted sealed constructor now, while keeping `C_client` lazy
+    //   until `prepareFundingTransaction` (after confirming USDC balance!).
+    if (!isProviderInitiated && isSmartAccountContractAddress(cleanActor)) {
+      await ensureSmartAccountDeployedOnChain({
+        contractId: cleanActor,
+        pendingDeployPayload: options?.pendingDeployPayload ?? null,
+        clientIp: options?.clientIp,
+        hasVerifiedAgreementContext: true,
+      });
+    } else if (
+      isProviderInitiated &&
+      agreement.providerAddress &&
+      isSmartAccountContractAddress(agreement.providerAddress)
+    ) {
+      let initiatorDeployPayload: PendingSmartAccountDeployPayload | null = null;
+      if (agreement.pendingInitiatorDeployEncrypted) {
+        const decrypted = decryptPendingDeployAtRest(
+          agreement.pendingInitiatorDeployEncrypted
+        );
+        if (decrypted) {
+          initiatorDeployPayload = JSON.parse(
+            decrypted
+          ) as PendingSmartAccountDeployPayload;
+        }
+      }
+      await ensureSmartAccountDeployedOnChain({
+        contractId: agreement.providerAddress,
+        pendingDeployPayload: initiatorDeployPayload,
+        clientIp: options?.clientIp,
+        hasVerifiedAgreementContext: true,
+      });
+    }
+
     const freshOrganizerToken = isProviderInitiated
       ? generateOrganizerAccessToken()
       : null;
@@ -1234,6 +1342,7 @@ export class AgreementService {
           ? {
               clientAddress: cleanActor,
               organizerTokenHash: freshOrganizerToken!.tokenHash,
+              pendingInitiatorDeployEncrypted: null,
               status: 'accepted_awaiting_funding',
               updatedAt: new Date(),
             }
@@ -1343,7 +1452,14 @@ export class AgreementService {
     };
   }
 
-  async prepareFundingTransaction(slug: string, actorAddress: string) {
+  async prepareFundingTransaction(
+    slug: string,
+    actorAddress: string,
+    options?: {
+      pendingDeployPayload?: PendingSmartAccountDeployPayload | null;
+      clientIp?: string | null;
+    }
+  ) {
     const [agreement] = await db
       .select()
       .from(agreements)
@@ -1369,6 +1485,67 @@ export class AgreementService {
         'El acuerdo requiere 2 hitos y prestador confirmado.',
         422
       );
+    }
+
+    if (this.enforceLiveNetworkPrechecks) {
+      // 1. Zero Circular Dependency + V3 Anti-Griefing Check:
+      // Verify `USDC` balance BEFORE deploying `C_client`, reserving `Pool C`, or deploying the escrow!
+      // `inspectTestnetAccount` reads `USDC_SAC.balance(C...)` directly even when `C_client` is still undeployed.
+      const requiredFundingStroops = parseUsdcToStroops(agreement.totalAmountUsdc);
+      const clientReadiness = await inspectTestnetAccount(actorAddress);
+      const availableClientUsdcNum = Number(clientReadiness.usdcBalance);
+      const availableClientUsdcStroops =
+        availableClientUsdcNum > 0 ? parseUsdcToStroops(availableClientUsdcNum) : 0n;
+      if (
+        !clientReadiness.hasUsdcTrustline ||
+        availableClientUsdcStroops < requiredFundingStroops
+      ) {
+        throw new DomainRuleError(
+          'INSUFFICIENT_USDC_BALANCE',
+          `Saldo USDC insuficiente en la cuenta contratante (${clientReadiness.usdcBalance} USDC disponibles; se requieren ${agreement.totalAmountUsdc} USDC) antes de activar la custodia.`,
+          422
+        );
+      }
+
+      // 2. Pool C Protection (*Never-Strand-Funded-Escrow*):
+      // Reserve conservative exit/dispute/release gas capacity in Pool C BEFORE funding!
+      const availablePoolCStroops = await getAvailablePoolCSponsorBalanceStroops();
+      await reservePoolCForAgreement({
+        agreementId: agreement.id,
+        slug: agreement.slug,
+        pendingMilestonesCount: milestoneRows.length,
+        availablePoolCSponsorBalanceStroops: availablePoolCStroops,
+      });
+
+      // 3. Safe Lazy Deploy JIT (`Pool A`):
+      // Deploy `C_client` (and ensure `C_provider` is deployed) only now that real USDC backing & Pool C reserve are confirmed!
+      if (isSmartAccountContractAddress(actorAddress)) {
+        await ensureSmartAccountDeployedOnChain({
+          contractId: actorAddress,
+          pendingDeployPayload: options?.pendingDeployPayload ?? null,
+          clientIp: options?.clientIp,
+          hasVerifiedAgreementContext: true,
+        });
+      }
+      if (isSmartAccountContractAddress(agreement.providerAddress)) {
+        let providerDeployPayload: PendingSmartAccountDeployPayload | null = null;
+        if (agreement.pendingInitiatorDeployEncrypted) {
+          const decrypted = decryptPendingDeployAtRest(
+            agreement.pendingInitiatorDeployEncrypted
+          );
+          if (decrypted) {
+            providerDeployPayload = JSON.parse(
+              decrypted
+            ) as PendingSmartAccountDeployPayload;
+          }
+        }
+        await ensureSmartAccountDeployedOnChain({
+          contractId: agreement.providerAddress,
+          pendingDeployPayload: providerDeployPayload,
+          clientIp: options?.clientIp,
+          hasVerifiedAgreementContext: true,
+        });
+      }
     }
 
     let contractId = agreement.escrowContractId;
@@ -1425,7 +1602,8 @@ export class AgreementService {
         };
       }
 
-      // Secondary path (Smart Accounts C..., custom non-custodial arbiterAddress, or direct Soroban RPC without API key)
+      // Secondary path: 1-tx Official Trustless Work V2 Factory (`tw_new_multi_release_escrow`)
+      // via Soroban RPC direct (supports Smart Accounts C..., mixed G+C, and custom arbiterAddress!)
       const provisioned = await this.escrowPort.ensureEscrowDeployed({
         engagementId: agreement.engagementId,
         slug: agreement.slug,
@@ -1454,6 +1632,22 @@ export class AgreementService {
       contractId = provisioned.contractId;
       activeIntegrationMode = provisioned.routeUsed;
 
+      if (provisioned.deployFeeChargedStroops) {
+        await recordSponsoredOperationMetric({
+          txHash: provisioned.deployTxHash,
+          operationKind: 'deploy_escrow_factory',
+          agreementId: agreement.id,
+          actorAddress: provisioned.adminAddress,
+          clientIp: options?.clientIp,
+          providerUsed: 'trama-admin-tw-v2-factory',
+          declaredMaxFeeStroops:
+            provisioned.deployMaxFeeStroops || provisioned.deployFeeChargedStroops,
+          inFlightRequiredStroops:
+            provisioned.deployMaxFeeStroops || provisioned.deployFeeChargedStroops,
+          actualNetFeeStroops: provisioned.deployFeeChargedStroops,
+        }).catch(() => {});
+      }
+
       await db.transaction(async (tx) => {
         await tx
           .update(agreements)
@@ -1463,6 +1657,8 @@ export class AgreementService {
             escrowAdminAddress: provisioned.adminAddress,
             escrowResolverAddress: provisioned.resolverAddress,
             escrowProtocolFeeAddress: provisioned.protocolFeeAddress,
+            pendingInitiatorDeployEncrypted: null,
+            sponsoredOpsCount: sql`${agreements.sponsoredOpsCount} + 1`,
             updatedAt: new Date(),
           })
           .where(eq(agreements.id, agreement.id));
@@ -1479,9 +1675,13 @@ export class AgreementService {
             amountUsdc: null,
             feeSponsored: true,
             receiptSummaryJson: JSON.stringify({
-              step: 'deploy_escrow',
+              step: 'deploy_escrow_factory_v2',
               routeUsed: provisioned.routeUsed,
-              wasm: 'Trustless Work Multi-Release V2',
+              wasm: 'Trustless Work Multi-Release V2 (Official Factory 1-tx)',
+              feeChargedStroops: provisioned.deployFeeChargedStroops ?? null,
+              maxFeeBidStroops: provisioned.deployMaxFeeStroops ?? null,
+              poolUsed: 'B',
+              providerUsed: 'trama-admin-tw-v2-factory',
             }),
           })
           .onConflictDoNothing();
@@ -1747,7 +1947,7 @@ export class AgreementService {
       contractId: agreement.escrowContractId,
       serviceProviderAddress: params.actorAddress,
       milestoneIndex: 1,
-      newStatus: 'evidence_submitted',
+      newStatus: 'delivered',
       evidenceCommitmentHash: commitment.commitment,
       forceDirectSoroban: requiresDirectSorobanRoute(agreement),
     });
@@ -2185,14 +2385,30 @@ export class AgreementService {
 
     assertNotReadOnlyDemo(agreement);
 
-    // SEC-05 (reviewed in Ola 2 Section 4): Per-agreement confirmed sponsored operations cap (40 confirmed ops)
-    // Protects sponsor/relayer treasury from infinite loops while accommodating multi-milestone agreements,
-    // retries, disputes, and remaining-funds withdrawals without locking out legitimate users.
-    const MAX_SPONSORED_OPS_PER_AGREEMENT = 40;
-    if ((agreement.sponsoredOpsCount ?? 0) >= MAX_SPONSORED_OPS_PER_AGREEMENT) {
+    // SEC-05 + Ola 2.5 Never-Strand-Funded-Escrow Pool B vs Pool C Protection:
+    // - Ordinary pre-settlement operations (`Pool B`: deploy, fund, check-in, evidence, separate approve)
+    //   are capped at 14 confirmed sponsored ops per agreement.
+    // - Settlement & exit operations (`Pool C`: approve+release, release, dispute, resolve, withdraw)
+    //   on a funded escrow are NEVER starved by ordinary Pool B usage (hard safety ceiling 80).
+    const isPoolCExitOperation =
+      params.operationType === 'milestone_approve_and_release' ||
+      params.operationType === 'milestone_release' ||
+      params.operationType === 'milestone_dispute' ||
+      params.operationType === 'dispute_resolve' ||
+      params.operationType === 'withdraw_remaining_funds';
+
+    const MAX_POOL_B_ORDINARY_OPS_PER_AGREEMENT = 14;
+    const MAX_POOL_C_SAFETY_CEILING = 80;
+    const activeOpCap = isPoolCExitOperation
+      ? MAX_POOL_C_SAFETY_CEILING
+      : MAX_POOL_B_ORDINARY_OPS_PER_AGREEMENT;
+
+    if ((agreement.sponsoredOpsCount ?? 0) >= activeOpCap) {
       throw new DomainRuleError(
         'AGREEMENT_SPONSORSHIP_LIMIT_REACHED',
-        'Este acuerdo alcanzó el límite máximo de operaciones patrocinadas permitidas en Testnet.',
+        isPoolCExitOperation
+          ? 'Se alcanzó el límite máximo de operaciones patrocinadas de seguridad en este acuerdo.'
+          : 'Este acuerdo alcanzó el límite máximo de operaciones patrocinadas ordinarias (Pool B). Las operaciones de liberación, disputa o retiro de fondos (Pool C) continúan habilitadas.',
         429
       );
     }
@@ -2426,6 +2642,9 @@ export class AgreementService {
       }
     }
 
+    let shouldMarkReservationSettled = false;
+    const smartAccountsToGrantVouchers = new Set<string>();
+
     await db.transaction(async (tx) => {
       let txAmountUsdc: string | null = null;
 
@@ -2520,9 +2739,20 @@ export class AgreementService {
             .where(eq(milestones.id, targetM.id));
         }
 
+        if (
+          agreement.providerAddress &&
+          isSmartAccountContractAddress(agreement.providerAddress)
+        ) {
+          smartAccountsToGrantVouchers.add(agreement.providerAddress);
+        }
+
         const otherReleased = milestoneRows
           .filter((m) => m.index !== params.milestoneIndex)
-          .every((m) => m.status === 'released');
+          .every((m) => m.status === 'released' || m.status === 'resolved');
+
+        if (otherReleased) {
+          shouldMarkReservationSettled = true;
+        }
 
         await tx
           .update(agreements)
@@ -2566,6 +2796,24 @@ export class AgreementService {
             })
             .where(eq(milestones.id, targetM.id));
         }
+        if (isSmartAccountContractAddress(agreement.clientAddress)) {
+          smartAccountsToGrantVouchers.add(agreement.clientAddress);
+        }
+        if (
+          agreement.providerAddress &&
+          isSmartAccountContractAddress(agreement.providerAddress)
+        ) {
+          smartAccountsToGrantVouchers.add(agreement.providerAddress);
+        }
+        const otherRemainingUnsettled = milestoneRows.some(
+          (m) =>
+            m.index !== params.milestoneIndex &&
+            m.status !== 'released' &&
+            m.status !== 'resolved'
+        );
+        if (!otherRemainingUnsettled) {
+          shouldMarkReservationSettled = true;
+        }
         const otherRemainingDisputed = milestoneRows.some(
           (m) => m.index !== params.milestoneIndex && m.status === 'disputed'
         );
@@ -2586,6 +2834,16 @@ export class AgreementService {
               .where(eq(milestones.id, m.id));
           }
         }
+        if (isSmartAccountContractAddress(agreement.clientAddress)) {
+          smartAccountsToGrantVouchers.add(agreement.clientAddress);
+        }
+        if (
+          agreement.providerAddress &&
+          isSmartAccountContractAddress(agreement.providerAddress)
+        ) {
+          smartAccountsToGrantVouchers.add(agreement.providerAddress);
+        }
+        shouldMarkReservationSettled = true;
         await tx
           .update(agreements)
           .set({ status: 'cancelled', updatedAt: now })
@@ -2600,6 +2858,13 @@ export class AgreementService {
             updatedAt: new Date(),
           })
           .where(eq(agreements.id, agreement.id));
+      }
+
+      if (shouldMarkReservationSettled) {
+        await tx
+          .update(sponsorshipReservations)
+          .set({ status: 'settled', updatedAt: new Date() })
+          .where(eq(sponsorshipReservations.agreementId, agreement.id));
       }
 
       await tx
@@ -2623,6 +2888,11 @@ export class AgreementService {
             indexerLagging: Boolean(receipt.indexerLagging),
             onChainBalanceAfterUsdc: receipt.onChainBalanceUsdc,
             feeSponsored: receipt.feeSponsored,
+            feeChargedStroops: receipt.feeChargedStroops ?? null,
+            maxFeeBidStroops: receipt.maxFeeBidStroops ?? null,
+            inFlightRequiredStroops: receipt.inFlightRequiredStroops ?? null,
+            providerUsed: receipt.providerUsed ?? null,
+            poolUsed: receipt.poolUsed ?? (isPoolCExitOperation ? 'C' : 'B'),
             protocolFeeRecipient:
               receipt.extractedProtocolFeeAddress ??
               agreement.escrowProtocolFeeAddress ??
@@ -2631,6 +2901,32 @@ export class AgreementService {
         })
         .onConflictDoNothing();
     });
+
+    // Record FeeBump classic G... sponsorship in economic ledger (`{func, auth}` txs are already recorded inside ozRelayerService)
+    if (receipt.feeSponsored && !params.funcXdr && receipt.feeChargedStroops) {
+      await recordSponsoredOperationMetric({
+        txHash: receipt.txHash,
+        operationKind: params.operationType,
+        agreementId: agreement.id,
+        actorAddress: params.actorAddress,
+        isDispute:
+          params.operationType === 'milestone_dispute' ||
+          params.operationType === 'dispute_resolve',
+        providerUsed: receipt.providerUsed || 'trama-optimal-feebump',
+        declaredMaxFeeStroops:
+          receipt.maxFeeBidStroops || receipt.feeChargedStroops,
+        inFlightRequiredStroops:
+          receipt.inFlightRequiredStroops ||
+          receipt.maxFeeBidStroops ||
+          receipt.feeChargedStroops,
+        actualNetFeeStroops: receipt.feeChargedStroops,
+        markAgreementReservationSettled: shouldMarkReservationSettled,
+      }).catch(() => {});
+    }
+
+    for (const cAddr of smartAccountsToGrantVouchers) {
+      await grantEgressVouchersOnSettlement(cAddr, 2).catch(() => {});
+    }
 
     return this.getAgreementPublicView(params.slug, {
       viewerAddress: params.actorAddress,

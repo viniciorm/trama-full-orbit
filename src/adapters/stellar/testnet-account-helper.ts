@@ -27,6 +27,7 @@ export interface TestnetAccountReadiness {
   address: string;
   accountType?: 'classic_g' | 'smart_c';
   existsOnNetwork: boolean;
+  isDeployedOnChain?: boolean;
   xlmBalance: string;
   hasUsdcTrustline: boolean;
   usdcBalance: string;
@@ -71,33 +72,38 @@ export async function inspectTestnetAccount(
 ): Promise<TestnetAccountReadiness> {
   if (isSmartAccountContractAddress(address)) {
     const rpc = new StellarSdk.rpc.Server(RPC_URL);
+    let isDeployed = false;
     try {
       await rpc.getContractData(
         address,
         StellarSdk.xdr.ScVal.scvLedgerKeyContractInstance()
       );
-      const [usdcBalance, xlmBalance] = await Promise.all([
-        readSacTokenBalanceFormatted(rpc, USDC_SAC, address),
-        readSacTokenBalanceFormatted(rpc, NATIVE_XLM_SAC, address),
-      ]);
-      return {
-        address,
-        accountType: 'smart_c',
-        existsOnNetwork: true,
-        xlmBalance,
-        hasUsdcTrustline: true,
-        usdcBalance,
-      };
+      isDeployed = true;
     } catch {
-      return {
-        address,
-        accountType: 'smart_c',
-        existsOnNetwork: false,
-        xlmBalance: '0',
-        hasUsdcTrustline: true,
-        usdcBalance: '0',
-      };
+      isDeployed = false;
     }
+
+    // Read SAC balances regardless of whether `CreateContractV2` has run yet:
+    // Stellar SAC SEP-41 (`CAP-0067`) credits & holds balances at `Balance(Contract(C...))`
+    // even prior to contract deployment, preventing any circular dependency!
+    const [usdcBalance, xlmBalance] = await Promise.all([
+      readSacTokenBalanceFormatted(rpc, USDC_SAC, address).catch(() => '0'),
+      isDeployed
+        ? readSacTokenBalanceFormatted(rpc, NATIVE_XLM_SAC, address).catch(
+            () => '0'
+          )
+        : Promise.resolve('0'),
+    ]);
+
+    return {
+      address,
+      accountType: 'smart_c',
+      existsOnNetwork: isDeployed,
+      isDeployedOnChain: isDeployed,
+      xlmBalance,
+      hasUsdcTrustline: true,
+      usdcBalance,
+    };
   }
 
   const horizon = new StellarSdk.Horizon.Server(HORIZON_URL);
@@ -256,10 +262,10 @@ export async function creditTestnetUsdcFromIsolatedTreasury(
   }
 
   const readiness = await inspectTestnetAccount(recipientAddress);
-  if (!readiness.existsOnNetwork) {
+  if (readiness.accountType !== 'smart_c' && !readiness.existsOnNetwork) {
     throw new DomainRuleError(
       'RECIPIENT_NOT_ACTIVE_ON_TESTNET',
-      'La cuenta receptora aún no está activa en Stellar Testnet.',
+      'La cuenta receptora clásica G... aún no está activa en Stellar Testnet.',
       422
     );
   }

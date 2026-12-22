@@ -41,7 +41,7 @@ function addressAuth(signer: string, contractId: string, fn: string, signed: boo
   });
 }
 
-describe('OpenZeppelin Relayer firewall (non-custodial sponsorship invariants)', () => {
+describe('OpenZeppelin Relayer firewall (non-custodial sponsorship & Ola 2.5 V1..V5 invariants)', () => {
   const smartAccount = StellarSdk.StrKey.encodeContract(Buffer.alloc(32, 0x51));
   const other = StellarSdk.Keypair.random().publicKey();
 
@@ -80,7 +80,7 @@ describe('OpenZeppelin Relayer firewall (non-custodial sponsorship invariants)',
     const func = invokeFunc(USDC_SAC, 'transfer', [
       new StellarSdk.Address(other).toScVal(),
       new StellarSdk.Address(smartAccount).toScVal(),
-      StellarSdk.nativeToScVal(10n, { type: 'i128' }),
+      StellarSdk.nativeToScVal(10_000_000n, { type: 'i128' }),
     ]);
     await expect(
       validateRelayerFuncAndAuthFirewall({
@@ -88,6 +88,32 @@ describe('OpenZeppelin Relayer firewall (non-custodial sponsorship invariants)',
         authEntriesXdr: [addressAuth(smartAccount, USDC_SAC, 'transfer', true).toXDR('base64')],
       })
     ).rejects.toThrow(/remitente/);
+  });
+
+  it('rejects 0-USDC or sub-0.01-USDC dust spam transfers (V2a closed)', async () => {
+    const zeroFunc = invokeFunc(USDC_SAC, 'transfer', [
+      new StellarSdk.Address(smartAccount).toScVal(),
+      new StellarSdk.Address(other).toScVal(),
+      StellarSdk.nativeToScVal(0n, { type: 'i128' }),
+    ]);
+    await expect(
+      validateRelayerFuncAndAuthFirewall({
+        funcXdr: zeroFunc.toXDR('base64'),
+        authEntriesXdr: [addressAuth(smartAccount, USDC_SAC, 'transfer', true).toXDR('base64')],
+      })
+    ).rejects.toThrow(/monto cero/);
+
+    const dustFunc = invokeFunc(USDC_SAC, 'transfer', [
+      new StellarSdk.Address(smartAccount).toScVal(),
+      new StellarSdk.Address(other).toScVal(),
+      StellarSdk.nativeToScVal(500n, { type: 'i128' }), // 0.00005 USDC < 0.01 USDC
+    ]);
+    await expect(
+      validateRelayerFuncAndAuthFirewall({
+        funcXdr: dustFunc.toXDR('base64'),
+        authEntriesXdr: [addressAuth(smartAccount, USDC_SAC, 'transfer', true).toXDR('base64')],
+      })
+    ).rejects.toThrow(/0\.01 USDC/);
   });
 
   it('rejects non-allowlisted functions (e.g. approve on USDC or arbitrary contracts)', async () => {
@@ -113,7 +139,7 @@ describe('OpenZeppelin Relayer firewall (non-custodial sponsorship invariants)',
     const func = invokeFunc(USDC_SAC, 'transfer', [
       new StellarSdk.Address(smartAccount).toScVal(),
       new StellarSdk.Address(other).toScVal(),
-      StellarSdk.nativeToScVal(10n, { type: 'i128' }),
+      StellarSdk.nativeToScVal(10_000_000n, { type: 'i128' }),
     ]);
     const anotherAccount = StellarSdk.StrKey.encodeContract(Buffer.alloc(32, 0x52));
     await expect(
@@ -125,11 +151,11 @@ describe('OpenZeppelin Relayer firewall (non-custodial sponsorship invariants)',
     ).rejects.toThrow(/actor esperado/);
   });
 
-  it('accepts a correctly signed self-transfer of USDC by the Smart Account', async () => {
+  it('accepts a correctly signed >= 0.01 USDC self-transfer by the Smart Account', async () => {
     const func = invokeFunc(USDC_SAC, 'transfer', [
       new StellarSdk.Address(smartAccount).toScVal(),
       new StellarSdk.Address(other).toScVal(),
-      StellarSdk.nativeToScVal(10n, { type: 'i128' }),
+      StellarSdk.nativeToScVal(10_000_000n, { type: 'i128' }),
     ]);
     const res = await validateRelayerFuncAndAuthFirewall({
       funcXdr: func.toXDR('base64'),
@@ -137,6 +163,8 @@ describe('OpenZeppelin Relayer firewall (non-custodial sponsorship invariants)',
       expectedActorAddress: smartAccount,
     });
     expect(res.functionName).toBe('transfer');
+    expect(res.economicKind).toBe('usdc_egress_transfer');
+    expect(res.usdcTransferAmountStroops).toBe(10_000_000n);
     expect(res.authorizedSmartAccounts).toContain(smartAccount);
   });
 });

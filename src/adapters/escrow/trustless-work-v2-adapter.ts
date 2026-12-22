@@ -8,6 +8,14 @@ import {
   getTrustlessWorkViewerUrl,
   resolveConfiguredTramaPlatformFee,
 } from '@/core/domain/fees';
+import { compactOnChainLabel } from '@/core/domain/hashing';
+import {
+  buildOptimalFeeBumpTransaction,
+  estimateOperationFeeStroops,
+  getLiveSorobanCostRegime,
+  recordSponsoredOperationMetric,
+  type EconomicOperationKind,
+} from '@/adapters/stellar/soroban-economics-guard';
 import {
   DomainRuleError,
   formatStroopsToUsdc,
@@ -486,10 +494,20 @@ async function getTwMultiReleaseV2Spec(
   return existing;
 }
 
+const contractInstanceWasmCache = new Map<string, string>();
+
+export const TW_MR_V2_FACTORY_TESTNET =
+  process.env.TW_V2_FACTORY_CONTRACT_ID?.trim() ||
+  'CCDDHX3DIEMW7LPXYSJ5QDNCRDGH7POPWT5FTKJY65KUMT5IYJUKNG4W';
+
 async function resolveContractInstanceSpec(
   rpc: StellarSdk.rpc.Server,
   contractId: string
 ): Promise<StellarSdk.contract.Spec> {
+  const cachedHex = contractInstanceWasmCache.get(contractId);
+  if (cachedHex) {
+    return getTwMultiReleaseV2Spec(rpc, cachedHex);
+  }
   try {
     const instanceEntry = await rpc.getContractData(
       contractId,
@@ -515,7 +533,9 @@ async function resolveContractInstanceSpec(
         ? (wasmField as { toBytes: () => Uint8Array }).toBytes()
         : (wasmField as Uint8Array | Buffer | undefined);
     if (rawBytes) {
-      return getTwMultiReleaseV2Spec(rpc, Buffer.from(rawBytes).toString('hex'));
+      const hex = Buffer.from(rawBytes).toString('hex').toLowerCase();
+      contractInstanceWasmCache.set(contractId, hex);
+      return getTwMultiReleaseV2Spec(rpc, hex);
     }
   } catch {
     // Fallback to configured default WASM hash
@@ -665,6 +685,7 @@ async function submitAndConfirmRpc(
   txHash: string;
   ledger: number;
   returnValue?: StellarSdk.xdr.ScVal;
+  feeChargedStroops?: string;
 }> {
   let sendRes = await rpc.sendTransaction(signedTx);
   for (let i = 0; sendRes.status === 'TRY_AGAIN_LATER' && i < 5; i++) {
@@ -688,10 +709,15 @@ async function submitAndConfirmRpc(
     );
   }
 
+  const feeChargedStroops = (
+    poll as unknown as { resultXdr?: StellarSdk.xdr.TransactionResult }
+  ).resultXdr?.feeCharged?.toString();
+
   return {
     txHash: sendRes.hash,
     ledger: poll.ledger,
     returnValue: poll.returnValue,
+    feeChargedStroops,
   };
 }
 
@@ -826,11 +852,12 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
   async ensureEscrowDeployed(
     input: ProvisionEscrowInput
   ): Promise<ProvisionedEscrowResult> {
-    const [clientCheck, providerCheck, infra, spec] = await Promise.all([
+    const [clientCheck, providerCheck, infra, spec, regime] = await Promise.all([
       inspectTestnetAccount(input.clientAddress),
       inspectTestnetAccount(input.providerAddress),
       getOrBootstrapTramaRoleInfra(),
-      getTwMultiReleaseV2Spec(this.rpc),
+      getTwMultiReleaseV2Spec(this.rpc, TW_MR_V2_LATEST_WASM_HASH),
+      getLiveSorobanCostRegime(),
     ]);
 
     if (!clientCheck.existsOnNetwork || !clientCheck.hasUsdcTrustline) {
@@ -840,6 +867,24 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
         422
       );
     }
+
+    // Vector V3 closed: Verify the client holds the full required USDC balance BEFORE
+    // spending any treasury gas deploying an escrow contract (for BOTH G... and C... accounts!)
+    const requiredTotalStroops = input.milestones.reduce(
+      (sum, m) => sum + parseUsdcToStroops(m.amountUsdc),
+      0n
+    );
+    const availableClientUsdcStroops = parseUsdcToStroops(
+      Number(clientCheck.usdcBalance || '0')
+    );
+    if (availableClientUsdcStroops < requiredTotalStroops) {
+      throw new DomainRuleError(
+        'INSUFFICIENT_USDC_BALANCE',
+        `Saldo USDC insuficiente para activar custodia (${clientCheck.usdcBalance} USDC disponibles vs ${(Number(requiredTotalStroops) / 1e7).toFixed(2)} USDC requeridos).`,
+        422
+      );
+    }
+
     if (!providerCheck.existsOnNetwork || !providerCheck.hasUsdcTrustline) {
       throw new DomainRuleError(
         'PROVIDER_TRUSTLINE_MISSING',
@@ -870,45 +915,9 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
     const feeConfig = resolveConfiguredTramaPlatformFee();
     const platformFeeBps = input.platformFeeBps ?? feeConfig.bps;
 
-    const adminKp = StellarSdk.Keypair.fromSecret(infra.adminSecret);
-    const adminAcc = await this.rpc.getAccount(adminKp.publicKey());
-
-    const deployOp = StellarSdk.Operation.createCustomContract({
-      address: new StellarSdk.Address(adminKp.publicKey()),
-      wasmHash: Buffer.from(TW_MR_V2_WASM_HASH, 'hex'),
-      salt: crypto.randomBytes(32),
-      constructorArgs: [
-        new StellarSdk.Address(adminKp.publicKey()).toScVal(),
-        StellarSdk.xdr.ScVal.scvBytes(Buffer.from(TW_MR_V2_WASM_HASH, 'hex')),
-      ],
-    });
-
-    let deployTx = new StellarSdk.TransactionBuilder(adminAcc, {
-      fee: '100000',
-      networkPassphrase: NETWORK_PASSPHRASE,
-    })
-      .addOperation(deployOp)
-      .setTimeout(60)
-      .build();
-
-    deployTx = await this.rpc.prepareTransaction(deployTx);
-    deployTx.sign(adminKp);
-    const deployReceipt = await submitAndConfirmRpc(
-      this.rpc,
-      deployTx,
-      'deploy_escrow'
-    );
-
-    if (!deployReceipt.returnValue) {
-      throw new Error('Deploy transaction returned no contract address.');
-    }
-    const contractId = StellarSdk.Address.fromScVal(
-      deployReceipt.returnValue
-    ).toString();
-
     const escrowProperties = {
-      engagement_id: truncateUtf8Bytes(input.engagementId, 96),
-      title: truncateUtf8Bytes(input.title, 90),
+      engagement_id: truncateUtf8Bytes(input.engagementId, 64),
+      title: compactOnChainLabel(input.title, 42),
       description: input.agreementCommitmentHash,
       platform_fee: platformFeeBps,
       receiver_memo: 0,
@@ -925,9 +934,9 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
         address: USDC_SAC,
       },
       milestones: input.milestones.map((m) => ({
-        description: truncateUtf8Bytes(
+        description: compactOnChainLabel(
           m.description || `Hito ${m.index + 1}`,
-          90
+          38
         ),
         status: 'pending',
         evidence: '',
@@ -947,27 +956,137 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
       })),
     };
 
-    const adminAcc2 = await this.rpc.getAccount(adminKp.publicKey());
-    const contract = new StellarSdk.Contract(contractId);
+    const adminKp = StellarSdk.Keypair.fromSecret(infra.adminSecret);
+    const adminAcc = await this.rpc.getAccount(adminKp.publicKey());
     const initArgs = spec.funcArgsToScVals('initialize_escrow', {
       escrow_properties: escrowProperties,
     });
 
-    let initTx = new StellarSdk.TransactionBuilder(adminAcc2, {
-      fee: '100000',
+    // Verify official Trustless Work V2 Factory provenance on-chain before 1-tx atomic invocation
+    const factoryContractId = TW_MR_V2_FACTORY_TESTNET;
+    const factoryInst = await this.rpc.getContractData(
+      factoryContractId,
+      StellarSdk.xdr.ScVal.scvLedgerKeyContractInstance()
+    );
+    const rawFactoryExec = (
+      factoryInst.val as unknown as {
+        contractData?: {
+          val?: {
+            instance?: {
+              executable?: {
+                wasmHash?: { toBytes?: () => Uint8Array } | Uint8Array | Buffer;
+              };
+            };
+          };
+        };
+      }
+    ).contractData?.val?.instance?.executable?.wasmHash;
+    const factoryBytes =
+      rawFactoryExec &&
+      typeof (rawFactoryExec as { toBytes?: () => Uint8Array }).toBytes ===
+        'function'
+        ? (rawFactoryExec as { toBytes: () => Uint8Array }).toBytes()
+        : (rawFactoryExec as Uint8Array | Buffer | undefined);
+    const factoryWasmHex = factoryBytes
+      ? Buffer.from(factoryBytes).toString('hex').toLowerCase()
+      : '';
+
+    if (
+      factoryWasmHex !== TW_MR_V2_LATEST_WASM_HASH.toLowerCase() &&
+      factoryWasmHex !== TW_MR_V2_LEGACY_WASM_HASH.toLowerCase()
+    ) {
+      throw new DomainRuleError(
+        'UNVERIFIED_TW_FACTORY_WASM',
+        `El contrato Factory configurado (${factoryContractId}) no coincide con el WASM oficial de Trustless Work V2.`,
+        403
+      );
+    }
+
+    const escrowWasmBytes = Buffer.from(factoryWasmHex, 'hex');
+    const factoryContract = new StellarSdk.Contract(factoryContractId);
+    const inclusionBid = regime.recommendedInclusionBaseFeeStroops.toString();
+
+    const factoryCallTx = new StellarSdk.TransactionBuilder(adminAcc, {
+      fee: inclusionBid,
       networkPassphrase: NETWORK_PASSPHRASE,
     })
-      .addOperation(contract.call('initialize_escrow', ...initArgs))
-      .setTimeout(60)
+      .addOperation(
+        factoryContract.call(
+          'tw_new_multi_release_escrow',
+          new StellarSdk.Address(adminKp.publicKey()).toScVal(),
+          StellarSdk.xdr.ScVal.scvBytes(escrowWasmBytes),
+          StellarSdk.xdr.ScVal.scvBytes(crypto.randomBytes(32)),
+          StellarSdk.xdr.ScVal.scvSymbol('initialize_escrow'),
+          StellarSdk.xdr.ScVal.scvVec(initArgs),
+          StellarSdk.xdr.ScVal.scvVec([
+            new StellarSdk.Address(adminKp.publicKey()).toScVal(),
+            StellarSdk.xdr.ScVal.scvBytes(escrowWasmBytes),
+          ])
+        )
+      )
+      .setTimeout(90)
       .build();
 
-    initTx = await this.rpc.prepareTransaction(initTx);
-    initTx.sign(adminKp);
-    const initReceipt = await submitAndConfirmRpc(
-      this.rpc,
-      initTx,
-      'initialize_escrow'
+    const simFactory = await simulateWithRpcRetry(this.rpc, factoryCallTx);
+    if (StellarSdk.rpc.Api.isSimulationError(simFactory)) {
+      throw new DomainRuleError(
+        'FACTORY_DEPLOY_SIMULATION_FAILED',
+        `La Factory oficial de Trustless Work V2 rechazó la inicialización atómica: ${simFactory.error}`,
+        422
+      );
+    }
+
+    const preparedFactoryTx = StellarSdk.rpc
+      .assembleTransaction(factoryCallTx, simFactory)
+      .build();
+
+    const factoryEst = estimateOperationFeeStroops(
+      'deploy_escrow_factory',
+      regime
     );
+    if (BigInt(preparedFactoryTx.fee) > factoryEst.dynamicCeilingStroops) {
+      throw new DomainRuleError(
+        'FACTORY_DEPLOY_FEE_CAP_EXCEEDED',
+        `La tarifa de despliegue Factory (${preparedFactoryTx.fee} stroops) excede el techo dinámico de seguridad (${factoryEst.dynamicCeilingStroops} stroops).`,
+        422
+      );
+    }
+
+    preparedFactoryTx.sign(adminKp);
+    const factoryReceipt = await submitAndConfirmRpc(
+      this.rpc,
+      preparedFactoryTx,
+      'deploy_escrow_factory_v2'
+    );
+
+    if (
+      !factoryReceipt.returnValue ||
+      factoryReceipt.returnValue.type !== 'scvVec' ||
+      !factoryReceipt.returnValue.vec ||
+      factoryReceipt.returnValue.vec.length < 1
+    ) {
+      throw new Error(
+        'Official Trustless Work V2 Factory returned no deployed contract address.'
+      );
+    }
+
+    const contractId = StellarSdk.Address.fromScVal(
+      factoryReceipt.returnValue.vec[0]
+    ).toString();
+    contractInstanceWasmCache.set(contractId, factoryWasmHex);
+
+    await recordSponsoredOperationMetric({
+      txHash: factoryReceipt.txHash,
+      operationKind: 'deploy_escrow_factory',
+      actorAddress: input.clientAddress,
+      providerUsed: 'trama-admin-factory-v2-1tx',
+      estimatedFeeStroops: simFactory.minResourceFee || '0',
+      declaredMaxFeeStroops: preparedFactoryTx.fee,
+      inFlightRequiredStroops: preparedFactoryTx.fee,
+      actualNetFeeStroops:
+        factoryReceipt.feeChargedStroops || simFactory.minResourceFee || '0',
+      regime,
+    }).catch(() => {});
 
     let knownProtocolFeeAddress: string | null = null;
     try {
@@ -981,10 +1100,11 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
       adminAddress: infra.adminPublic,
       resolverAddress: designatedResolver,
       protocolFeeAddress: knownProtocolFeeAddress,
-      deployTxHash: deployReceipt.txHash,
-      deployLedger: deployReceipt.ledger,
-      initTxHash: initReceipt.txHash,
-      initLedger: initReceipt.ledger,
+      deployTxHash: factoryReceipt.txHash,
+      deployLedger: factoryReceipt.ledger,
+      deployFeeChargedStroops: factoryReceipt.feeChargedStroops,
+      deployMaxFeeStroops: preparedFactoryTx.fee,
+      usedOfficialFactory: true,
       routeUsed: 'soroban-rpc-direct',
     };
   }
@@ -999,7 +1119,7 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
     extractedProtocolFeeAddress?: string | null;
   }): Promise<PreparedEscrowTx> {
     const isSmartAccount = isSmartAccountContractAddress(params.signerAddress);
-    const [spec, signerAcc] = await Promise.all([
+    const [spec, signerAcc, regime] = await Promise.all([
       resolveContractInstanceSpec(this.rpc, params.contractId),
       isSmartAccount
         ? Promise.resolve(
@@ -1009,6 +1129,7 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
             )
           )
         : this.rpc.getAccount(params.signerAddress),
+      getLiveSorobanCostRegime(),
     ]);
 
     const contract = new StellarSdk.Contract(params.contractId);
@@ -1017,7 +1138,7 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
       spec.funcArgsToScVals(params.fnName, params.argsObj ?? {});
 
     const rawTx = new StellarSdk.TransactionBuilder(signerAcc, {
-      fee: '100000',
+      fee: regime.recommendedInclusionBaseFeeStroops.toString(),
       networkPassphrase: NETWORK_PASSPHRASE,
     })
       .addOperation(contract.call(params.fnName, ...scArgs))
@@ -1042,7 +1163,8 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
         unsignedXdr: rawTx.toXDR(),
         funcXdr: invokeOp.func.toXDR('base64'),
         authEntriesXdr: (sim.result?.auth ?? []).map((e) => e.toXDR('base64')),
-        expirationLedger: latestLedger + 60,
+        expirationLedger: latestLedger + 240,
+        estimatedFeeStroops: sim.minResourceFee,
         contractId: params.contractId,
         invocationTargetContractId: params.contractId,
         operationType: params.operationType,
@@ -1056,6 +1178,7 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
     return {
       signingMode: 'classic_tx',
       unsignedXdr: prepared.toXDR(),
+      estimatedFeeStroops: prepared.fee,
       contractId: params.contractId,
       invocationTargetContractId: params.contractId,
       operationType: params.operationType,
@@ -1073,19 +1196,17 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
     const currentEscrow = await this.readRawEscrowStruct(params.contractId);
     const amountStroops = parseUsdcToStroops(params.amountUsdc);
 
-    if (isValidClassicStellarAddress(params.signerAddress)) {
-      const clientCheck = await inspectTestnetAccount(params.signerAddress);
-      if (
-        !clientCheck.hasUsdcTrustline ||
-        Number(clientCheck.usdcBalance) <= 0 ||
-        parseUsdcToStroops(Number(clientCheck.usdcBalance)) < amountStroops
-      ) {
-        throw new DomainRuleError(
-          'INSUFFICIENT_USDC_BALANCE',
-          `Saldo USDC insuficiente en tu billetera (${clientCheck.usdcBalance} USDC disponibles; se requieren ${params.amountUsdc} USDC). Usa el asistente Testnet para obtener USDC de prueba.`,
-          422
-        );
-      }
+    const clientCheck = await inspectTestnetAccount(params.signerAddress);
+    if (
+      !clientCheck.hasUsdcTrustline ||
+      Number(clientCheck.usdcBalance) <= 0 ||
+      parseUsdcToStroops(Number(clientCheck.usdcBalance)) < amountStroops
+    ) {
+      throw new DomainRuleError(
+        'INSUFFICIENT_USDC_BALANCE',
+        `Saldo USDC insuficiente en tu cuenta (${clientCheck.usdcBalance} USDC disponibles; se requieren ${params.amountUsdc} USDC). Usa el asistente Testnet para obtener USDC de prueba.`,
+        422
+      );
     }
 
     return this.buildPreparedSorobanTx({
@@ -1384,6 +1505,11 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
         onChainBalanceUsdc: formatStroopsToUsdc(balanceStroops),
         routeUsed: 'soroban-rpc-direct',
         extractedProtocolFeeAddress: verifiedAuth.extractedProtocolFeeAddress,
+        feeChargedStroops: relayerReceipt.feeChargedStroops,
+        maxFeeBidStroops: relayerReceipt.maxFeeBidStroops,
+        inFlightRequiredStroops: relayerReceipt.inFlightRequiredStroops,
+        providerUsed: relayerReceipt.providerUsed,
+        poolUsed: relayerReceipt.poolUsed,
       };
     }
 
@@ -1425,22 +1551,33 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
     let txToSend: StellarSdk.Transaction | StellarSdk.FeeBumpTransaction =
       verified.parsed;
     let feeSponsored = verified.parsed instanceof StellarSdk.FeeBumpTransaction;
+    let declaredMaxFeeStroops = verified.parsed.fee;
+    let inFlightRequiredStroops = verified.parsed.fee;
+    const mappedEconOp: EconomicOperationKind =
+      (params.operationType === 'deploy_escrow'
+        ? 'deploy_escrow_factory'
+        : params.operationType) || 'milestone_evidence';
 
     if (
       !(verified.parsed instanceof StellarSdk.FeeBumpTransaction) &&
       (await this.shouldSponsorGasForSigner(params.expectedSigner))
     ) {
-      const infra = await getOrBootstrapTramaRoleInfra();
+      const [infra, regime] = await Promise.all([
+        getOrBootstrapTramaRoleInfra(),
+        getLiveSorobanCostRegime(),
+      ]);
       const sponsorKp = StellarSdk.Keypair.fromSecret(infra.adminSecret);
-      const sponsoredHashCandidate = StellarSdk.TransactionBuilder.buildFeeBumpTransaction(
-        sponsorKp,
-        MAX_FEE_BUMP_STROOPS,
-        verified.innerTx,
-        NETWORK_PASSPHRASE
-      );
-      sponsoredHashCandidate.sign(sponsorKp);
-      txToSend = sponsoredHashCandidate;
+      const optimalBump = buildOptimalFeeBumpTransaction({
+        sponsorKeypair: sponsorKp,
+        innerTx: verified.innerTx,
+        networkPassphrase: NETWORK_PASSPHRASE,
+        operationKind: mappedEconOp,
+        regime,
+      });
+      txToSend = optimalBump.feeBumpTx;
       feeSponsored = true;
+      declaredMaxFeeStroops = optimalBump.declaredMaxFeeStroops;
+      inFlightRequiredStroops = optimalBump.inFlightRequiredStroops;
     }
 
     const receipt = await submitAndConfirmRpc(
@@ -1448,6 +1585,22 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
       txToSend,
       params.operationType || 'submit_escrow_operation'
     );
+
+    if (feeSponsored) {
+      await recordSponsoredOperationMetric({
+        txHash: receipt.txHash,
+        operationKind: mappedEconOp,
+        actorAddress: params.expectedSigner,
+        isDispute:
+          mappedEconOp === 'milestone_dispute' ||
+          mappedEconOp === 'dispute_resolve',
+        providerUsed: 'trama-feebump-sponsor',
+        declaredMaxFeeStroops,
+        inFlightRequiredStroops,
+        actualNetFeeStroops: receipt.feeChargedStroops || declaredMaxFeeStroops,
+      }).catch(() => {});
+    }
+
     const balanceStroops = await this.readUsdcContractBalanceStroops(
       params.contractId
     );
@@ -1460,6 +1613,10 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
       onChainBalanceUsdc: formatStroopsToUsdc(balanceStroops),
       routeUsed: 'soroban-rpc-direct',
       extractedProtocolFeeAddress: verified.extractedProtocolFeeAddress,
+      feeChargedStroops: receipt.feeChargedStroops,
+      maxFeeBidStroops: declaredMaxFeeStroops,
+      inFlightRequiredStroops,
+      providerUsed: feeSponsored ? 'trama-feebump-sponsor' : 'user-self-funded',
     };
   }
 

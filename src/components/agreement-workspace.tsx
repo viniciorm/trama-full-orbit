@@ -428,11 +428,10 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
   const handleAcceptAgreement = async () => {
     setErrorMsg(null);
     setSuccessMsg(null);
-    let actor = session?.address;
-    if (!actor) {
+    let activeSession = session;
+    if (!activeSession) {
       try {
-        const connected = await connect();
-        actor = connected.address;
+        activeSession = await connect();
       } catch (err) {
         if (isWalletModalCancelled(err)) {
           return;
@@ -443,6 +442,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
         return;
       }
     }
+    const actor = activeSession.address;
 
     setActionBusy('Preparando confirmación criptográfica de aceptación...');
     try {
@@ -470,6 +470,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
         acceptPayload = {
           counterpartyAddress: actor,
           webAuthnProof,
+          pendingDeployPayload: activeSession.pendingDeployPayload,
           challengeIssuedAt: chalBody.challengeIssuedAt,
           challengeMac: chalBody.challengeMac,
         };
@@ -549,6 +550,10 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
             body: JSON.stringify({
               ...payload,
               actorAddress: session.address,
+              ...(payload.action === 'fund_escrow' &&
+              session.pendingDeployPayload
+                ? { pendingDeployPayload: session.pendingDeployPayload }
+                : {}),
               milestoneIndex,
             }),
           }
@@ -794,6 +799,16 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                 <dd className="text-right text-[#0F172A]">{preSign.networkFee}</dd>
               </div>
             </dl>
+            {(preSign.operationType === 'milestone_approve_and_release' ||
+              preSign.operationType === 'milestone_release') && (
+              <p
+                data-testid="presign-release-funds-warning"
+                className="mt-3 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] p-2.5 text-[11px] font-semibold text-[#047857]"
+              >
+                Importante: Con esta firma estás autorizando la transferencia inmediata de fondos (
+                {preSign.amountUsdc} USDC desde la custodia hacia la cuenta del prestador), no solamente aprobando una evidencia.
+              </p>
+            )}
             <p className="mt-3 rounded-lg bg-[#F8FAF9] p-2 text-[11px] text-[#475569]">
               Red: Stellar Testnet · USDC de prueba sin valor real. TRAMA nunca puede mover tus fondos sin esta autorización.
             </p>
@@ -1698,44 +1713,59 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                     </div>
                   )}
 
-                  {/* Steps 7, 8, 10: Client Approve & Release Actions (1-Signature Combined + 2-Step Option) */}
+                  {/* Steps 7, 8, 10: Client Approve & Release Actions (1-Signature Default + Separate Option Preserved) */}
                   {canClientApprove && (
-                    <div className="mt-5 flex flex-col gap-2.5 sm:flex-row">
+                    <div className="mt-5 space-y-2.5">
                       <button
                         type="button"
                         disabled={Boolean(actionBusy)}
                         onClick={() =>
                           void executeSignedSorobanFlow(
-                            `Aprobando y liberando ${m.amountUsdc} USDC del Hito ${m.index + 1} en una sola firma...`,
-                            `Hito ${m.index + 1} aprobado y pago de ${m.amountUsdc} USDC liberado en una sola operación.`,
+                            `Aprobando cumplimiento y liberando ${m.amountUsdc} USDC del Hito ${m.index + 1} en una sola firma...`,
+                            `Hito ${m.index + 1} aprobado y pago de ${m.amountUsdc} USDC transferido al prestador en una sola firma.`,
                             { action: 'milestone_approve_and_release' },
                             m.index
                           )
                         }
                         data-testid={`approve-and-release-milestone-${m.index}-btn`}
-                        className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-2 rounded-lg bg-[#059669] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#047857] disabled:opacity-60"
+                        className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg bg-[#059669] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#047857] disabled:opacity-60"
                       >
-                        <ShieldCheck className="h-4 w-4" />
-                        Aprobar y liberar {m.amountUsdc} USDC (1 firma)
+                        <ShieldCheck className="h-4 w-4 shrink-0" />
+                        Aprobar cumplimiento y liberar {m.amountUsdc} USDC al prestador (1 firma)
                       </button>
+                      <p className="text-[11px] text-[#475569]">
+                        Esta acción aprueba la evidencia y transfiere de inmediato{' '}
+                        <strong className="tabular-nums text-[#0F172A]">
+                          {m.estimatedNetUsdc || m.amountUsdc} USDC netos
+                        </strong>{' '}
+                        desde la custodia a la cuenta del prestador.
+                      </p>
 
-                      <button
-                        type="button"
-                        disabled={Boolean(actionBusy)}
-                        onClick={() =>
-                          void executeSignedSorobanFlow(
-                            `Registrando aprobación del Hito ${m.index + 1}...`,
-                            `Hito ${m.index + 1} aprobado en Stellar Testnet. Ahora puedes liberar el pago de ${m.amountUsdc} USDC.`,
-                            { action: 'milestone_approve' },
-                            m.index
-                          )
-                        }
-                        data-testid={`approve-milestone-${m.index}-btn`}
-                        className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg border border-[#CBD5E1] bg-white px-4 py-2.5 text-xs font-semibold text-[#0F172A] hover:bg-[#F8FAF9] disabled:opacity-60"
-                      >
-                        <CheckCircle2 className="h-4 w-4 text-[#059669]" />
-                        Solo aprobar hito
-                      </button>
+                      <details className="rounded-lg border border-[#E2E8F0] bg-[#F8FAF9] px-3 py-2 text-xs">
+                        <summary className="cursor-pointer font-semibold text-[#475569]">
+                          Opción en dos pasos: solo aprobar evidencia sin liberar fondos todavía
+                        </summary>
+                        <p className="mt-1.5 text-[11px] text-[#64748B]">
+                          Si deseas dejar constancia de conformidad hoy y autorizar la salida del dinero en un segundo momento, puedes aprobar sin liberar aún:
+                        </p>
+                        <button
+                          type="button"
+                          disabled={Boolean(actionBusy)}
+                          onClick={() =>
+                            void executeSignedSorobanFlow(
+                              `Registrando aprobación del Hito ${m.index + 1} (sin liberar fondos)...`,
+                              `Hito ${m.index + 1} aprobado en Stellar Testnet. Los fondos siguen en custodia hasta que autorices la liberación.`,
+                              { action: 'milestone_approve' },
+                              m.index
+                            )
+                          }
+                          data-testid={`approve-milestone-${m.index}-btn`}
+                          className="mt-2 inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-xs font-semibold text-[#0F172A] hover:bg-[#F8FAF9] disabled:opacity-60"
+                        >
+                          <CheckCircle2 className="h-4 w-4 text-[#059669]" />
+                          Solo aprobar evidencia (mantener {m.amountUsdc} USDC en custodia)
+                        </button>
+                      </details>
                     </div>
                   )}
 

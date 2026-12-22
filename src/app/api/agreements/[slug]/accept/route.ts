@@ -46,11 +46,15 @@ export async function POST(
     });
     const { slug } = await context.params;
     const rawBody = await request.text();
-    assertMaxPayloadBytes(rawBody, 16_384);
+    assertMaxPayloadBytes(rawBody, 49_152);
     const body = JSON.parse(rawBody) as {
       providerAddress?: string;
       counterpartyAddress?: string;
       signedChallengeXdr?: string;
+      pendingDeployPayload?: {
+        func: string;
+        auth: string[];
+      };
       webAuthnProof?: {
         kind: 'webauthn_p256';
         credentialId: string;
@@ -70,6 +74,7 @@ export async function POST(
     const updated = await agreementService.acceptAgreement(slug, actor, {
       signedChallengeXdr: body.signedChallengeXdr,
       webAuthnProof: body.webAuthnProof,
+      pendingDeployPayload: body.pendingDeployPayload,
       challengeIssuedAt: body.challengeIssuedAt,
       challengeMac: body.challengeMac,
       expectedOrigin: originHeader,
@@ -78,6 +83,7 @@ export async function POST(
         request.nextUrl.hostname.endsWith(`.${expectedRpId}`)
           ? expectedRpId
           : request.nextUrl.hostname,
+      clientIp: ip,
       requireCryptographicProof: true,
     });
     return NextResponse.json(updated);

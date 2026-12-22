@@ -67,6 +67,35 @@ export interface LiveOnChainWebAuthnSigner {
   credentialIdBase64Url: string;
 }
 
+export interface PendingSmartAccountDeployPayload {
+  func: string;
+  auth: string[];
+}
+
+export interface VerifiedPendingDeployInfo {
+  contractId: string;
+  credentialIdBytes: Buffer;
+  credentialIdHex: string;
+  credentialIdBase64Url: string;
+  publicKeyBytes: Buffer;
+  publicKeyHex: string;
+}
+
+let registryDirectLedgerReadsCount = 0;
+let registryWasmSimulationsCount = 0;
+
+export function getRegistryRpcCallStats() {
+  return {
+    directGetLedgerEntriesCalls: registryDirectLedgerReadsCount,
+    wasmSimulateTransactionCalls: registryWasmSimulationsCount,
+  };
+}
+
+export function resetRegistryRpcCallStats() {
+  registryDirectLedgerReadsCount = 0;
+  registryWasmSimulationsCount = 0;
+}
+
 function deriveContractIdFromCreateV2(
   createOp: StellarSdk.xdr.CreateContractArgsV2
 ): string {
@@ -290,115 +319,539 @@ export async function verifySmartAccountBirthOnChain(
 
 /**
  * Reads active WebAuthn `ContextRule` signers directly from live Soroban RPC
- * contract state (`get_context_rule(0..12)`). Never trusts local database state.
+ * ledger entries (`getLedgerEntries` on `ContractInstance` -> `NextId`/`NextSignerId`,
+ * followed by 1 batched `getLedgerEntries` on `ContextRuleData(0..NextId-1)` and
+ * `SignerData(0..NextSignerId-1)`).
+ *
+ * Replaces `10x` parallel `simulateTransaction` WASM VM executions with `2` lightweight
+ * direct ledger reads (`0` WASM simulations) while preserving 100% live on-chain truth!
  */
-export async function readLiveSmartAccountWebAuthnSigners(
+export async function readLiveSmartAccountWebAuthnSignersWithState(
   contractId: string
-): Promise<LiveOnChainWebAuthnSigner[]> {
+): Promise<{
+  isDeployedOnChain: boolean;
+  wasmHashHex: string | null;
+  latestLedger: number;
+  signers: LiveOnChainWebAuthnSigner[];
+}> {
   if (!isSmartAccountContractAddress(contractId)) {
-    return [];
+    return {
+      isDeployedOnChain: false,
+      wasmHashHex: null,
+      latestLedger: 0,
+      signers: [],
+    };
   }
-  const rpc = new StellarSdk.rpc.Server(RPC_URL);
-  const latestLedger = (await rpc.getLatestLedger()).sequence;
-  const dummy = new StellarSdk.Account(
-    'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF',
-    '0'
-  );
-  const contract = new StellarSdk.Contract(contractId);
 
-  const ruleChecks = await Promise.all(
-    Array.from({ length: 10 }, (_, ruleId) => ruleId).map(async (ruleId) => {
-      try {
-        const tx = new StellarSdk.TransactionBuilder(dummy, {
-          fee: '100',
-          networkPassphrase: NETWORK_PASSPHRASE,
-        })
-          .addOperation(
-            contract.call(
-              'get_context_rule',
-              StellarSdk.nativeToScVal(ruleId, { type: 'u32' })
-            )
-          )
-          .setTimeout(30)
-          .build();
-
-        const sim = await rpc.simulateTransaction(tx);
-        if (!StellarSdk.rpc.Api.isSimulationSuccess(sim) || !sim.result) {
-          return [];
-        }
-
-        const retval = sim.result.retval;
-        if (retval.type !== 'scvMap') return [];
-        const entries = retval.map ?? [];
-        const fieldMap = new Map<string, StellarSdk.xdr.ScVal>();
-        for (const e of entries) {
-          if (e.key.type === 'scvSymbol') {
-            fieldMap.set(e.key.sym.toString(), e.val);
-          }
-        }
-
-        const nameVal = fieldMap.get('name');
-        const ruleName =
-          nameVal && nameVal.type === 'scvString'
-            ? nameVal.str.toString()
-            : `Rule ${ruleId}`;
-
-        const validUntilVal = fieldMap.get('valid_until');
-        let validUntilLedger: number | null = null;
-        if (validUntilVal && validUntilVal.type === 'scvU32') {
-          validUntilLedger = validUntilVal.u32;
-        }
-        if (validUntilLedger !== null && validUntilLedger < latestLedger) {
-          return []; // Expired context rule
-        }
-
-        const signersVal = fieldMap.get('signers');
-        if (!signersVal || signersVal.type !== 'scvVec') return [];
-
-        const found: LiveOnChainWebAuthnSigner[] = [];
-        for (const sVal of signersVal.vec ?? []) {
-          try {
-            const parsed = parseSignerScVal(sVal);
-            if (
-              parsed.tag === 'External' &&
-              parsed.values[0] === OZ_WEBAUTHN_VERIFIER_TESTNET
-            ) {
-              const keyBytes = Buffer.from(parsed.values[1]);
-              if (
-                keyBytes.length > P256_UNCOMPRESSED_PUBKEY_BYTES &&
-                keyBytes[0] === 0x04
-              ) {
-                const pubKey = keyBytes.subarray(
-                  0,
-                  P256_UNCOMPRESSED_PUBKEY_BYTES
-                );
-                const credId = keyBytes.subarray(P256_UNCOMPRESSED_PUBKEY_BYTES);
-                found.push({
-                  contextRuleId: ruleId,
-                  ruleName,
-                  validUntilLedger,
-                  publicKeyBytes: Buffer.from(pubKey),
-                  publicKeyHex: Buffer.from(pubKey).toString('hex').toLowerCase(),
-                  credentialIdBytes: Buffer.from(credId),
-                  credentialIdHex: Buffer.from(credId)
-                    .toString('hex')
-                    .toLowerCase(),
-                  credentialIdBase64Url: toBase64Url(credId),
-                });
-              }
-            }
-          } catch {
-            // Skip non-WebAuthn signers
-          }
-        }
-        return found;
-      } catch {
-        return [];
-      }
+  const scContractAddr = StellarSdk.Address.fromString(contractId).toScAddress();
+  const instanceKey = StellarSdk.xdr.LedgerKey.contractData(
+    new StellarSdk.xdr.LedgerKeyContractData({
+      contract: scContractAddr,
+      key: StellarSdk.xdr.ScVal.scvLedgerKeyContractInstance(),
+      durability: StellarSdk.xdr.ContractDataDurability.persistent,
     })
   );
 
-  return ruleChecks.flat();
+  registryDirectLedgerReadsCount += 1;
+  const instRpcRes = await fetch(RPC_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 1,
+      method: 'getLedgerEntries',
+      params: { keys: [instanceKey.toXDR('base64')] },
+    }),
+  }).then((r) => r.json());
+
+  const latestLedger = Number(instRpcRes?.result?.latestLedger || 0);
+  const instEntries = instRpcRes?.result?.entries || [];
+  if (instEntries.length === 0) {
+    return {
+      isDeployedOnChain: false,
+      wasmHashHex: null,
+      latestLedger,
+      signers: [],
+    };
+  }
+
+  const instData = StellarSdk.xdr.LedgerEntryData.fromXDR(
+    instEntries[0].xdr,
+    'base64'
+  );
+  if (instData.type !== 'contractData' || instData.contractData.val.type !== 'scvContractInstance') {
+    return {
+      isDeployedOnChain: false,
+      wasmHashHex: null,
+      latestLedger,
+      signers: [],
+    };
+  }
+  const contractInstance = instData.contractData.val.instance;
+  const exec = contractInstance.executable;
+  const wasmHashHex =
+    exec.type === 'contractExecutableWasm'
+      ? Buffer.from(exec.wasmHash.toBytes()).toString('hex').toLowerCase()
+      : null;
+
+  if (wasmHashHex !== OZ_SMART_ACCOUNT_WASM_V080) {
+    return {
+      isDeployedOnChain: true,
+      wasmHashHex,
+      latestLedger,
+      signers: [],
+    };
+  }
+
+  let nextRuleId = 1;
+  let nextSignerId = 1;
+  for (const kv of contractInstance.storage || []) {
+    try {
+      const kNative = StellarSdk.scValToNative(kv.key);
+      if (Array.isArray(kNative) && kNative[0] === 'NextId') {
+        nextRuleId = Math.min(32, Math.max(0, Number(StellarSdk.scValToNative(kv.val))));
+      } else if (Array.isArray(kNative) && kNative[0] === 'NextSignerId') {
+        nextSignerId = Math.min(64, Math.max(0, Number(StellarSdk.scValToNative(kv.val))));
+      }
+    } catch {
+      // Ignore unrelated instance keys
+    }
+  }
+
+  if (nextRuleId === 0 || nextSignerId === 0) {
+    return {
+      isDeployedOnChain: true,
+      wasmHashHex,
+      latestLedger,
+      signers: [],
+    };
+  }
+
+  const batchKeys: Array<{
+    kind: 'rule' | 'signer';
+    id: number;
+    xdrB64: string;
+  }> = [];
+
+  for (let rId = 0; rId < nextRuleId; rId++) {
+    const lk = StellarSdk.xdr.LedgerKey.contractData(
+      new StellarSdk.xdr.LedgerKeyContractData({
+        contract: scContractAddr,
+        key: StellarSdk.xdr.ScVal.scvVec([
+          StellarSdk.xdr.ScVal.scvSymbol('ContextRuleData'),
+          StellarSdk.xdr.ScVal.scvU32(rId),
+        ]),
+        durability: StellarSdk.xdr.ContractDataDurability.persistent,
+      })
+    );
+    batchKeys.push({ kind: 'rule', id: rId, xdrB64: lk.toXDR('base64') });
+  }
+
+  for (let sId = 0; sId < nextSignerId; sId++) {
+    const lk = StellarSdk.xdr.LedgerKey.contractData(
+      new StellarSdk.xdr.LedgerKeyContractData({
+        contract: scContractAddr,
+        key: StellarSdk.xdr.ScVal.scvVec([
+          StellarSdk.xdr.ScVal.scvSymbol('SignerData'),
+          StellarSdk.xdr.ScVal.scvU32(sId),
+        ]),
+        durability: StellarSdk.xdr.ContractDataDurability.persistent,
+      })
+    );
+    batchKeys.push({ kind: 'signer', id: sId, xdrB64: lk.toXDR('base64') });
+  }
+
+  registryDirectLedgerReadsCount += 1;
+  const batchRpcRes = await fetch(RPC_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      jsonrpc: '2.0',
+      id: 2,
+      method: 'getLedgerEntries',
+      params: { keys: batchKeys.map((b) => b.xdrB64) },
+    }),
+  }).then((r) => r.json());
+
+  const currentLedger = Number(batchRpcRes?.result?.latestLedger || latestLedger);
+  const signerById = new Map<
+    number,
+    {
+      publicKeyBytes: Buffer;
+      publicKeyHex: string;
+      credentialIdBytes: Buffer;
+      credentialIdHex: string;
+      credentialIdBase64Url: string;
+    }
+  >();
+  const activeRules: Array<{
+    ruleId: number;
+    ruleName: string;
+    validUntilLedger: number | null;
+    signerIds: number[];
+  }> = [];
+
+  for (const entry of batchRpcRes?.result?.entries || []) {
+    const data = StellarSdk.xdr.LedgerEntryData.fromXDR(entry.xdr, 'base64');
+    if (data.type !== 'contractData') continue;
+    const cd = data.contractData;
+    if (cd.key.type !== 'scvVec' || !cd.key.vec || cd.key.vec.length !== 2) {
+      continue;
+    }
+    const tag =
+      cd.key.vec[0].type === 'scvSymbol' ? cd.key.vec[0].sym.toString() : '';
+    const numId = cd.key.vec[1].type === 'scvU32' ? cd.key.vec[1].u32 : -1;
+    if (numId < 0 || cd.val.type !== 'scvMap') continue;
+
+    const fieldMap = new Map<string, StellarSdk.xdr.ScVal>();
+    for (const me of cd.val.map || []) {
+      if (me.key.type === 'scvSymbol') {
+        fieldMap.set(me.key.sym.toString(), me.val);
+      }
+    }
+
+    if (tag === 'SignerData') {
+      const signerVal = fieldMap.get('signer');
+      if (!signerVal) continue;
+      try {
+        const parsed = parseSignerScVal(signerVal);
+        if (
+          parsed.tag === 'External' &&
+          parsed.values[0] === OZ_WEBAUTHN_VERIFIER_TESTNET
+        ) {
+          const keyBytes = Buffer.from(parsed.values[1]);
+          if (
+            keyBytes.length > P256_UNCOMPRESSED_PUBKEY_BYTES &&
+            keyBytes[0] === 0x04
+          ) {
+            const pubKey = Buffer.from(
+              keyBytes.subarray(0, P256_UNCOMPRESSED_PUBKEY_BYTES)
+            );
+            const credId = Buffer.from(
+              keyBytes.subarray(P256_UNCOMPRESSED_PUBKEY_BYTES)
+            );
+            signerById.set(numId, {
+              publicKeyBytes: pubKey,
+              publicKeyHex: pubKey.toString('hex').toLowerCase(),
+              credentialIdBytes: credId,
+              credentialIdHex: credId.toString('hex').toLowerCase(),
+              credentialIdBase64Url: toBase64Url(credId),
+            });
+          }
+        }
+      } catch {
+        // Ignore non-WebAuthn signer entries
+      }
+    } else if (tag === 'ContextRuleData') {
+      const nameVal = fieldMap.get('name');
+      const ruleName =
+        nameVal && nameVal.type === 'scvString'
+          ? nameVal.str.toString()
+          : `Rule ${numId}`;
+      const validUntilVal = fieldMap.get('valid_until');
+      let validUntilLedger: number | null = null;
+      if (validUntilVal && validUntilVal.type === 'scvU32') {
+        validUntilLedger = validUntilVal.u32;
+      }
+      if (validUntilLedger !== null && validUntilLedger < currentLedger) {
+        continue; // Expired rule
+      }
+      const signerIdsVal = fieldMap.get('signer_ids');
+      const signerIds: number[] = [];
+      if (signerIdsVal && signerIdsVal.type === 'scvVec') {
+        for (const sv of signerIdsVal.vec || []) {
+          if (sv.type === 'scvU32') signerIds.push(sv.u32);
+        }
+      }
+      activeRules.push({
+        ruleId: numId,
+        ruleName,
+        validUntilLedger,
+        signerIds,
+      });
+    }
+  }
+
+  activeRules.sort((a, b) => a.ruleId - b.ruleId);
+  const signers: LiveOnChainWebAuthnSigner[] = [];
+  for (const r of activeRules) {
+    for (const sId of r.signerIds) {
+      const s = signerById.get(sId);
+      if (s) {
+        signers.push({
+          contextRuleId: r.ruleId,
+          ruleName: r.ruleName,
+          validUntilLedger: r.validUntilLedger,
+          ...s,
+        });
+      }
+    }
+  }
+
+  return {
+    isDeployedOnChain: true,
+    wasmHashHex,
+    latestLedger: currentLedger,
+    signers,
+  };
+}
+
+export async function readLiveSmartAccountWebAuthnSigners(
+  contractId: string
+): Promise<LiveOnChainWebAuthnSigner[]> {
+  const res = await readLiveSmartAccountWebAuthnSignersWithState(contractId);
+  return res.signers;
+}
+
+export async function isSmartAccountDeployedOnChain(
+  contractId: string
+): Promise<boolean> {
+  const res = await readLiveSmartAccountWebAuthnSignersWithState(contractId);
+  return res.isDeployedOnChain && res.wasmHashHex === OZ_SMART_ACCOUNT_WASM_V080;
+}
+
+/**
+ * Cryptographically verifies an undeployed Smart Account's sealed `{ func, auth }`
+ * `CreateContractV2` payload (produced by `kit.createWallet(..., { autoSubmit: false })`):
+ * - `CreateContractV2` with `OZ_SMART_ACCOUNT_WASM_V080`
+ * - Official `OZ_WEBAUTHN_VERIFIER_TESTNET`
+ * - Deterministic `salt === SHA256(credentialId)` deriving `expectedContractId`
+ * - Signed deployer authorization entry present
+ */
+export function verifyPendingSmartAccountDeployPayload(
+  payload: PendingSmartAccountDeployPayload,
+  expectedContractId?: string
+): VerifiedPendingDeployInfo {
+  if (
+    !payload ||
+    typeof payload.func !== 'string' ||
+    !Array.isArray(payload.auth) ||
+    payload.auth.length === 0
+  ) {
+    throw new DomainRuleError(
+      'INVALID_PENDING_DEPLOY_PAYLOAD',
+      'El artefacto de despliegue diferido de la Smart Account es inválido.',
+      400
+    );
+  }
+
+  let hostFunc: StellarSdk.xdr.HostFunction;
+  let authEntries: StellarSdk.xdr.SorobanAuthorizationEntry[];
+  try {
+    hostFunc = StellarSdk.xdr.HostFunction.fromXDR(payload.func, 'base64');
+    authEntries = payload.auth.map((a) =>
+      StellarSdk.xdr.SorobanAuthorizationEntry.fromXDR(a, 'base64')
+    );
+  } catch {
+    throw new DomainRuleError(
+      'MALFORMED_PENDING_DEPLOY_XDR',
+      'No se pudo decodificar el XDR de despliegue diferido de la Smart Account.',
+      400
+    );
+  }
+
+  if (hostFunc.type !== 'hostFunctionTypeCreateContractV2') {
+    throw new DomainRuleError(
+      'PENDING_DEPLOY_NOT_CREATE_V2',
+      'El artefacto diferido no contiene una operación CreateContractV2.',
+      403
+    );
+  }
+
+  const createV2 = hostFunc.createContractV2;
+  const derivedContractId = deriveContractIdFromCreateV2(createV2);
+  if (expectedContractId && derivedContractId !== expectedContractId) {
+    throw new DomainRuleError(
+      'PENDING_DEPLOY_ADDRESS_MISMATCH',
+      'El artefacto de creación diferida no deriva la dirección C... esperada.',
+      403
+    );
+  }
+
+  const exec = createV2.executable;
+  if (
+    exec.type !== 'contractExecutableWasm' ||
+    Buffer.from(exec.wasmHash.toBytes()).toString('hex').toLowerCase() !==
+      OZ_SMART_ACCOUNT_WASM_V080
+  ) {
+    throw new DomainRuleError(
+      'PENDING_DEPLOY_WASM_MISMATCH',
+      'El WASM del artefacto diferido no corresponde a OpenZeppelin Smart Account v0.8.0.',
+      403
+    );
+  }
+
+  const ctorArgs = createV2.constructorArgs;
+  const signersVec =
+    ctorArgs.length === 2 && ctorArgs[0].type === 'scvVec'
+      ? ctorArgs[0].vec ?? []
+      : [];
+  if (signersVec.length !== 1) {
+    throw new DomainRuleError(
+      'PENDING_DEPLOY_SIGNER_INVALID',
+      'El constructor diferido debe contener exactamente un firmante primario WebAuthn.',
+      403
+    );
+  }
+
+  const parsedSigner = parseSignerScVal(signersVec[0]);
+  if (
+    parsedSigner.tag !== 'External' ||
+    parsedSigner.values[0] !== OZ_WEBAUTHN_VERIFIER_TESTNET
+  ) {
+    throw new DomainRuleError(
+      'PENDING_DEPLOY_VERIFIER_MISMATCH',
+      'El firmante primario diferido no utiliza el verificador WebAuthn oficial.',
+      403
+    );
+  }
+
+  const keyData = Buffer.from(parsedSigner.values[1]);
+  if (
+    keyData.length <= P256_UNCOMPRESSED_PUBKEY_BYTES ||
+    keyData[0] !== 0x04
+  ) {
+    throw new DomainRuleError(
+      'PENDING_DEPLOY_PUBKEY_INVALID',
+      'La clave pública P-256 del constructor diferido es inválida.',
+      403
+    );
+  }
+
+  const pubKeyBytes = Buffer.from(
+    keyData.subarray(0, P256_UNCOMPRESSED_PUBKEY_BYTES)
+  );
+  const credIdBytes = Buffer.from(
+    keyData.subarray(P256_UNCOMPRESSED_PUBKEY_BYTES)
+  );
+
+  const preimage = createV2.contractIdPreimage;
+  if (preimage.type !== 'contractIdPreimageFromAddress') {
+    throw new DomainRuleError(
+      'PENDING_DEPLOY_PREIMAGE_INVALID',
+      'El preimage del contrato diferido no es determinístico.',
+      403
+    );
+  }
+
+  const deployerAddr = StellarSdk.Address.fromScAddress(
+    preimage.fromAddress.address
+  ).toString();
+  const actualSalt = Buffer.from(preimage.fromAddress.salt.toBytes());
+  const expectedSalt = crypto
+    .createHash('sha256')
+    .update(credIdBytes)
+    .digest();
+  if (!actualSalt.equals(expectedSalt)) {
+    throw new DomainRuleError(
+      'PENDING_DEPLOY_SALT_MISMATCH',
+      'El salt del contrato diferido no coincide con SHA-256(credentialId).',
+      403
+    );
+  }
+
+  // Ensure auth entry carries a non-void signature from `deployerAddr`
+  const hasSignedDeployerAuth = authEntries.some((entry) => {
+    const raw = entry.credentials as unknown as {
+      address?: StellarSdk.xdr.SorobanAddressCredentials;
+      addressV2?: StellarSdk.xdr.SorobanAddressCredentials;
+    };
+    const addrCred = raw.address || raw.addressV2;
+    if (!addrCred || addrCred.signature.type === 'scvVoid') return false;
+    return (
+      StellarSdk.Address.fromScAddress(addrCred.address).toString() ===
+      deployerAddr
+    );
+  });
+
+  if (!hasSignedDeployerAuth) {
+    throw new DomainRuleError(
+      'PENDING_DEPLOY_UNSIGNED_DEPLOYER',
+      'Falta la autorización firmada del deployer en el artefacto diferido.',
+      403
+    );
+  }
+
+  return {
+    contractId: derivedContractId,
+    credentialIdBytes: credIdBytes,
+    credentialIdHex: credIdBytes.toString('hex').toLowerCase(),
+    credentialIdBase64Url: toBase64Url(credIdBytes),
+    publicKeyBytes: pubKeyBytes,
+    publicKeyHex: pubKeyBytes.toString('hex').toLowerCase(),
+  };
+}
+
+/**
+ * Idempotently deploys an undeployed Smart Account Just-In-Time (`Pool A`) and indexes
+ * its verified birth transaction in PostgreSQL. If already deployed on-chain, does nothing (`0 XLM`).
+ */
+export async function ensureSmartAccountDeployedOnChain(params: {
+  contractId: string;
+  pendingDeployPayload?: PendingSmartAccountDeployPayload | null;
+  clientIp?: string | null;
+  hasVerifiedAgreementContext?: boolean;
+}): Promise<{
+  alreadyDeployed: boolean;
+  txHash: string | null;
+  ledger: number | null;
+}> {
+  if (!isSmartAccountContractAddress(params.contractId)) {
+    return { alreadyDeployed: true, txHash: null, ledger: null };
+  }
+
+  const live = await readLiveSmartAccountWebAuthnSignersWithState(
+    params.contractId
+  );
+  if (live.isDeployedOnChain) {
+    if (live.wasmHashHex !== OZ_SMART_ACCOUNT_WASM_V080) {
+      throw new DomainRuleError(
+        'UNVERIFIED_SMART_ACCOUNT_WASM',
+        'La cuenta inteligente existente no ejecuta el contrato OpenZeppelin v0.8.0 oficial.',
+        403
+      );
+    }
+    return { alreadyDeployed: true, txHash: null, ledger: null };
+  }
+
+  if (!params.pendingDeployPayload) {
+    throw new DomainRuleError(
+      'SMART_ACCOUNT_LAZY_DEPLOY_PAYLOAD_REQUIRED',
+      'Tu cuenta Passkey aún no está desplegada en Stellar Testnet y falta el artefacto de activación bajo demanda. Vuelve a acceder con tu Passkey en este dispositivo.',
+      409
+    );
+  }
+
+  verifyPendingSmartAccountDeployPayload(
+    params.pendingDeployPayload,
+    params.contractId
+  );
+
+  const { ozRelayerService } = await import(
+    '@/adapters/stellar/oz-relayer-service'
+  );
+  const receipt = await ozRelayerService.sponsorAndSubmitFuncAuth({
+    funcXdr: params.pendingDeployPayload.func,
+    authEntriesXdr: params.pendingDeployPayload.auth,
+    expectedActorAddress: params.contractId,
+    clientIp: params.clientIp,
+    hasVerifiedAgreementContext: params.hasVerifiedAgreementContext,
+  });
+
+  if (receipt.txHash && receipt.txHash !== 'ALREADY_DEPLOYED_ONCHAIN') {
+    await registerVerifiedSmartAccountBirth({
+      creationTxHash: receipt.txHash,
+      expectedContractId: params.contractId,
+      clientIp: params.clientIp || undefined,
+    }).catch(() => {});
+  }
+
+  return {
+    alreadyDeployed: receipt.txHash === 'ALREADY_DEPLOYED_ONCHAIN',
+    txHash:
+      receipt.txHash === 'ALREADY_DEPLOYED_ONCHAIN' ? null : receipt.txHash,
+    ledger: receipt.ledger || null,
+  };
 }
 
 export async function registerVerifiedSmartAccountBirth(params: {
@@ -408,8 +861,24 @@ export async function registerVerifiedSmartAccountBirth(params: {
   secondaryContextRuleId?: number;
   clientIp?: string;
 }): Promise<VerifiedSmartAccountBirth> {
+  let resolvedCreationTxHash = (params.creationTxHash || '').trim();
+  if (
+    !resolvedCreationTxHash &&
+    params.expectedContractId &&
+    isDatabaseConfigured()
+  ) {
+    const [existing] = await db
+      .select()
+      .from(registeredSmartAccounts)
+      .where(eq(registeredSmartAccounts.contractId, params.expectedContractId))
+      .limit(1);
+    if (existing?.creationTxHash) {
+      resolvedCreationTxHash = existing.creationTxHash;
+    }
+  }
+
   const birth = await verifySmartAccountBirthOnChain(
-    params.creationTxHash,
+    resolvedCreationTxHash,
     params.expectedContractId
   );
 
@@ -671,9 +1140,10 @@ export async function verifySmartAccountWebAuthnOffChainProof(params: {
   smartAccountId: string;
   expectedChallengeBase64Url: string;
   proof: WebAuthnOffChainProof;
+  pendingDeployPayload?: PendingSmartAccountDeployPayload | null;
   expectedOrigin?: string | null;
   expectedRpId?: string | null;
-}): Promise<void> {
+}): Promise<{ wasAlreadyDeployedOnChain: boolean }> {
   if (!isSmartAccountContractAddress(params.smartAccountId)) {
     throw new DomainRuleError(
       'INVALID_SMART_ACCOUNT_ADDRESS',
@@ -760,21 +1230,49 @@ export async function verifySmartAccountWebAuthnOffChainProof(params: {
     }
   }
 
-  const liveSigners = await readLiveSmartAccountWebAuthnSigners(
+  const liveState = await readLiveSmartAccountWebAuthnSignersWithState(
     params.smartAccountId
   );
-  const matchingOnChainSigner = liveSigners.find(
-    (s) => s.credentialIdHex === credHex
-  );
-  if (!matchingOnChainSigner) {
-    throw new DomainRuleError(
-      'WEBAUTHN_SIGNER_NOT_AUTHORIZED_ONCHAIN',
-      'Esta Passkey no figura como firmante activo en el contrato de tu Smart Account (o fue revocada).',
-      403
+
+  let pubBytes: Buffer;
+  if (liveState.isDeployedOnChain) {
+    // SECURITY INVARIANT (`SEC-01`): Once a Smart Account exists on-chain, NEVER trust
+    // any off-chain `pendingDeployPayload`. Only live on-chain `ContextRule` signers are valid!
+    const matchingOnChainSigner = liveState.signers.find(
+      (s) => s.credentialIdHex === credHex
     );
+    if (!matchingOnChainSigner) {
+      throw new DomainRuleError(
+        'WEBAUTHN_SIGNER_NOT_AUTHORIZED_ONCHAIN',
+        'Esta Passkey no figura como firmante activo en el contrato de tu Smart Account (o fue revocada).',
+        403
+      );
+    }
+    pubBytes = matchingOnChainSigner.publicKeyBytes;
+  } else {
+    // Undeployed Lazy-Deploy Smart Account: verify strictly against the sealed
+    // `CreateContractV2` constructor whose `salt === sha256(credId)` derives `smartAccountId`!
+    if (!params.pendingDeployPayload) {
+      throw new DomainRuleError(
+        'WEBAUTHN_SIGNER_NOT_AUTHORIZED_ONCHAIN',
+        'Esta Smart Account aún no existe en la red y no se adjuntó una prueba válida de creación determinística.',
+        403
+      );
+    }
+    const verifiedPending = verifyPendingSmartAccountDeployPayload(
+      params.pendingDeployPayload,
+      params.smartAccountId
+    );
+    if (verifiedPending.credentialIdHex !== credHex) {
+      throw new DomainRuleError(
+        'WEBAUTHN_LAZY_CREDENTIAL_MISMATCH',
+        'La credencial Passkey firmante no coincide con el constructor determinístico de la Smart Account.',
+        403
+      );
+    }
+    pubBytes = verifiedPending.publicKeyBytes;
   }
 
-  const pubBytes = matchingOnChainSigner.publicKeyBytes;
   const jwkKey = {
     kty: 'EC' as const,
     crv: 'P-256' as const,
@@ -808,4 +1306,6 @@ export async function verifySmartAccountWebAuthnOffChainProof(params: {
       403
     );
   }
+
+  return { wasAlreadyDeployedOnChain: liveState.isDeployedOnChain };
 }

@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
-  readLiveSmartAccountWebAuthnSigners,
+  readLiveSmartAccountWebAuthnSignersWithState,
   registerVerifiedSmartAccountBirth,
 } from '@/adapters/stellar/smart-account-registry';
 import {
@@ -25,10 +25,12 @@ export async function GET(request: NextRequest) {
         400
       );
     }
-    const signers = await readLiveSmartAccountWebAuthnSigners(contractId);
+    const live = await readLiveSmartAccountWebAuthnSignersWithState(contractId);
     return NextResponse.json({
       contractId,
-      signers: signers.map((s) => ({
+      isDeployedOnChain: live.isDeployedOnChain,
+      wasmHash: live.wasmHashHex,
+      signers: live.signers.map((s) => ({
         contextRuleId: s.contextRuleId,
         ruleName: s.ruleName,
         validUntilLedger: s.validUntilLedger,

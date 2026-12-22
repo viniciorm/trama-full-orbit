@@ -23,6 +23,7 @@ export const PASSKEY_WEBAUTHN_VERIFIER_TESTNET =
   'CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F';
 
 const PASSKEY_SESSION_STORAGE_KEY = 'trama_passkey_session_v1';
+const PASSKEY_PENDING_DEPLOY_PREFIX = 'trama_passkey_pending_deploy_v1:';
 const TESTNET_PASSPHRASE =
   process.env.NEXT_PUBLIC_STELLAR_NETWORK_PASSPHRASE ||
   'Test SDF Network ; September 2015';
@@ -187,33 +188,54 @@ export class PasskeySmartAccountAdapter implements WalletAuthPort {
     }
   }
 
+  private savePendingDeployArtifact(
+    contractId: string,
+    payload: { func: string; auth: string[] } | null
+  ): void {
+    if (typeof window === 'undefined') return;
+    const key = `${PASSKEY_PENDING_DEPLOY_PREFIX}${contractId}`;
+    if (!payload) {
+      window.localStorage.removeItem(key);
+    } else {
+      window.localStorage.setItem(key, JSON.stringify(payload));
+    }
+  }
+
+  private loadPendingDeployArtifact(
+    contractId: string
+  ): { func: string; auth: string[] } | null {
+    if (typeof window === 'undefined') return null;
+    const raw = window.localStorage.getItem(
+      `${PASSKEY_PENDING_DEPLOY_PREFIX}${contractId}`
+    );
+    if (!raw) return null;
+    try {
+      const parsed = JSON.parse(raw) as { func?: string; auth?: string[] };
+      if (typeof parsed.func === 'string' && Array.isArray(parsed.auth)) {
+        return { func: parsed.func, auth: parsed.auth };
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  }
+
   async createPasskeyAccount(nickname?: string): Promise<WalletSession> {
     const kit = this.getKit();
     const cleanLabel = (nickname?.trim() || 'Cuenta TRAMA').slice(0, 48);
     try {
-      const created = await kit.createWallet('TRAMA', cleanLabel, {
-        autoSubmit: true,
-      });
+      // Ola 2.5 Lazy Deploy (`autoSubmit: false`): derives deterministic `C...` address and
+      // sealed `{ func: CreateContractV2, auth }` locally with 0 on-chain txs and 0 XLM!
+      const created = (await kit.createWallet('TRAMA', cleanLabel, {
+        autoSubmit: false,
+      })) as {
+        contractId: string;
+        credentialId: string;
+        relayerPayload?: { func: string; auth: string[] };
+      };
 
-      const txHash = created.submitResult?.hash;
-      if (!created.submitResult?.success || !txHash) {
-        throw new Error(
-          txResultErrorMessage(
-            created.submitResult,
-            'No se pudo desplegar la Smart Account patrocinada en Stellar Testnet.'
-          )
-        );
-      }
-
-      // Register RPC-verified immutable birth pointer in auxiliary registry
-      await fetch('/api/smart-accounts/register', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          creationTxHash: txHash,
-          contractId: created.contractId,
-        }),
-      }).catch(() => {});
+      const pendingPayload = created.relayerPayload ?? null;
+      this.savePendingDeployArtifact(created.contractId, pendingPayload);
 
       return this.persistSession({
         address: created.contractId,
@@ -222,6 +244,8 @@ export class PasskeySmartAccountAdapter implements WalletAuthPort {
         walletName: 'Passkey (Smart Account)',
         credentialId: created.credentialId,
         contextRuleId: 0,
+        isDeployedOnChain: false,
+        pendingDeployPayload: pendingPayload,
         networkPassphrase: TESTNET_PASSPHRASE,
       });
     } catch (err) {
@@ -232,6 +256,110 @@ export class PasskeySmartAccountAdapter implements WalletAuthPort {
       }
       throw err;
     }
+  }
+
+  async ensureDeployedOnChain(expectedAddress?: string): Promise<WalletSession> {
+    let session = await this.getRestoredSession();
+    const targetAddr = expectedAddress || session?.address || '';
+    if (!targetAddr) {
+      throw new Error('Conecta primero tu cuenta Passkey activa.');
+    }
+    if (!session || session.address !== targetAddr) {
+      session = await this.connectExistingPasskey({ contractId: targetAddr });
+    }
+
+    if (session.isDeployedOnChain) {
+      return session;
+    }
+
+    // Check if already deployed on-chain (e.g., JIT deployed server-side during acceptAgreement or fund_escrow!)
+    try {
+      const checkRes = await fetch(
+        `/api/smart-accounts/register?contractId=${encodeURIComponent(
+          targetAddr
+        )}`,
+        { cache: 'no-store' }
+      );
+      if (checkRes.ok) {
+        const checkData = (await checkRes.json()) as {
+          isDeployedOnChain?: boolean;
+          signers?: Array<{ contextRuleId: number; credentialId: string }>;
+        };
+        if (
+          checkData.isDeployedOnChain ||
+          (checkData.signers && checkData.signers.length > 0)
+        ) {
+          this.savePendingDeployArtifact(targetAddr, null);
+          return this.persistSession({
+            ...session,
+            isDeployedOnChain: true,
+            pendingDeployPayload: null,
+          });
+        }
+      }
+    } catch {
+      // Proceed to client-driven JIT relayer deployment
+    }
+
+    const pendingPayload =
+      session.pendingDeployPayload || this.loadPendingDeployArtifact(targetAddr);
+    if (!pendingPayload) {
+      // Already deployed previously without pending artifact
+      return this.persistSession({
+        ...session,
+        isDeployedOnChain: true,
+        pendingDeployPayload: null,
+      });
+    }
+
+    const relayerRes = await fetch('/api/relayer', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        func: pendingPayload.func,
+        auth: pendingPayload.auth,
+      }),
+    });
+    const relayerBody = (await relayerRes.json().catch(() => ({}))) as {
+      success?: boolean;
+      message?: string;
+      data?: { hash?: string; ledger?: number };
+    };
+    const txHash = relayerBody.data?.hash || '';
+    if (!relayerRes.ok || !relayerBody.success || !txHash) {
+      throw new Error(
+        relayerBody.message ||
+          'No se pudo activar bajo demanda la Smart Account en Stellar Testnet.'
+      );
+    }
+
+    if (txHash !== 'ALREADY_DEPLOYED_ONCHAIN') {
+      if (session.credentialId) {
+        await this.getStorage()
+          .update(session.credentialId, {
+            deploymentStatus: 'deployed',
+            deploymentTransactionHash: txHash,
+            creationTransactionHash: txHash,
+            creationLedger: relayerBody.data?.ledger || undefined,
+          })
+          .catch(() => {});
+      }
+      await fetch('/api/smart-accounts/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          creationTxHash: txHash,
+          contractId: targetAddr,
+        }),
+      }).catch(() => {});
+    }
+
+    this.savePendingDeployArtifact(targetAddr, null);
+    return this.persistSession({
+      ...session,
+      isDeployedOnChain: true,
+      pendingDeployPayload: null,
+    });
   }
 
   async connectExistingPasskey(options?: {
@@ -335,6 +463,7 @@ export class PasskeySmartAccountAdapter implements WalletAuthPort {
         // Keep default ruleId
       }
 
+      this.savePendingDeployArtifact(connected.contractId, null);
       return this.persistSession({
         address: connected.contractId,
         accountType: 'smart_c',
@@ -342,6 +471,8 @@ export class PasskeySmartAccountAdapter implements WalletAuthPort {
         walletName: 'Passkey (Smart Account)',
         credentialId: connected.credentialId,
         contextRuleId: resolvedRuleId,
+        isDeployedOnChain: true,
+        pendingDeployPayload: null,
         networkPassphrase: TESTNET_PASSPHRASE,
       });
     } catch (err) {
@@ -383,12 +514,7 @@ export class PasskeySmartAccountAdapter implements WalletAuthPort {
     session: WalletSession;
   }> {
     const kit = this.getKit();
-    let session = await this.getRestoredSession();
-    if (!session || session.address !== expectedAddress) {
-      session = await this.connectExistingPasskey({
-        contractId: expectedAddress,
-      });
-    }
+    const session = await this.ensureDeployedOnChain(expectedAddress);
     if (kit.contractId !== expectedAddress) {
       await kit.connectWallet({
         credentialId: session.credentialId,
@@ -644,29 +770,27 @@ export class PasskeySmartAccountAdapter implements WalletAuthPort {
         constructorArgsHash: primaryStored?.birthConstructorArgsHash || '',
       };
 
-      if (birthMeta.creationTxHash) {
-        const regRes = await fetch('/api/smart-accounts/register', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            creationTxHash: birthMeta.creationTxHash,
-            contractId: currentSession.address,
-            secondaryCredentialId: credIdB64Url,
-            secondaryContextRuleId: assignedRuleId,
-          }),
-        });
-        if (regRes.ok) {
-          const regBody = (await regRes.json()) as {
-            verifiedBirth?: {
-              birthWasmHash: string;
-              creationTxHash: string;
-              creationLedger: number;
-              constructorArgsHash: string;
-            };
+      const regRes = await fetch('/api/smart-accounts/register', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          creationTxHash: birthMeta.creationTxHash,
+          contractId: currentSession.address,
+          secondaryCredentialId: credIdB64Url,
+          secondaryContextRuleId: assignedRuleId,
+        }),
+      });
+      if (regRes.ok) {
+        const regBody = (await regRes.json()) as {
+          verifiedBirth?: {
+            birthWasmHash: string;
+            creationTxHash: string;
+            creationLedger: number;
+            constructorArgsHash: string;
           };
-          if (regBody.verifiedBirth) {
-            birthMeta = regBody.verifiedBirth;
-          }
+        };
+        if (regBody.verifiedBirth) {
+          birthMeta = regBody.verifiedBirth;
         }
       }
 

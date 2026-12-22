@@ -28,7 +28,7 @@ export async function POST(request: NextRequest) {
         'Se alcanzó el límite temporal de creación de acuerdos desde tu conexión. Espera unos minutos antes de crear otro.',
     });
     const rawBody = await request.text();
-    assertMaxPayloadBytes(rawBody, 24_576);
+    assertMaxPayloadBytes(rawBody, 49_152);
     const body = JSON.parse(rawBody);
     const created = await agreementService.createAgreement(body);
     return NextResponse.json(created, { status: 201 });
