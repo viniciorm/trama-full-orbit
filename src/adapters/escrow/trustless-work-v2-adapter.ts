@@ -17,6 +17,7 @@ import {
   parseUsdcToStroops,
 } from '@/core/domain/state-machine';
 import type {
+  EscrowDistributionShare,
   EscrowOperationType,
   EscrowPort,
   OnChainEscrowState,
@@ -58,11 +59,15 @@ export const TW_MR_V2_LATEST_WASM_HASH =
   'e0cfb835862c4bef48e4f308b08d2a4b2fcd163a4ceb6c6e692b9afa604a65bf';
 export const TW_MR_V2_LEGACY_WASM_HASH =
   '3d9241655390f03c80536a2ef29dc350fb6c50f4d29dec380c366ab7ec24263c';
-export const TW_MR_V2_WASM_HASH =
-  process.env.TW_MULTI_RELEASE_V2_WASM_HASH || TW_MR_V2_LATEST_WASM_HASH;
+export const TW_MR_V2_WASM_HASH = TW_MR_V2_LATEST_WASM_HASH;
+export const TW_OFFICIAL_TESTNET_PROTOCOL_FEE_ADDRESS =
+  'GDDL743M3SOW6GN4HOAKU5ACA7QN36ERFBXNHY5BS7HOR2DPOSGMRCYF';
 
 const MIN_XLM_FOR_SELF_GAS = 2.0;
-const MAX_FEE_BUMP_STROOPS = '5000000'; // 0.50 XLM max fee per sponsored tx (SEC-05)
+// Testnet ceiling on the FeeBump *max fee bid*. Measured Ola 2 (Dec 2026): first-write Soroban ops on Testnet
+// charge 13–42 XLM (e.g. fund_escrow fee_charged=423,438,628 stroops), so the former 0.50 XLM cap would block users.
+const MAX_FEE_BUMP_STROOPS =
+  process.env.TRAMA_FEE_BUMP_MAX_FEE_STROOPS?.trim() || '600000000';
 
 export interface TestnetRoleInfraKeys {
   adminSecret: string;
@@ -216,6 +221,9 @@ const ALLOWED_SOROBAN_FUNCTIONS_BY_OP: Partial<
   ],
   milestone_approve_and_release: ['approve_and_release_milestones'],
   milestone_release: ['release_funds', 'release_milestones'],
+  milestone_dispute: ['dispute_milestone', 'dispute_milestones'],
+  dispute_resolve: ['resolve_dispute'],
+  withdraw_remaining_funds: ['withdraw_remaining_funds'],
 };
 
 /**
@@ -267,7 +275,9 @@ export function inspectSorobanInvokeXdr(xdrBase64: string): {
   let extractedProtocolFeeAddress: string | null = null;
   if (
     (functionName === 'release_funds' ||
-      functionName === 'approve_and_release_milestones') &&
+      functionName === 'approve_and_release_milestones' ||
+      functionName === 'resolve_dispute' ||
+      functionName === 'withdraw_remaining_funds') &&
     invokeArgs.args.length >= 2
   ) {
     try {
@@ -983,7 +993,8 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
     contractId: string;
     signerAddress: string;
     fnName: string;
-    argsObj: Record<string, unknown>;
+    argsObj?: Record<string, unknown>;
+    explicitScArgs?: StellarSdk.xdr.ScVal[];
     operationType: EscrowOperationType;
     extractedProtocolFeeAddress?: string | null;
   }): Promise<PreparedEscrowTx> {
@@ -1001,7 +1012,9 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
     ]);
 
     const contract = new StellarSdk.Contract(params.contractId);
-    const scArgs = spec.funcArgsToScVals(params.fnName, params.argsObj);
+    const scArgs =
+      params.explicitScArgs ??
+      spec.funcArgsToScVals(params.fnName, params.argsObj ?? {});
 
     const rawTx = new StellarSdk.TransactionBuilder(signerAcc, {
       fee: '100000',
@@ -1177,6 +1190,121 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
     });
   }
 
+  private buildCanonicalDistributionScMap(
+    distributions: EscrowDistributionShare[]
+  ): StellarSdk.xdr.ScVal {
+    const mergedByRecipient = new Map<string, bigint>();
+    for (const share of distributions) {
+      const addr = share.recipientAddress.trim();
+      if (!isValidStellarAddress(addr)) {
+        throw new DomainRuleError(
+          'INVALID_DISTRIBUTION_RECIPIENT',
+          `Dirección de distribución inválida: ${addr}.`,
+          400
+        );
+      }
+      const stroops = parseUsdcToStroops(share.amountUsdc);
+      mergedByRecipient.set(addr, (mergedByRecipient.get(addr) ?? 0n) + stroops);
+    }
+
+    const entries = [...mergedByRecipient.entries()].map(
+      ([addr, stroops]) =>
+        new StellarSdk.xdr.ScMapEntry({
+          key: new StellarSdk.Address(addr).toScVal(),
+          val: StellarSdk.nativeToScVal(stroops, { type: 'i128' }),
+        })
+    );
+    // Soroban requires canonical XDR byte ordering on ScMap keys (`G...` before `C...`)
+    entries.sort((left, right) =>
+      Buffer.compare(
+        Buffer.from(left.key.toXDR()),
+        Buffer.from(right.key.toXDR())
+      )
+    );
+    return StellarSdk.xdr.ScVal.scvMap(entries);
+  }
+
+  async prepareDisputeMilestone(params: {
+    contractId: string;
+    signerAddress: string;
+    milestoneIndex: number;
+    reason: string;
+  }): Promise<PreparedEscrowTx> {
+    const cleanReason = toCleanSorobanAscii(
+      params.reason || 'Disputa formal abierta en TRAMA',
+      90
+    );
+    return this.buildPreparedSorobanTx({
+      contractId: params.contractId,
+      signerAddress: params.signerAddress,
+      fnName: 'dispute_milestones',
+      argsObj: {
+        signer: params.signerAddress,
+        milestone_indices: [params.milestoneIndex],
+        reason: cleanReason,
+      },
+      operationType: 'milestone_dispute',
+    });
+  }
+
+  async prepareResolveDispute(params: {
+    contractId: string;
+    disputeResolverAddress: string;
+    protocolFeeAddress?: string | null;
+    milestoneIndices: number[];
+    distributions: EscrowDistributionShare[];
+  }): Promise<PreparedEscrowTx> {
+    const officialFeeAddr = resolveOfficialProtocolFeeAddress(
+      params.protocolFeeAddress
+    );
+    const distributionsMap = this.buildCanonicalDistributionScMap(
+      params.distributions
+    );
+    return this.buildPreparedSorobanTx({
+      contractId: params.contractId,
+      signerAddress: params.disputeResolverAddress,
+      fnName: 'resolve_dispute',
+      explicitScArgs: [
+        new StellarSdk.Address(params.disputeResolverAddress).toScVal(),
+        new StellarSdk.Address(officialFeeAddr).toScVal(),
+        StellarSdk.xdr.ScVal.scvVec(
+          params.milestoneIndices.map((idx) =>
+            StellarSdk.nativeToScVal(idx, { type: 'u32' })
+          )
+        ),
+        distributionsMap,
+      ],
+      operationType: 'dispute_resolve',
+      extractedProtocolFeeAddress: officialFeeAddr,
+    });
+  }
+
+  async prepareWithdrawRemainingFunds(params: {
+    contractId: string;
+    disputeResolverAddress: string;
+    protocolFeeAddress?: string | null;
+    distributions: EscrowDistributionShare[];
+  }): Promise<PreparedEscrowTx> {
+    const officialFeeAddr = resolveOfficialProtocolFeeAddress(
+      params.protocolFeeAddress
+    );
+    const distributionsMap = this.buildCanonicalDistributionScMap(
+      params.distributions
+    );
+    return this.buildPreparedSorobanTx({
+      contractId: params.contractId,
+      signerAddress: params.disputeResolverAddress,
+      fnName: 'withdraw_remaining_funds',
+      explicitScArgs: [
+        new StellarSdk.Address(params.disputeResolverAddress).toScVal(),
+        new StellarSdk.Address(officialFeeAddr).toScVal(),
+        distributionsMap,
+      ],
+      operationType: 'withdraw_remaining_funds',
+      extractedProtocolFeeAddress: officialFeeAddr,
+    });
+  }
+
   async shouldSponsorGasForSigner(signerAddress: string): Promise<boolean> {
     if (!isValidClassicStellarAddress(signerAddress)) {
       return true;
@@ -1190,7 +1318,9 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
   }
 
   async submitSignedTransaction(params: {
-    signedXdr: string;
+    signedXdr?: string;
+    funcXdr?: string;
+    signedAuthEntriesXdr?: string[];
     contractId: string;
     invocationTargetContractId?: string;
     operationType?: EscrowOperationType;
@@ -1198,6 +1328,73 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
   }): Promise<SubmittedEscrowReceipt> {
     const targetContract =
       params.invocationTargetContractId || params.contractId;
+
+    // Path A: Smart Account (`C...`) signed Soroban authorization entries submitted via Relayer
+    if (params.funcXdr && Array.isArray(params.signedAuthEntriesXdr)) {
+      const dummyAcc = new StellarSdk.Account(
+        'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF',
+        '0'
+      );
+      const hostFunc = StellarSdk.xdr.HostFunction.fromXDR(
+        params.funcXdr,
+        'base64'
+      );
+      const authEntries = params.signedAuthEntriesXdr.map((a) =>
+        StellarSdk.xdr.SorobanAuthorizationEntry.fromXDR(a, 'base64')
+      );
+      const envelopeForFirewall = new StellarSdk.TransactionBuilder(dummyAcc, {
+        fee: '10000',
+        networkPassphrase: NETWORK_PASSPHRASE,
+      })
+        .addOperation(
+          StellarSdk.Operation.invokeHostFunction({
+            func: hostFunc,
+            auth: authEntries,
+          })
+        )
+        .setTimeout(60)
+        .build()
+        .toXDR();
+
+      const verifiedAuth = verifySignedEscrowXdrFirewall({
+        signedXdr: envelopeForFirewall,
+        expectedSigner: params.expectedSigner,
+        expectedTargetContractId: targetContract,
+        expectedOperationType: params.operationType,
+      });
+
+      const { ozRelayerService } = await import(
+        '@/adapters/stellar/oz-relayer-service'
+      );
+      const relayerReceipt = await ozRelayerService.sponsorAndSubmitFuncAuth({
+        funcXdr: params.funcXdr,
+        authEntriesXdr: params.signedAuthEntriesXdr,
+        expectedActorAddress: params.expectedSigner,
+      });
+
+      const balanceStroops = await this.readUsdcContractBalanceStroops(
+        params.contractId
+      );
+
+      return {
+        txHash: relayerReceipt.txHash,
+        ledger: relayerReceipt.ledger,
+        contractId: params.contractId,
+        feeSponsored: true,
+        onChainBalanceUsdc: formatStroopsToUsdc(balanceStroops),
+        routeUsed: 'soroban-rpc-direct',
+        extractedProtocolFeeAddress: verifiedAuth.extractedProtocolFeeAddress,
+      };
+    }
+
+    if (!params.signedXdr) {
+      throw new DomainRuleError(
+        'MISSING_SIGNED_TRANSACTION',
+        'Falta la transacción o autorización Soroban firmada.',
+        400
+      );
+    }
+
     const verified = verifySignedEscrowXdrFirewall({
       signedXdr: params.signedXdr,
       expectedSigner: params.expectedSigner,
@@ -1286,6 +1483,7 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
       viewerUrl: getTrustlessWorkViewerUrl(contractId, 'testnet', 'v2'),
       milestones: rawMilestones.map((m, idx) => {
         const approvals = (m.approvals as Record<string, unknown>) || {};
+        const dispute = (m.dispute as Record<string, unknown>) || {};
         return {
           index: idx,
           amountUsdc: formatStroopsToUsdc(BigInt(String(m.amount ?? 0))),
@@ -1293,6 +1491,9 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
           evidence: String(m.evidence ?? ''),
           approvalCount: Number(approvals.approval_count ?? 0),
           approvalsTarget: Number(approvals.target ?? 1),
+          disputed: Boolean(dispute.is_disputed),
+          disputeReason: String(dispute.reason ?? ''),
+          disputeResolved: Boolean(dispute.resolved),
           released: Boolean(m.released),
           receiver: String(m.receiver ?? ''),
         };

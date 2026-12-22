@@ -322,10 +322,10 @@ export function assertCanReleaseMilestone(
   if (!target) {
     throw new DomainRuleError('MILESTONE_NOT_FOUND', 'El hito indicado no existe.', 404);
   }
-  if (target.status === 'released') {
+  if (target.status === 'released' || target.status === 'resolved') {
     throw new DomainRuleError(
       'DUPLICATE_RELEASE_FORBIDDEN',
-      'El pago de este hito ya fue liberado. Operación duplicada bloqueada.',
+      'El pago de este hito ya fue liberado o resuelto. Operación duplicada bloqueada.',
       409
     );
   }
@@ -339,6 +339,119 @@ export function assertCanReleaseMilestone(
   return target;
 }
 
+export function assertCanDisputeMilestone(
+  agreement: AgreementStateSnapshot,
+  milestones: MilestoneStateSnapshot[],
+  milestoneIndex: number,
+  actorAddress: string
+): MilestoneStateSnapshot {
+  const isParticipant =
+    actorAddress === agreement.clientAddress ||
+    (Boolean(agreement.providerAddress) &&
+      actorAddress === agreement.providerAddress);
+  if (!isParticipant) {
+    throw new DomainRuleError(
+      'UNAUTHORIZED_DISPUTE_ACTOR',
+      'Solo el contratante o el prestador del acuerdo pueden abrir una disputa sobre un hito activo.',
+      403
+    );
+  }
+  if (
+    agreement.status !== 'funded_active' &&
+    agreement.status !== 'milestone_1_released' &&
+    agreement.status !== 'disputed'
+  ) {
+    throw new DomainRuleError(
+      'AGREEMENT_NOT_DISPUTABLE',
+      'Solo se pueden disputar hitos de acuerdos con fondos activos en custodia.',
+      409
+    );
+  }
+  const target = milestones.find((m) => m.index === milestoneIndex);
+  if (!target) {
+    throw new DomainRuleError('MILESTONE_NOT_FOUND', 'El hito indicado no existe.', 404);
+  }
+  if (target.status === 'released' || target.status === 'resolved') {
+    throw new DomainRuleError(
+      'MILESTONE_ALREADY_SETTLED',
+      'Este hito ya fue liquidado y no puede entrar en disputa.',
+      409
+    );
+  }
+  if (target.status === 'disputed') {
+    throw new DomainRuleError(
+      'MILESTONE_ALREADY_DISPUTED',
+      'Este hito ya se encuentra en disputa activa.',
+      409
+    );
+  }
+  return target;
+}
+
+export function assertCanResolveDispute(
+  agreement: AgreementStateSnapshot,
+  milestones: MilestoneStateSnapshot[],
+  milestoneIndex: number,
+  actorAddress: string,
+  effectiveResolverAddress: string | null | undefined
+): MilestoneStateSnapshot {
+  if (!effectiveResolverAddress || actorAddress !== effectiveResolverAddress) {
+    throw new DomainRuleError(
+      'UNAUTHORIZED_DISPUTE_RESOLVER',
+      'Solo la cuenta árbitro (dispute_resolver) designada en el contrato puede resolver la disputa.',
+      403
+    );
+  }
+  const target = milestones.find((m) => m.index === milestoneIndex);
+  if (!target) {
+    throw new DomainRuleError('MILESTONE_NOT_FOUND', 'El hito indicado no existe.', 404);
+  }
+  if (target.status !== 'disputed') {
+    throw new DomainRuleError(
+      'MILESTONE_NOT_IN_DISPUTE',
+      'El hito indicado no se encuentra en estado de disputa.',
+      409
+    );
+  }
+  return target;
+}
+
+export function assertCanWithdrawRemainingFunds(
+  agreement: AgreementStateSnapshot,
+  milestones: MilestoneStateSnapshot[],
+  actorAddress: string,
+  effectiveResolverAddress: string | null | undefined
+): void {
+  if (!effectiveResolverAddress || actorAddress !== effectiveResolverAddress) {
+    throw new DomainRuleError(
+      'UNAUTHORIZED_REMAINING_FUNDS_RESOLVER',
+      'Solo el árbitro no custodial (dispute_resolver) autorizado puede ejecutar la devolución/retiro de fondos restantes.',
+      403
+    );
+  }
+  if (
+    agreement.status !== 'funded_active' &&
+    agreement.status !== 'milestone_1_released' &&
+    agreement.status !== 'disputed'
+  ) {
+    throw new DomainRuleError(
+      'NO_REMAINING_CUSTODY_FUNDS',
+      'El acuerdo no mantiene fondos restantes en custodia para retirar.',
+      409
+    );
+  }
+  const hasUnreleased = milestones.some(
+    (m) => m.status !== 'released' && m.status !== 'resolved'
+  );
+  if (!hasUnreleased) {
+    throw new DomainRuleError(
+      'ALL_MILESTONES_ALREADY_SETTLED',
+      'Todos los hitos del acuerdo ya fueron liquidados.',
+      409
+    );
+  }
+}
+
 export interface AgreementGuidanceSummary {
   totalCommittedUsdc: string;
   inCustodyUsdc: string;
@@ -346,7 +459,7 @@ export interface AgreementGuidanceSummary {
   pendingDepositUsdc: string;
   nextStepTitle: string;
   nextStepDescription: string;
-  responsibleRole: 'contratante' | 'prestador' | 'ninguno';
+  responsibleRole: 'contratante' | 'prestador' | 'arbitro' | 'ninguno';
 }
 
 export function computeAgreementGuidance(
@@ -362,21 +475,47 @@ export function computeAgreementGuidance(
   const isFundedOrLater =
     agreement.status === 'funded_active' ||
     agreement.status === 'milestone_1_released' ||
-    agreement.status === 'completed';
+    agreement.status === 'disputed' ||
+    agreement.status === 'dispute_resolved' ||
+    agreement.status === 'completed' ||
+    (agreement.status === 'cancelled' && Boolean(agreement.escrowContractId));
 
-  const releasedStroops = sorted
-    .filter((m) => m.status === 'released')
+  const settledStroops = sorted
+    .filter((m) => m.status === 'released' || m.status === 'resolved')
     .reduce((acc, m) => acc + parseUsdcToStroops(m.amountUsdc), 0n);
 
-  const inCustodyStroops = isFundedOrLater ? totalStroops - releasedStroops : 0n;
+  const inCustodyStroops =
+    agreement.status === 'dispute_resolved' ||
+    agreement.status === 'completed' ||
+    agreement.status === 'cancelled'
+      ? 0n
+      : isFundedOrLater
+        ? totalStroops - settledStroops
+        : 0n;
   const pendingDepositStroops = isFundedOrLater ? 0n : totalStroops;
 
   let nextStepTitle = 'Acuerdo finalizado';
   let nextStepDescription =
     'Todos los hitos fueron verificados y los pagos han sido liberados en su totalidad.';
-  let responsibleRole: 'contratante' | 'prestador' | 'ninguno' = 'ninguno';
+  let responsibleRole: 'contratante' | 'prestador' | 'arbitro' | 'ninguno' =
+    'ninguno';
 
-  if (agreement.status === 'awaiting_acceptance') {
+  if (agreement.status === 'disputed' || sorted.some((m) => m.status === 'disputed')) {
+    nextStepTitle = 'Disputa activa · Pendiente de resolución del árbitro';
+    nextStepDescription =
+      'Los fondos no liberados permanecen protegidos en el contrato Trustless Work V2 hasta que el árbitro (dispute_resolver) firme la distribución.';
+    responsibleRole = 'arbitro';
+  } else if (agreement.status === 'dispute_resolved') {
+    nextStepTitle = 'Disputa resuelta y fondos distribuidos';
+    nextStepDescription =
+      'El árbitro distribuyó el saldo en custodia conforme a la resolución registrada on-chain.';
+    responsibleRole = 'ninguno';
+  } else if (agreement.status === 'cancelled') {
+    nextStepTitle = 'Acuerdo cerrado con devolución de saldo restante';
+    nextStepDescription =
+      'Los fondos restantes no liberados fueron restituidos desde el contrato oficial Trustless Work V2.';
+    responsibleRole = 'ninguno';
+  } else if (agreement.status === 'awaiting_acceptance') {
     const isProviderOriginated =
       agreement.initiatorRole === 'provider' ||
       agreement.clientAddress === PENDING_CLIENT_PLACEHOLDER;
@@ -435,7 +574,7 @@ export function computeAgreementGuidance(
   return {
     totalCommittedUsdc: formatStroopsToUsdc(totalStroops),
     inCustodyUsdc: formatStroopsToUsdc(inCustodyStroops),
-    releasedUsdc: formatStroopsToUsdc(releasedStroops),
+    releasedUsdc: formatStroopsToUsdc(settledStroops),
     pendingDepositUsdc: formatStroopsToUsdc(pendingDepositStroops),
     nextStepTitle,
     nextStepDescription,

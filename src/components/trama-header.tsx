@@ -5,6 +5,8 @@ import Link from 'next/link';
 import {
   CheckCircle2,
   ChevronDown,
+  Fingerprint,
+  KeyRound,
   LogOut,
   Plus,
   RefreshCw,
@@ -26,6 +28,7 @@ export function TramaHeader() {
     busyAction,
     connect,
     disconnect,
+    openSecurityModal,
     refreshReadiness,
     prepareTestnetAccount,
   } = useWallet();
@@ -103,7 +106,7 @@ export function TramaHeader() {
               className="inline-flex min-h-[44px] items-center gap-2 rounded-lg bg-[#059669] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#047857] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#059669]"
             >
               <Wallet className="h-4 w-4 shrink-0" />
-              <span>Conectar cuenta</span>
+              <span>Acceder / Passkey</span>
             </button>
           ) : (
             <div className="relative">
@@ -134,7 +137,9 @@ export function TramaHeader() {
                   <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
                     <div>
                       <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
-                        Cuenta conectada
+                        {session.accountType === 'smart_c'
+                          ? 'Smart Account Passkey (0 XLM)'
+                          : 'Billetera Stellar conectada'}
                       </p>
                       <p className="mt-0.5 font-mono text-xs font-medium text-[#0F172A]">
                         {shortAddress(session.address)}
@@ -199,6 +204,21 @@ export function TramaHeader() {
                     <p className="text-center text-[10px] text-[#64748B]">
                       Fondos USDC Testnet sin valor monetario real.
                     </p>
+
+                    {session.accountType === 'smart_c' && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOpenMenu(false);
+                          openSecurityModal();
+                        }}
+                        data-testid="open-smart-account-security-btn"
+                        className="flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-xs font-semibold text-[#0F172A] hover:border-[#059669]"
+                      >
+                        <Fingerprint className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
+                        Seguridad, Respaldo y Retiro USDC
+                      </button>
+                    )}
 
                     {busyAction && (
                       <p className="text-center text-[11px] font-medium text-[#059669]">

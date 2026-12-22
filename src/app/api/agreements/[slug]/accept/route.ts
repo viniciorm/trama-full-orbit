@@ -51,11 +51,33 @@ export async function POST(
       providerAddress?: string;
       counterpartyAddress?: string;
       signedChallengeXdr?: string;
+      webAuthnProof?: {
+        kind: 'webauthn_p256';
+        credentialId: string;
+        authenticatorData: string;
+        clientDataJSON: string;
+        signature: string;
+      };
+      challengeIssuedAt?: number;
+      challengeMac?: string;
     };
     const actor =
       body.counterpartyAddress?.trim() || body.providerAddress?.trim() || '';
+    const originHeader = request.headers.get('origin') || request.nextUrl.origin;
+    const expectedRpId =
+      process.env.NEXT_PUBLIC_WEBAUTHN_RP_ID?.trim() ||
+      request.nextUrl.hostname;
     const updated = await agreementService.acceptAgreement(slug, actor, {
       signedChallengeXdr: body.signedChallengeXdr,
+      webAuthnProof: body.webAuthnProof,
+      challengeIssuedAt: body.challengeIssuedAt,
+      challengeMac: body.challengeMac,
+      expectedOrigin: originHeader,
+      expectedRpId:
+        request.nextUrl.hostname === expectedRpId ||
+        request.nextUrl.hostname.endsWith(`.${expectedRpId}`)
+          ? expectedRpId
+          : request.nextUrl.hostname,
       requireCryptographicProof: true,
     });
     return NextResponse.json(updated);

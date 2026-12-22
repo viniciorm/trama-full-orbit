@@ -26,7 +26,11 @@ export async function POST(
     const updated = await agreementService.confirmAndPersistSignedOperation({
       slug,
       actorAddress: body.actorAddress?.trim() || '',
-      signedXdr: body.signedXdr || '',
+      signedXdr: body.signedXdr || undefined,
+      funcXdr: body.funcXdr || undefined,
+      signedAuthEntriesXdr: Array.isArray(body.signedAuthEntriesXdr)
+        ? body.signedAuthEntriesXdr
+        : undefined,
       operationType: body.operationType,
       prepareToken: body.prepareToken,
       requirePrepareToken: true,

@@ -51,12 +51,34 @@ export async function POST(
     const body = JSON.parse(rawBody) as {
       actorAddress?: string;
       signedChallengeXdr?: string;
+      webAuthnProof?: {
+        kind: 'webauthn_p256';
+        credentialId: string;
+        authenticatorData: string;
+        clientDataJSON: string;
+        signature: string;
+      };
+      challengeIssuedAt?: number;
+      challengeMac?: string;
     };
+    const originHeader = request.headers.get('origin') || request.nextUrl.origin;
+    const expectedRpId =
+      process.env.NEXT_PUBLIC_WEBAUTHN_RP_ID?.trim() ||
+      request.nextUrl.hostname;
     const result =
       await agreementService.revealOrganizerCheckinCredentialsWithChallenge({
         slug,
         actorAddress: body.actorAddress?.trim() || '',
         signedChallengeXdr: body.signedChallengeXdr?.trim() || '',
+        webAuthnProof: body.webAuthnProof,
+        challengeIssuedAt: body.challengeIssuedAt,
+        challengeMac: body.challengeMac,
+        expectedOrigin: originHeader,
+        expectedRpId:
+          request.nextUrl.hostname === expectedRpId ||
+          request.nextUrl.hostname.endsWith(`.${expectedRpId}`)
+            ? expectedRpId
+            : request.nextUrl.hostname,
       });
 
     const checkinQrDataUrl = await QRCode.toDataURL(

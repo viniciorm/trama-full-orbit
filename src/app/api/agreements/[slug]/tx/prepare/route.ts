@@ -32,7 +32,10 @@ export async function POST(
         | 'milestone_evidence'
         | 'milestone_approve'
         | 'milestone_approve_and_release'
-        | 'milestone_release';
+        | 'milestone_release'
+        | 'milestone_dispute'
+        | 'dispute_resolve'
+        | 'withdraw_remaining_funds';
       actorAddress: string;
       milestoneIndex?: number;
       checkinMode?: 'pin' | 'qr';
@@ -41,6 +44,8 @@ export async function POST(
       summary?: string;
       deliveryUrl?: string;
       deliverableCount?: number;
+      disputeReason?: string;
+      distributions?: Array<{ recipientAddress: string; amountUsdc: string }>;
     };
 
     const actorAddress = body.actorAddress?.trim() || '';
@@ -118,6 +123,46 @@ export async function POST(
         actorAddress,
         milestoneIndex: body.milestoneIndex,
       });
+      return NextResponse.json(prepared);
+    }
+
+    if (body.action === 'milestone_dispute') {
+      if (body.milestoneIndex === undefined) {
+        throw new DomainRuleError('MISSING_MILESTONE', 'Falta índice de hito.', 400);
+      }
+      const prepared = await agreementService.prepareDisputeTransaction({
+        slug,
+        actorAddress,
+        milestoneIndex: body.milestoneIndex,
+        reason: body.disputeReason || 'Disputa abierta en acuerdo TRAMA',
+      });
+      return NextResponse.json(prepared);
+    }
+
+    if (body.action === 'dispute_resolve') {
+      if (body.milestoneIndex === undefined) {
+        throw new DomainRuleError('MISSING_MILESTONE', 'Falta índice de hito.', 400);
+      }
+      const prepared = await agreementService.prepareResolveDisputeTransaction({
+        slug,
+        actorAddress,
+        milestoneIndex: body.milestoneIndex,
+        distributions: Array.isArray(body.distributions)
+          ? body.distributions
+          : [],
+      });
+      return NextResponse.json(prepared);
+    }
+
+    if (body.action === 'withdraw_remaining_funds') {
+      const prepared =
+        await agreementService.prepareWithdrawRemainingFundsTransaction({
+          slug,
+          actorAddress,
+          distributions: Array.isArray(body.distributions)
+            ? body.distributions
+            : [],
+        });
       return NextResponse.json(prepared);
     }
 

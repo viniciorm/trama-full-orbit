@@ -10,21 +10,51 @@ export interface WalletSession {
   walletName: string;
   credentialId?: string;
   contextRuleId?: number;
+  backedUp?: boolean;
   networkPassphrase: string;
+}
+
+export interface WebAuthnOffChainProof {
+  kind: 'webauthn_p256';
+  credentialId: string;
+  authenticatorData: string;
+  clientDataJSON: string;
+  signature: string;
+}
+
+export interface SmartAccountRuleSummary {
+  contextRuleId: number;
+  name: string;
+  credentialIds: string[];
+  isCurrentDeviceRule: boolean;
+  validUntilLedger: number | null;
+}
+
+export interface PortableSecondaryAssociationBundle {
+  version: 1;
+  contractId: string;
+  credentialId: string;
+  publicKeyBase64Url: string;
+  contextRuleId: number;
+  nickname: string;
+  birthWasmHash: string;
+  creationTxHash: string;
+  creationLedger: number;
+  birthConstructorArgsHash: string;
 }
 
 export class WalletModalCancelledError extends Error {
   public readonly code = 'WALLET_MODAL_CANCELLED';
-  constructor(message = 'Conexión de billetera cancelada por el usuario.') {
+  constructor(message = 'Operación o conexión cancelada por el usuario.') {
     super(message);
     this.name = 'WalletModalCancelledError';
   }
 }
 
 /**
- * Client-side port abstracting Stellar authentication and explicit transaction
- * authorization across Passkey Smart Accounts (`C...`, Ola 2) and Stellar Wallets
- * Kit v2 (`G...` classic wallets), keeping isolated Judge Sandbox adapters separate.
+ * Client-side port abstracting Stellar authentication and explicit financial
+ * authorization across Passkey Smart Accounts (`C...`, primary User-First path)
+ * and Stellar Wallets Kit v2 (`G...` classic wallets, secondary Web3 path).
  */
 export interface WalletAuthPort {
   connect(): Promise<WalletSession>;
@@ -37,4 +67,9 @@ export interface WalletAuthPort {
     expectedAddress: string;
     expirationLedger?: number;
   }): Promise<string[]>;
+  signWebAuthnChallenge?(params: {
+    challengeBase64Url: string;
+    expectedAddress: string;
+    rpId?: string;
+  }): Promise<WebAuthnOffChainProof>;
 }

@@ -24,6 +24,7 @@ import {
   Wallet,
 } from 'lucide-react';
 import { isWalletModalCancelled, useWallet } from './wallet-provider';
+import { WalletModalCancelledError } from '@/core/ports/wallet-auth-port';
 import type { FxReferenceQuote } from '@/core/ports/fx-rate-port';
 
 interface AgreementViewPayload {
@@ -77,7 +78,13 @@ interface AgreementViewPayload {
     estimatedNetUsdc?: string;
     protocolFeeUsdc?: string;
     platformFeeUsdc?: string;
-    status: 'pending' | 'evidence_submitted' | 'approved' | 'released';
+    status:
+      | 'pending'
+      | 'evidence_submitted'
+      | 'approved'
+      | 'disputed'
+      | 'resolved'
+      | 'released';
     evidenceCommitmentHash: string | null;
     approvedAt: string | null;
     releasedAt: string | null;
@@ -119,7 +126,7 @@ interface AgreementViewPayload {
     pendingDepositUsdc: string;
     nextStepTitle: string;
     nextStepDescription: string;
-    responsibleRole: 'contratante' | 'prestador' | 'ninguno';
+    responsibleRole: 'contratante' | 'prestador' | 'arbitro' | 'ninguno';
   };
   organizerCheckinCredentials: {
     pin: string;
@@ -163,7 +170,22 @@ const OP_LABELS: Record<string, string> = {
     'Aprobación y liberación combinada de pago (1 firma)',
   milestone_release: 'Liberación de pago en USDC al prestador',
   milestone_evidence: 'Registro de evidencia fotográfica SHA-256 (Hito 2)',
+  milestone_dispute: 'Apertura de disputa formal sobre hito',
+  dispute_resolve: 'Resolución de disputa y distribución por árbitro',
+  withdraw_remaining_funds: 'Devolución de fondos restantes por árbitro',
 };
+
+interface PreSignSummary {
+  title: string;
+  operationType: string;
+  signerAddress: string;
+  signerKind: 'Passkey (Smart Account C...)' | 'Billetera Stellar (G...)';
+  contractId: string;
+  amountUsdc: string | null;
+  netReceiverUsdc: string | null;
+  route: string;
+  networkFee: string;
+}
 
 function shortHash(value: string, start = 6, end = 6): string {
   if (!value || value.length <= start + end + 2) return value;
@@ -176,9 +198,28 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
     readiness,
     connect,
     signTransaction,
+    signSorobanAuthEntries,
+    signWebAuthnChallenge,
     refreshReadiness,
     prepareTestnetAccount,
   } = useWallet();
+
+  const [preSign, setPreSign] = useState<PreSignSummary | null>(null);
+  const preSignResolver = React.useRef<((ok: boolean) => void) | null>(null);
+  const requestPreSignConfirmation = (summary: PreSignSummary) =>
+    new Promise<boolean>((resolve) => {
+      preSignResolver.current = resolve;
+      setPreSign(summary);
+    });
+  const settlePreSign = (ok: boolean) => {
+    const r = preSignResolver.current;
+    preSignResolver.current = null;
+    setPreSign(null);
+    r?.(ok);
+  };
+  const [disputeReason, setDisputeReason] = useState(
+    'Entrega no corresponde al alcance acordado.'
+  );
 
   const [data, setData] = useState<AgreementViewPayload | null>(null);
   const [fxQuote, setFxQuote] = useState<FxReferenceQuote | null>(null);
@@ -309,18 +350,31 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
         );
       }
 
-      setActionBusy('Confirma en tu billetera para mostrar PIN y QR de recinto...');
-      const signedChallengeXdr = await signTransaction(chalBody.challengeXdr);
+      let revealPayload: Record<string, unknown>;
+      if (chalBody.challengeType === 'webauthn_p256') {
+        setActionBusy('Confirma con tu Passkey para mostrar PIN y QR de recinto...');
+        const webAuthnProof = await signWebAuthnChallenge({
+          challengeBase64Url: chalBody.challengeBase64Url,
+          expectedAddress: session.address,
+        });
+        revealPayload = {
+          actorAddress: session.address,
+          webAuthnProof,
+          challengeIssuedAt: chalBody.challengeIssuedAt,
+          challengeMac: chalBody.challengeMac,
+        };
+      } else {
+        setActionBusy('Confirma en tu billetera para mostrar PIN y QR de recinto...');
+        const signedChallengeXdr = await signTransaction(chalBody.challengeXdr);
+        revealPayload = { actorAddress: session.address, signedChallengeXdr };
+      }
 
       const revRes = await fetch(
         `/api/agreements/${encodeURIComponent(slug)}/checkin-credentials`,
         {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            actorAddress: session.address,
-            signedChallengeXdr,
-          }),
+          body: JSON.stringify(revealPayload),
         }
       );
       const revBody = await revRes.json();
@@ -406,18 +460,34 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
         );
       }
 
-      setActionBusy('Confirma la aceptación del acuerdo en tu billetera...');
-      const signedChallengeXdr = await signTransaction(chalBody.challengeXdr);
+      let acceptPayload: Record<string, unknown>;
+      if (chalBody.challengeType === 'webauthn_p256') {
+        setActionBusy('Confirma la aceptación del acuerdo con tu Passkey...');
+        const webAuthnProof = await signWebAuthnChallenge({
+          challengeBase64Url: chalBody.challengeBase64Url,
+          expectedAddress: actor,
+        });
+        acceptPayload = {
+          counterpartyAddress: actor,
+          webAuthnProof,
+          challengeIssuedAt: chalBody.challengeIssuedAt,
+          challengeMac: chalBody.challengeMac,
+        };
+      } else {
+        setActionBusy('Confirma la aceptación del acuerdo en tu billetera...');
+        const signedChallengeXdr = await signTransaction(chalBody.challengeXdr);
+        acceptPayload = {
+          counterpartyAddress: actor,
+          providerAddress: actor,
+          signedChallengeXdr,
+        };
+      }
 
       setActionBusy('Registrando aceptación verificada...');
       const res = await fetch(`/api/agreements/${encodeURIComponent(slug)}/accept`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          counterpartyAddress: actor,
-          providerAddress: actor,
-          signedChallengeXdr,
-        }),
+        body: JSON.stringify(acceptPayload),
       });
       const body = await res.json();
       if (!res.ok) {
@@ -490,10 +560,69 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
           );
         }
 
+        const isPasskey = prepBody.signingMode === 'soroban_auth_entry';
+        const opAmount =
+          prepBody.operationType === 'fund_escrow'
+            ? data?.agreement.totalAmountUsdc ?? null
+            : milestoneIndex !== undefined &&
+                (prepBody.operationType === 'milestone_release' ||
+                  prepBody.operationType === 'milestone_approve_and_release')
+              ? data?.milestones.find((m) => m.index === milestoneIndex)
+                  ?.amountUsdc ?? null
+              : null;
+        const opNet =
+          milestoneIndex !== undefined &&
+          (prepBody.operationType === 'milestone_release' ||
+            prepBody.operationType === 'milestone_approve_and_release')
+            ? data?.milestones.find((m) => m.index === milestoneIndex)
+                ?.estimatedNetUsdc ?? null
+            : null;
+
+        const confirmed = await requestPreSignConfirmation({
+          title: OP_LABELS[prepBody.operationType] || prepBody.operationType,
+          operationType: prepBody.operationType,
+          signerAddress: session.address,
+          signerKind: isPasskey
+            ? 'Passkey (Smart Account C...)'
+            : 'Billetera Stellar (G...)',
+          contractId: prepBody.contractId,
+          amountUsdc: opAmount,
+          netReceiverUsdc: opNet,
+          route:
+            prepBody.routeUsed === 'trustless-work-sdk-v2'
+              ? 'API REST oficial Trustless Work V2'
+              : 'Contrato oficial Trustless Work V2 vía Soroban RPC',
+          networkFee: isPasskey
+            ? '0 XLM para ti (patrocinado por Relayer TRAMA)'
+            : 'Pagada por tu billetera o patrocinada si saldo XLM < 2',
+        });
+        if (!confirmed) {
+          throw new WalletModalCancelledError();
+        }
+
         setActionBusy(
-          `${stepLabelPrefix}Esperando confirmación en tu billetera...`
+          `${stepLabelPrefix}${
+            isPasskey
+              ? 'Autoriza con tu Passkey (huella / Face ID / PIN)...'
+              : 'Esperando confirmación en tu billetera...'
+          }`
         );
-        const signedXdr = await signTransaction(prepBody.unsignedXdr);
+        let signaturePayload: Record<string, unknown>;
+        if (isPasskey) {
+          const signedAuthEntriesXdr = await signSorobanAuthEntries({
+            authEntriesXdr: prepBody.authEntriesXdr || [],
+            expectedAddress: session.address,
+            expirationLedger: prepBody.expirationLedger,
+          });
+          signaturePayload = {
+            funcXdr: prepBody.funcXdr,
+            signedAuthEntriesXdr,
+          };
+        } else {
+          signaturePayload = {
+            signedXdr: await signTransaction(prepBody.unsignedXdr),
+          };
+        }
 
         setActionBusy(
           `${stepLabelPrefix}Confirmando transacción en Stellar Testnet...`
@@ -505,7 +634,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify({
               actorAddress: session.address,
-              signedXdr,
+              ...signaturePayload,
               operationType: prepBody.operationType,
               prepareToken: prepBody.prepareToken,
               predictedContractId: prepBody.contractId,
@@ -617,6 +746,78 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
 
   return (
     <div className="space-y-6">
+      {preSign && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="presign-title"
+          data-testid="presign-summary-modal"
+          className="fixed inset-0 z-50 flex items-end justify-center bg-[#0F172A]/60 p-4 sm:items-center"
+        >
+          <div className="w-full max-w-md rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-xl">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[#059669]">
+              Resumen antes de autorizar
+            </p>
+            <h2 id="presign-title" className="font-heading mt-1 text-lg font-bold text-[#0F172A]">
+              {preSign.title}
+            </h2>
+            <dl className="mt-3 space-y-2 text-xs">
+              {preSign.amountUsdc && (
+                <div className="flex justify-between gap-3">
+                  <dt className="text-[#64748B]">Monto bruto</dt>
+                  <dd className="tabular-nums font-bold text-[#0F172A]">{preSign.amountUsdc} USDC</dd>
+                </div>
+              )}
+              {preSign.netReceiverUsdc && (
+                <div className="flex justify-between gap-3">
+                  <dt className="text-[#64748B]">Neto estimado al prestador (0.3% TW + fee TRAMA)</dt>
+                  <dd className="tabular-nums font-semibold text-[#059669]">{preSign.netReceiverUsdc} USDC</dd>
+                </div>
+              )}
+              <div className="flex justify-between gap-3">
+                <dt className="text-[#64748B]">Firmante</dt>
+                <dd className="text-right font-medium text-[#0F172A]">
+                  {preSign.signerKind}
+                  <span className="block font-mono text-[10px] text-[#64748B]">{shortHash(preSign.signerAddress, 8, 6)}</span>
+                </dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-[#64748B]">Contrato</dt>
+                <dd className="break-all text-right font-mono text-[10px] text-[#0F172A]">{shortHash(preSign.contractId, 8, 6)}</dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-[#64748B]">Vía</dt>
+                <dd className="text-right text-[#0F172A]">{preSign.route}</dd>
+              </div>
+              <div className="flex justify-between gap-3">
+                <dt className="text-[#64748B]">Comisión de red</dt>
+                <dd className="text-right text-[#0F172A]">{preSign.networkFee}</dd>
+              </div>
+            </dl>
+            <p className="mt-3 rounded-lg bg-[#F8FAF9] p-2 text-[11px] text-[#475569]">
+              Red: Stellar Testnet · USDC de prueba sin valor real. TRAMA nunca puede mover tus fondos sin esta autorización.
+            </p>
+            <div className="mt-4 flex gap-2">
+              <button
+                type="button"
+                onClick={() => settlePreSign(false)}
+                data-testid="presign-cancel-btn"
+                className="min-h-[44px] flex-1 rounded-lg border border-[#CBD5E1] bg-white px-4 text-xs font-semibold text-[#475569]"
+              >
+                Cancelar
+              </button>
+              <button
+                type="button"
+                onClick={() => settlePreSign(true)}
+                data-testid="presign-confirm-btn"
+                className="min-h-[44px] flex-1 rounded-lg bg-[#059669] px-4 text-xs font-semibold text-white hover:bg-[#047857]"
+              >
+                Autorizar
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       {/* Top Bar & Shareable Link */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
@@ -1532,6 +1733,54 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                         Liberar pago de {m.amountUsdc} USDC (Hito {m.index + 1})
                       </button>
                     </div>
+                  )}
+
+                  {(isClient || isProvider) &&
+                    isFundedStage &&
+                    agreement.status !== 'completed' &&
+                    (m.status === 'pending' ||
+                      m.status === 'evidence_submitted' ||
+                      m.status === 'approved') && (
+                      <details className="mt-4 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3 text-xs">
+                        <summary className="cursor-pointer font-semibold text-[#D97706]">
+                          Abrir disputa formal sobre este hito
+                        </summary>
+                        <label
+                          htmlFor={`dispute-reason-${m.index}`}
+                          className="mt-2 block text-[11px] font-semibold text-[#475569]"
+                        >
+                          Motivo (sin datos personales; se registra on-chain)
+                        </label>
+                        <input
+                          id={`dispute-reason-${m.index}`}
+                          type="text"
+                          value={disputeReason}
+                          onChange={(e) => setDisputeReason(e.target.value)}
+                          className="mt-1 min-h-[40px] w-full rounded-lg border border-[#E2E8F0] bg-white px-3 text-xs"
+                        />
+                        <button
+                          type="button"
+                          disabled={Boolean(actionBusy)}
+                          onClick={() =>
+                            void executeSignedSorobanFlow(
+                              `Abriendo disputa sobre Hito ${m.index + 1}...`,
+                              'Disputa registrada on-chain. Los fondos quedan protegidos hasta la resolución del árbitro.',
+                              { action: 'milestone_dispute', disputeReason },
+                              m.index
+                            )
+                          }
+                          data-testid={`dispute-milestone-${m.index}-btn`}
+                          className="mt-2 inline-flex min-h-[40px] items-center rounded-lg border border-[#D97706] bg-white px-3 text-xs font-semibold text-[#D97706]"
+                        >
+                          Confirmar apertura de disputa
+                        </button>
+                      </details>
+                    )}
+
+                  {m.status === 'disputed' && (
+                    <p className="mt-4 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3 text-xs font-semibold text-[#D97706]">
+                      Hito en disputa: solo el árbitro (dispute_resolver) puede distribuir estos fondos.
+                    </p>
                   )}
                 </div>
               );

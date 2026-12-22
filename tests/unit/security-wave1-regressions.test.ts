@@ -570,10 +570,10 @@ describe('Wave 1 Security Closure Regressions (SEC-01 through SEC-05) & Bidirect
       })
     ).rejects.toThrow(/10 minutos/);
 
-    // Verify SEC-05 per-agreement sponsorship cap (`sponsoredOpsCount >= 15`)
+    // Verify SEC-05 per-agreement sponsorship cap (`sponsoredOpsCount >= 40`)
     await db
       .update(agreements)
-      .set({ sponsoredOpsCount: 15 })
+      .set({ sponsoredOpsCount: 40 })
       .where(eq(agreements.id, funded.agreement.id));
 
     await expect(

@@ -9,7 +9,10 @@ export type EscrowOperationType =
   | 'milestone_evidence'
   | 'milestone_approve'
   | 'milestone_release'
-  | 'milestone_approve_and_release';
+  | 'milestone_approve_and_release'
+  | 'milestone_dispute'
+  | 'dispute_resolve'
+  | 'withdraw_remaining_funds';
 
 export interface EscrowMilestoneDefinition {
   index: number;
@@ -98,10 +101,18 @@ export interface OnChainEscrowState {
     evidence: string;
     approvalCount: number;
     approvalsTarget: number;
+    disputed?: boolean;
+    disputeReason?: string;
+    disputeResolved?: boolean;
     released: boolean;
     receiver: string;
   }>;
   officialIndexer?: OfficialIndexerSnapshot;
+}
+
+export interface EscrowDistributionShare {
+  recipientAddress: string;
+  amountUsdc: string;
 }
 
 export interface EscrowPort {
@@ -112,6 +123,7 @@ export interface EscrowPort {
     contractId: string;
     signerAddress: string;
     amountUsdc: string;
+    forceDirectSoroban?: boolean;
   }): Promise<PreparedEscrowTx>;
   prepareUpdateMilestoneStatus(params: {
     contractId: string;
@@ -119,31 +131,60 @@ export interface EscrowPort {
     milestoneIndex: number;
     newStatus: string;
     evidenceCommitmentHash: string;
+    forceDirectSoroban?: boolean;
   }): Promise<PreparedEscrowTx>;
   prepareApproveMilestone(params: {
     contractId: string;
     approverAddress: string;
     milestoneIndex: number;
+    forceDirectSoroban?: boolean;
   }): Promise<PreparedEscrowTx>;
   prepareApproveAndReleaseMilestone(params: {
     contractId: string;
     signerAddress: string;
     protocolFeeAddress?: string | null;
     milestoneIndex: number;
+    forceDirectSoroban?: boolean;
   }): Promise<PreparedEscrowTx>;
   prepareReleaseMilestone(params: {
     contractId: string;
     releaseSignerAddress: string;
     protocolFeeAddress?: string | null;
     milestoneIndex: number;
+    forceDirectSoroban?: boolean;
+  }): Promise<PreparedEscrowTx>;
+  prepareDisputeMilestone?(params: {
+    contractId: string;
+    signerAddress: string;
+    milestoneIndex: number;
+    reason: string;
+    forceDirectSoroban?: boolean;
+  }): Promise<PreparedEscrowTx>;
+  prepareResolveDispute?(params: {
+    contractId: string;
+    disputeResolverAddress: string;
+    protocolFeeAddress?: string | null;
+    milestoneIndices: number[];
+    distributions: EscrowDistributionShare[];
+    forceDirectSoroban?: boolean;
+  }): Promise<PreparedEscrowTx>;
+  prepareWithdrawRemainingFunds?(params: {
+    contractId: string;
+    disputeResolverAddress: string;
+    protocolFeeAddress?: string | null;
+    distributions: EscrowDistributionShare[];
+    forceDirectSoroban?: boolean;
   }): Promise<PreparedEscrowTx>;
   submitSignedTransaction(params: {
-    signedXdr: string;
+    signedXdr?: string;
+    funcXdr?: string;
+    signedAuthEntriesXdr?: string[];
     contractId: string;
     invocationTargetContractId?: string;
     operationType?: EscrowOperationType;
     expectedSigner: string;
     preferOfficialSdkSubmit?: boolean;
+    forceDirectSoroban?: boolean;
   }): Promise<SubmittedEscrowReceipt>;
   getOnChainEscrowState(contractId: string): Promise<OnChainEscrowState>;
 }

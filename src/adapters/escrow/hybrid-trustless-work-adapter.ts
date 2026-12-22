@@ -15,6 +15,7 @@ import {
   parseUsdcToStroops,
 } from '@/core/domain/state-machine';
 import type {
+  EscrowDistributionShare,
   EscrowOperationType,
   EscrowPort,
   OfficialIndexerSnapshot,
@@ -244,8 +245,10 @@ export class HybridTrustlessWorkV2Adapter implements EscrowPort {
     contractId: string;
     signerAddress: string;
     amountUsdc: string;
+    forceDirectSoroban?: boolean;
   }): Promise<PreparedEscrowTx> {
     if (
+      params.forceDirectSoroban ||
       !isValidClassicStellarAddress(params.signerAddress) ||
       (!this.isOfficialSdkConfigured() &&
         this.isDirectRpcFallbackAllowedWithoutKey())
@@ -297,8 +300,10 @@ export class HybridTrustlessWorkV2Adapter implements EscrowPort {
     milestoneIndex: number;
     newStatus: string;
     evidenceCommitmentHash: string;
+    forceDirectSoroban?: boolean;
   }): Promise<PreparedEscrowTx> {
     if (
+      params.forceDirectSoroban ||
       !isValidClassicStellarAddress(params.serviceProviderAddress) ||
       (!this.isOfficialSdkConfigured() &&
         this.isDirectRpcFallbackAllowedWithoutKey())
@@ -343,8 +348,10 @@ export class HybridTrustlessWorkV2Adapter implements EscrowPort {
     contractId: string;
     approverAddress: string;
     milestoneIndex: number;
+    forceDirectSoroban?: boolean;
   }): Promise<PreparedEscrowTx> {
     if (
+      params.forceDirectSoroban ||
       !isValidClassicStellarAddress(params.approverAddress) ||
       (!this.isOfficialSdkConfigured() &&
         this.isDirectRpcFallbackAllowedWithoutKey())
@@ -381,8 +388,10 @@ export class HybridTrustlessWorkV2Adapter implements EscrowPort {
     signerAddress: string;
     protocolFeeAddress?: string | null;
     milestoneIndex: number;
+    forceDirectSoroban?: boolean;
   }): Promise<PreparedEscrowTx> {
     if (
+      params.forceDirectSoroban ||
       !isValidClassicStellarAddress(params.signerAddress) ||
       (!this.isOfficialSdkConfigured() &&
         this.isDirectRpcFallbackAllowedWithoutKey())
@@ -434,8 +443,10 @@ export class HybridTrustlessWorkV2Adapter implements EscrowPort {
     releaseSignerAddress: string;
     protocolFeeAddress?: string | null;
     milestoneIndex: number;
+    forceDirectSoroban?: boolean;
   }): Promise<PreparedEscrowTx> {
     if (
+      params.forceDirectSoroban ||
       !isValidClassicStellarAddress(params.releaseSignerAddress) ||
       (!this.isOfficialSdkConfigured() &&
         this.isDirectRpcFallbackAllowedWithoutKey())
@@ -482,6 +493,34 @@ export class HybridTrustlessWorkV2Adapter implements EscrowPort {
     }
   }
 
+  async prepareDisputeMilestone(params: {
+    contractId: string;
+    signerAddress: string;
+    milestoneIndex: number;
+    reason: string;
+  }): Promise<PreparedEscrowTx> {
+    return this.sorobanEngine.prepareDisputeMilestone(params);
+  }
+
+  async prepareResolveDispute(params: {
+    contractId: string;
+    disputeResolverAddress: string;
+    protocolFeeAddress?: string | null;
+    milestoneIndices: number[];
+    distributions: EscrowDistributionShare[];
+  }): Promise<PreparedEscrowTx> {
+    return this.sorobanEngine.prepareResolveDispute(params);
+  }
+
+  async prepareWithdrawRemainingFunds(params: {
+    contractId: string;
+    disputeResolverAddress: string;
+    protocolFeeAddress?: string | null;
+    distributions: EscrowDistributionShare[];
+  }): Promise<PreparedEscrowTx> {
+    return this.sorobanEngine.prepareWithdrawRemainingFunds(params);
+  }
+
   /**
    * Broadcasts a client-signed XDR with strict duplicate-prevention guarantees:
    * 1. Validates XDR Firewall (source, signature, target contract).
@@ -497,13 +536,32 @@ export class HybridTrustlessWorkV2Adapter implements EscrowPort {
    *    second operation on Soroban RPC.
    */
   async submitSignedTransaction(params: {
-    signedXdr: string;
+    signedXdr?: string;
+    funcXdr?: string;
+    signedAuthEntriesXdr?: string[];
     contractId: string;
     invocationTargetContractId?: string;
     operationType?: EscrowOperationType;
     expectedSigner: string;
     preferOfficialSdkSubmit?: boolean;
+    forceDirectSoroban?: boolean;
   }): Promise<SubmittedEscrowReceipt> {
+    if (
+      params.forceDirectSoroban ||
+      (params.funcXdr && Array.isArray(params.signedAuthEntriesXdr)) ||
+      !isValidClassicStellarAddress(params.expectedSigner)
+    ) {
+      return this.sorobanEngine.submitSignedTransaction(params);
+    }
+
+    if (!params.signedXdr) {
+      throw new DomainRuleError(
+        'MISSING_SIGNED_TRANSACTION',
+        'Falta la transacción XDR firmada.',
+        400
+      );
+    }
+
     const targetContract =
       params.invocationTargetContractId || params.contractId;
     const verified = verifySignedEscrowXdrFirewall({
@@ -563,7 +621,7 @@ export class HybridTrustlessWorkV2Adapter implements EscrowPort {
     // 3. Primary submission path: `@trustless-work/escrow-js` `sendTransaction`
     const client = this.getSdkClient();
     try {
-      const res = await client.rest.sendTransaction(params.signedXdr);
+      const res = await client.rest.sendTransaction(params.signedXdr!);
       const isLagging = res.code === 'STELLAR_TX_SUBMITTED_INDEXER_LAGGING';
       const confirmedTxHash = res.txHash || verified.outerTxHash;
 

@@ -13,6 +13,8 @@ export type AgreementStatus =
   | 'accepted_awaiting_funding'
   | 'funded_active'
   | 'milestone_1_released'
+  | 'disputed'
+  | 'dispute_resolved'
   | 'completed'
   | 'cancelled';
 
@@ -22,6 +24,8 @@ export type MilestoneStatus =
   | 'pending'
   | 'evidence_submitted'
   | 'approved'
+  | 'disputed'
+  | 'resolved'
   | 'released';
 
 export type MilestoneVerificationType =
@@ -161,8 +165,22 @@ export const registeredSmartAccounts = pgTable('registered_smart_accounts', {
   contractId: text('contract_id').primaryKey(),
   primaryCredentialId: text('primary_credential_id').notNull(),
   wasmHash: text('wasm_hash').notNull(),
+  creationTxHash: text('creation_tx_hash'),
+  creationLedger: integer('creation_ledger'),
+  birthConstructorArgsHash: text('birth_constructor_args_hash'),
   createdByIp: text('created_by_ip'),
   mutationsSponsored: integer('mutations_sponsored').notNull().default(0),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
+
+export const smartAccountCredentials = pgTable('smart_account_credentials', {
+  credentialIdHex: text('credential_id_hex').primaryKey(),
+  contractId: text('contract_id')
+    .notNull()
+    .references(() => registeredSmartAccounts.contractId, { onDelete: 'cascade' }),
+  contextRuleId: integer('context_rule_id').notNull().default(0),
+  isPrimary: boolean('is_primary').notNull().default(true),
+  publicKeyHex: text('public_key_hex'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
 });
 
