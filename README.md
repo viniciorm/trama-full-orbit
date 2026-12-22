@@ -7,12 +7,28 @@
 </p>
 
 <h3 align="center">Direct Service Agreements, Field Compliance Verification &amp; Milestone-Protected Payments on Stellar</h3>
+<p align="center"><strong>Built on Stellar. Designed for everyone.</strong></p>
 
 <p align="center">
   <a href="./LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-10b981.svg"></a>
-  <a href="https://trama-stellar.vercel.app/"><img alt="Network: Stellar Testnet" src="https://img.shields.io/badge/Stellar-Testnet-0f172a.svg"></a>
-  <a href="./docs/evidence/README.md"><img alt="Release: v0.2.0-testnet" src="https://img.shields.io/badge/Release-v0.2.0--testnet-6d4aff.svg"></a>
+  <a href="https://trama-full-orbit.vercel.app/"><img alt="Network: Stellar Testnet" src="https://img.shields.io/badge/Stellar-Testnet-0f172a.svg"></a>
+  <a href="./docs/evidence/OLA-2-USER-FIRST-E2E.md"><img alt="Track: Stellar Hacks Full Orbit" src="https://img.shields.io/badge/Evolution-v0.3.0--full--orbit%20(Wave%202)-6d4aff.svg"></a>
 </p>
+
+> **Provenance &amp; Hackathon Baseline Disclosure (`Stellar Hacks: Full Orbit` / Declaración de Baseline y Evolución)**
+>
+> **TRAMA Full Orbit** (`viniciorm/trama-full-orbit`) is an independent evolution of the original open-source project **[`viniciorm/trama-stellar`](https://github.com/viniciorm/trama-stellar)**, whose frozen baseline submitted to *Build Your Bridge — Stellar Chile* remains 100% preserved and untouched at:
+> - **Original Repository:** https://github.com/viniciorm/trama-stellar (`https://trama-stellar.vercel.app/`)
+> - **Frozen Baseline Tag:** `v0.2.0-testnet`
+> - **Frozen Baseline Commit:** `2fd3b0c36858a22abc80e44d21d60acb4938aeec`
+>
+> **Specific Delta Developed Exclusively During `Stellar Hacks: Full Orbit` (`feature/full-orbit`, Waves 0–2):**
+> 1. **User-First Passkeys &amp; OpenZeppelin Smart Accounts (`C...`):** Integrated `smart-account-kit@0.11.1` + OpenZeppelin `stellar-accounts` v0.8.0 (`WASM c514d35e...`) with browser WebAuthn (`secp256r1`), explicit pre-confirmation financial summaries, multi-device synced Passkeys, backup Passkey registration (`ContextRule 1+`), and on-chain credential revocation — keeping classic wallets (`G...`) via **Stellar Wallets Kit v2** as a secondary Web3 option.
+> 2. **Sponsored Gas (`0 XLM` UX) &amp; Non-Custodial Relayer Firewall:** Built `/api/relayer` forwarding `{ func, auth }` to **OpenZeppelin Relayer Channels** (with 4-channel Testnet pool fallback), enforcing strict contract/function allowlists, zero `sorobanCredentialsSourceAccount`, SHA-256 deduplication, and persistent rate limiting so users operate with **`0 XLM`**.
+> 3. **Hybrid Trustless Work Multi-Release V2 (`G...` ↔ `C...` Interoperability &amp; Disputes):** Extended `HybridTrustlessWorkAdapter` and `TrustlessWorkV2Adapter` to route `C-address` and mixed `G↔C` agreements directly against the official Trustless Work V2 contract on Soroban RPC (`CAP-0071-02` `sorobanCredentialsAddressV2`), including milestone disputes (`dispute_milestone`), non-custodial arbiter resolution (`resolve_dispute`), and `withdraw_remaining_funds`.
+> 4. **Soroban RPC-Verified Smart Account Registry &amp; `SEC-01..SEC-05` Security Hardening:** Eliminated Mercury indexer dependency risks by verifying `CreateContractV2` birth transactions and live `ContextRule` signers directly against Soroban RPC; closed `SEC-01` (`SEP-10` for `G...` + live on-chain WebAuthn P-256 verification for `C...` before agreement acceptance or PIN/QR reveal), `SEC-02` (non-custodial `G...` arbiter), `SEC-03` (DB-backed rate limits), `SEC-04` (strict `tx_hash` validation), and `SEC-05` (Testnet-only isolated treasury).
+> 5. **Bidirectional Origination, Mobile/WCAG UX &amp; `KoyweRampAdapter` (`RampPort`):** Enabled photographer/provider-initiated proposals (`/nuevo?role=provider`), fixed `320px–430px` mobile overflow and wallet cancel UX, and prepared `KoyweRampAdapter` behind `RampPort` for `CLP ↔ USDC (Stellar)` corridors.
+> - **Full Orbit Technical &amp; On-Chain Evidence:** [`docs/evidence/OLA-2-USER-FIRST-E2E.md`](./docs/evidence/OLA-2-USER-FIRST-E2E.md) · [`docs/evidence/TW-V2-COMPATIBILITY-MATRIX.md`](./docs/evidence/TW-V2-COMPATIBILITY-MATRIX.md) · [`docs/evidence/POC-USER-FIRST-15-STEPS.md`](./docs/evidence/POC-USER-FIRST-15-STEPS.md) · [`docs/evidence/SECURITY-FINDINGS-SEC01-SEC05.md`](./docs/evidence/SECURITY-FINDINGS-SEC01-SEC05.md) · [`docs/evidence/KOYWE-TECHNICAL-RESEARCH.md`](./docs/evidence/KOYWE-TECHNICAL-RESEARCH.md) · [`docs/evidence/WAVE-0-PRESERVATION-EVIDENCE.md`](./docs/evidence/WAVE-0-PRESERVATION-EVIDENCE.md)
 
 <p align="center">
   <a href="https://trama-stellar.vercel.app/"><strong>Live Public Demo (Stellar Testnet)</strong></a> ·
@@ -94,7 +110,7 @@ Cualquier visitante puede recorrer acuerdos reales ejecutados en **Stellar Testn
 | **Stellar Wallets Kit v2 (`WalletAuthPort`)** | **Operativo** | Conexión y firma estrictamente del lado cliente (`G...`) sin custodia ni tránsito de llaves secretas `S...` por el servidor. |
 | **Reflector (`SEP-40` — `FxRatePort`)** | **Operativo (Solo lectura)** | Consulta en vivo sin costo de gas (`lastprice(Other("CLP"))`) sobre el oráculo FX Pulse `CBKGPWGKSKZF52CFHMTRR23TBWTPMRDIYZ4O2P5VS65BMHYH4DXMCJZC` para mostrar equivalencia referencial `USDC ↔ CLP` sin alterar montos pactados. |
 | **Persistencia y privacidad (PostgreSQL + Drizzle)** | **Operativo** | Cero PII on-chain (solo compromisos `SHA-256` con sal), credenciales PIN/QR cifradas en reposo (`AES-256-GCM`), límites de tasa (`HTTP 429`) y persistencia inmediata de recibos (`escrow_transactions`) para superar la retención de ~7 días de Stellar RPC. |
-| **Smart Account Kit (`C...`) y `RampPort` (Gaian)** | **Validados / Pospuestos en UI** | Viabilidad de Smart Accounts `C...` demostrada on-chain sobre el contrato Soroban de Trustless Work V2 (diferida en UI hasta auditoría del SDK y recuperación de Passkeys). `RampPort` se mantiene desacoplado tras confirmar que Gaian opera corredores QR del Sudeste Asiático sin rieles bancarios `CLP` en Chile. |
+| **Passkeys, Smart Account Kit (`C...`) &amp; Relayer (`0 XLM`)** | **Operativo en Full Orbit (Ola 2)** | `PasskeySmartAccountAdapter` (`smart-account-kit@0.11.1`, OpenZeppelin `stellar-accounts` v0.8.0) + `CompositeWalletAuthAdapter`, firewall no custodial `/api/relayer` con **OpenZeppelin Relayer Channels**, registro auxiliar verificado contra Soroban RPC (`CreateContractV2` + `ContextRule` en vivo), respaldo `Rule 1` + revocación, e interoperabilidad completa `C↔C`, `G↔C`, `C↔G` y `G↔G` sobre Trustless Work V2. `KoyweRampAdapter` (`CLP ↔ USDC`) preparado detrás de `RampPort` (pendiente credenciales Sandbox). |
 
 ---
 
