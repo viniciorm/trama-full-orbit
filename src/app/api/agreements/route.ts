@@ -3,7 +3,7 @@ import { agreementService } from '@/core/services/agreement-service';
 import { handleApiError } from '@/lib/api-error';
 import {
   assertMaxPayloadBytes,
-  enforceRateLimit,
+  enforcePersistentRateLimit,
   extractClientIp,
 } from '@/lib/rate-limit';
 
@@ -19,7 +19,7 @@ export async function GET() {
 export async function POST(request: NextRequest) {
   try {
     const ip = extractClientIp(request);
-    enforceRateLimit({
+    await enforcePersistentRateLimit({
       bucket: 'agreements:create',
       identifier: ip,
       maxRequests: 12,

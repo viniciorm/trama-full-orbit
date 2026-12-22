@@ -1,27 +1,105 @@
 import * as StellarSdk from '@stellar/stellar-sdk';
-import { DomainRuleError } from '@/core/domain/state-machine';
+import {
+  DomainRuleError,
+  isSmartAccountContractAddress,
+  isValidClassicStellarAddress,
+} from '@/core/domain/state-machine';
 
 const HORIZON_URL =
   process.env.NEXT_PUBLIC_STELLAR_HORIZON_URL ||
   'https://horizon-testnet.stellar.org';
+const RPC_URL =
+  process.env.NEXT_PUBLIC_STELLAR_RPC_URL ||
+  'https://soroban-testnet.stellar.org';
 const NETWORK_PASSPHRASE = StellarSdk.Networks.TESTNET;
 const USDC_ISSUER =
   process.env.NEXT_PUBLIC_USDC_ISSUER ||
   'GBBD47IF6LWK7P7MDEVSCWR7DPUWV3NY3DTQEVFL4NAT4AQH3ZLLFLA5';
+const USDC_SAC =
+  process.env.NEXT_PUBLIC_USDC_SAC ||
+  'CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA';
+const NATIVE_XLM_SAC =
+  'CDLZFC3SYJYDZT7K67VZ75HPJVIEUVNIXF47ZG2FB2RMQQVU2HHGCYSC';
 
 export const TESTNET_USDC_ASSET = new StellarSdk.Asset('USDC', USDC_ISSUER);
 
 export interface TestnetAccountReadiness {
   address: string;
+  accountType?: 'classic_g' | 'smart_c';
   existsOnNetwork: boolean;
   xlmBalance: string;
   hasUsdcTrustline: boolean;
   usdcBalance: string;
 }
 
+async function readSacTokenBalanceFormatted(
+  rpc: StellarSdk.rpc.Server,
+  tokenContractId: string,
+  holderAddress: string
+): Promise<string> {
+  const dummy = new StellarSdk.Account(
+    'GAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAWHF',
+    '0'
+  );
+  const tx = new StellarSdk.TransactionBuilder(dummy, {
+    fee: '100',
+    networkPassphrase: NETWORK_PASSPHRASE,
+  })
+    .addOperation(
+      new StellarSdk.Contract(tokenContractId).call(
+        'balance',
+        new StellarSdk.Address(holderAddress).toScVal()
+      )
+    )
+    .setTimeout(30)
+    .build();
+  const sim = await rpc.simulateTransaction(tx);
+  if (!StellarSdk.rpc.Api.isSimulationSuccess(sim) || !sim.result) {
+    return '0';
+  }
+  const stroops = BigInt(StellarSdk.scValToNative(sim.result.retval));
+  return (Number(stroops) / 1e7).toFixed(7);
+}
+
+/**
+ * Inspects readiness of either a Classic Account (`G...` via Horizon) or a
+ * Soroban Smart Account (`C...` via Soroban RPC + SAC SEP-41).
+ * Smart Accounts (`C...`) receive USDC directly via `USDC_SAC` without classic trustlines.
+ */
 export async function inspectTestnetAccount(
   address: string
 ): Promise<TestnetAccountReadiness> {
+  if (isSmartAccountContractAddress(address)) {
+    const rpc = new StellarSdk.rpc.Server(RPC_URL);
+    try {
+      await rpc.getContractData(
+        address,
+        StellarSdk.xdr.ScVal.scvLedgerKeyContractInstance()
+      );
+      const [usdcBalance, xlmBalance] = await Promise.all([
+        readSacTokenBalanceFormatted(rpc, USDC_SAC, address),
+        readSacTokenBalanceFormatted(rpc, NATIVE_XLM_SAC, address),
+      ]);
+      return {
+        address,
+        accountType: 'smart_c',
+        existsOnNetwork: true,
+        xlmBalance,
+        hasUsdcTrustline: true,
+        usdcBalance,
+      };
+    } catch {
+      return {
+        address,
+        accountType: 'smart_c',
+        existsOnNetwork: false,
+        xlmBalance: '0',
+        hasUsdcTrustline: true,
+        usdcBalance: '0',
+      };
+    }
+  }
+
   const horizon = new StellarSdk.Horizon.Server(HORIZON_URL);
   try {
     const account = await horizon.loadAccount(address);
@@ -35,6 +113,7 @@ export async function inspectTestnetAccount(
     );
     return {
       address,
+      accountType: 'classic_g',
       existsOnNetwork: true,
       xlmBalance: xlmEntry ? xlmEntry.balance : '0',
       hasUsdcTrustline: Boolean(usdcEntry),
@@ -45,6 +124,7 @@ export async function inspectTestnetAccount(
     if (status === 404) {
       return {
         address,
+        accountType: 'classic_g',
         existsOnNetwork: false,
         xlmBalance: '0',
         hasUsdcTrustline: false,
@@ -58,11 +138,16 @@ export async function inspectTestnetAccount(
 export async function fundTestnetAccountWithFriendbot(
   address: string
 ): Promise<void> {
+  if (!isValidClassicStellarAddress(address)) return;
   const status = await inspectTestnetAccount(address);
   if (status.existsOnNetwork) return;
-  const res = await fetch(`https://friendbot.stellar.org?addr=${encodeURIComponent(address)}`);
+  const res = await fetch(
+    `https://friendbot.stellar.org?addr=${encodeURIComponent(address)}`
+  );
   if (!res.ok) {
-    throw new Error(`Friendbot no pudo activar la cuenta en Testnet (${res.status}).`);
+    throw new Error(
+      `Friendbot no pudo activar la cuenta en Testnet (${res.status}).`
+    );
   }
 }
 
@@ -95,13 +180,15 @@ export async function buildTestnetDexUsdcSwapXdr(
   if (!Number.isFinite(numericAmount) || numericAmount < 0.5 || numericAmount > 25) {
     throw new DomainRuleError(
       'TESTNET_USDC_CAP_EXCEEDED',
-      'Solicita un monto de prueba entre 0.50 y 25.00 USDC por operación.',
+      'El swap directo en DEX de Testnet admite entre 0.50 y 25.00 USDC por firma. Para montos mayores (hasta 500 USDC), utiliza la recarga controlada de Tesorería Testnet.',
       400
     );
   }
   const destAmount = numericAmount.toFixed(7);
-  // Conservative max XLM cap (~25 XLM per USDC on Testnet DEX)
-  const sendMaxXlm = Math.min(9000, Math.max(50, Math.ceil(numericAmount * 25))).toFixed(7);
+  const sendMaxXlm = Math.min(
+    9000,
+    Math.max(50, Math.ceil(numericAmount * 25))
+  ).toFixed(7);
 
   const ops: StellarSdk.xdr.Operation[] = [];
   const hasTrust = account.balances.some(
@@ -132,6 +219,161 @@ export async function buildTestnetDexUsdcSwapXdr(
     builder = builder.addOperation(op);
   }
   return builder.setTimeout(120).build().toXDR();
+}
+
+/**
+ * Controlled Testnet-only USDC Treasury Faucet (`QA-01` resolution & `C...` top-up):
+ * Provisions isolated ephemeral Testnet distributor helper accounts funded by Friendbot,
+ * acquires Testnet USDC in safe <= 20 USDC chunks, and transfers up to `500 USDC` directly
+ * via `USDC_SAC.transfer` (`SEP-41`) to either a `C...` Smart Account (0 XLM, 0 trustline)
+ * or an activated `G...` account with a `USDC` trustline!
+ */
+export async function creditTestnetUsdcFromIsolatedTreasury(
+  recipientAddress: string,
+  requestedAmountUsdc: string
+): Promise<{
+  creditedUsdc: string;
+  txHashes: string[];
+}> {
+  if (
+    process.env.NEXT_PUBLIC_STELLAR_NETWORK_PASSPHRASE &&
+    process.env.NEXT_PUBLIC_STELLAR_NETWORK_PASSPHRASE !== StellarSdk.Networks.TESTNET
+  ) {
+    throw new DomainRuleError(
+      'NON_TESTNET_FORBIDDEN',
+      'La recarga de USDC de prueba está restringida exclusivamente a Stellar Testnet.',
+      403
+    );
+  }
+
+  const totalAmount = Number(requestedAmountUsdc);
+  if (!Number.isFinite(totalAmount) || totalAmount < 0.5 || totalAmount > 500) {
+    throw new DomainRuleError(
+      'TESTNET_TREASURY_LIMIT_EXCEEDED',
+      'Solicita una recarga de prueba en Testnet entre 0.50 y 500.00 USDC.',
+      400
+    );
+  }
+
+  const readiness = await inspectTestnetAccount(recipientAddress);
+  if (!readiness.existsOnNetwork) {
+    throw new DomainRuleError(
+      'RECIPIENT_NOT_ACTIVE_ON_TESTNET',
+      'La cuenta receptora aún no está activa en Stellar Testnet.',
+      422
+    );
+  }
+  if (!readiness.hasUsdcTrustline) {
+    throw new DomainRuleError(
+      'RECIPIENT_TRUSTLINE_REQUIRED',
+      'Tu billetera clásica G... debe activar primero la recepción de USDC antes de acreditar saldo de prueba.',
+      422
+    );
+  }
+
+  // Split into safe <= 25 USDC chunks per ephemeral Friendbot distributor so SDEX liquidity never fails
+  const chunkSize = 25;
+  const chunks: number[] = [];
+  let remaining = Math.round(totalAmount * 100) / 100;
+  while (remaining > 0) {
+    const piece = Math.min(chunkSize, remaining);
+    chunks.push(Math.round(piece * 100) / 100);
+    remaining = Math.round((remaining - piece) * 100) / 100;
+  }
+
+  const horizon = new StellarSdk.Horizon.Server(HORIZON_URL);
+  const rpc = new StellarSdk.rpc.Server(RPC_URL);
+  const txHashes: string[] = [];
+
+  for (const chunkUsdc of chunks) {
+    const distributorKp = StellarSdk.Keypair.random();
+    const fbRes = await fetch(
+      `https://friendbot.stellar.org?addr=${distributorKp.publicKey()}`
+    );
+    if (!fbRes.ok) {
+      throw new DomainRuleError(
+        'FRIENDBOT_UNAVAILABLE',
+        'Friendbot de Stellar Testnet no respondió temporalmente.',
+        502
+      );
+    }
+
+    const distAcc = await horizon.loadAccount(distributorKp.publicKey());
+    const swapTx = new StellarSdk.TransactionBuilder(distAcc, {
+      fee: '20000',
+      networkPassphrase: NETWORK_PASSPHRASE,
+    })
+      .addOperation(
+        StellarSdk.Operation.changeTrust({ asset: TESTNET_USDC_ASSET })
+      )
+      .addOperation(
+        StellarSdk.Operation.pathPaymentStrictReceive({
+          sendAsset: StellarSdk.Asset.native(),
+          sendMax: '8500.0000000',
+          destination: distributorKp.publicKey(),
+          destAsset: TESTNET_USDC_ASSET,
+          destAmount: chunkUsdc.toFixed(7),
+        })
+      )
+      .setTimeout(90)
+      .build();
+    swapTx.sign(distributorKp);
+    await horizon.submitTransaction(swapTx);
+
+    if (isValidClassicStellarAddress(recipientAddress)) {
+      const distAcc2 = await horizon.loadAccount(distributorKp.publicKey());
+      const payTx = new StellarSdk.TransactionBuilder(distAcc2, {
+        fee: '20000',
+        networkPassphrase: NETWORK_PASSPHRASE,
+      })
+        .addOperation(
+          StellarSdk.Operation.payment({
+            destination: recipientAddress,
+            asset: TESTNET_USDC_ASSET,
+            amount: chunkUsdc.toFixed(7),
+          })
+        )
+        .setTimeout(60)
+        .build();
+      payTx.sign(distributorKp);
+      const payRes = await horizon.submitTransaction(payTx);
+      txHashes.push(payRes.hash);
+    } else {
+      const distRpcAcc = await rpc.getAccount(distributorKp.publicKey());
+      const stroops = BigInt(Math.round(chunkUsdc * 1e7));
+      let sacTx = new StellarSdk.TransactionBuilder(distRpcAcc, {
+        fee: '100000',
+        networkPassphrase: NETWORK_PASSPHRASE,
+      })
+        .addOperation(
+          new StellarSdk.Contract(USDC_SAC).call(
+            'transfer',
+            new StellarSdk.Address(distributorKp.publicKey()).toScVal(),
+            new StellarSdk.Address(recipientAddress).toScVal(),
+            StellarSdk.nativeToScVal(stroops, { type: 'i128' })
+          )
+        )
+        .setTimeout(90)
+        .build();
+      sacTx = await rpc.prepareTransaction(sacTx);
+      sacTx.sign(distributorKp);
+      const sendRes = await rpc.sendTransaction(sacTx);
+      if (sendRes.status === 'ERROR') {
+        throw new DomainRuleError(
+          'TESTNET_SAC_TRANSFER_FAILED',
+          'No se pudo acreditar USDC de prueba vía contrato SAC en Testnet.',
+          502
+        );
+      }
+      await rpc.pollTransaction(sendRes.hash, { attempts: 25 });
+      txHashes.push(sendRes.hash);
+    }
+  }
+
+  return {
+    creditedUsdc: totalAmount.toFixed(2),
+    txHashes,
+  };
 }
 
 export async function submitClassicHorizonTx(

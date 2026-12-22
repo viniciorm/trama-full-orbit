@@ -1,5 +1,11 @@
 import { StrKey } from '@stellar/stellar-sdk';
-import type { AgreementStatus, MilestoneStatus } from '@/db/schema';
+import type {
+  AgreementInitiatorRole,
+  AgreementStatus,
+  MilestoneStatus,
+} from '@/db/schema';
+
+export const PENDING_CLIENT_PLACEHOLDER = 'PENDING_CLIENT';
 
 export class DomainRuleError extends Error {
   public readonly code: string;
@@ -15,6 +21,7 @@ export class DomainRuleError extends Error {
 
 export interface AgreementStateSnapshot {
   status: AgreementStatus;
+  initiatorRole?: AgreementInitiatorRole;
   clientAddress: string;
   providerAddress: string | null;
   totalAmountUsdc: string;
@@ -35,6 +42,10 @@ export function isValidStellarAddress(address: string): boolean {
 
 export function isValidClassicStellarAddress(address: string): boolean {
   return StrKey.isValidEd25519PublicKey(address);
+}
+
+export function isSmartAccountContractAddress(address: string): boolean {
+  return StrKey.isValidContract(address);
 }
 
 export function parseUsdcToStroops(amountUsdc: string | number): bigint {
@@ -63,14 +74,19 @@ export function formatStroopsToUsdc(stroops: bigint): string {
   return `${whole}.${fracStr.slice(0, 4)}`;
 }
 
+/**
+ * Validates agreement acceptance across both directions:
+ * - Default (`initiatorRole === 'client'`): invited Provider (`G...` or `C...`) accepts.
+ * - Provider-originated quote (`initiatorRole === 'provider'`): invited Client (`G...` or `C...`) accepts.
+ */
 export function assertCanAcceptAgreement(
   agreement: AgreementStateSnapshot,
   actorAddress: string
 ): void {
-  if (!isValidClassicStellarAddress(actorAddress)) {
+  if (!isValidStellarAddress(actorAddress)) {
     throw new DomainRuleError(
       'INVALID_PROVIDER_ADDRESS',
-      'Conecta una cuenta Stellar válida (G...) para aceptar el acuerdo.',
+      'Conecta una cuenta Stellar válida (G... o Smart Account C...) para aceptar el acuerdo.',
       400
     );
   }
@@ -81,7 +97,19 @@ export function assertCanAcceptAgreement(
       409
     );
   }
-  if (actorAddress === agreement.clientAddress) {
+  const isProviderOriginated =
+    agreement.initiatorRole === 'provider' ||
+    agreement.clientAddress === PENDING_CLIENT_PLACEHOLDER;
+
+  if (isProviderOriginated) {
+    if (actorAddress === agreement.providerAddress) {
+      throw new DomainRuleError(
+        'SELF_DEALING_FORBIDDEN',
+        'El contratante debe ser una cuenta distinta a la del prestador que creó la propuesta.',
+        403
+      );
+    }
+  } else if (actorAddress === agreement.clientAddress) {
     throw new DomainRuleError(
       'SELF_DEALING_FORBIDDEN',
       'El prestador debe ser una cuenta distinta a la del contratante.',
@@ -94,7 +122,11 @@ export function assertCanFundAgreement(
   agreement: AgreementStateSnapshot,
   actorAddress: string
 ): void {
-  if (actorAddress !== agreement.clientAddress) {
+  if (
+    !agreement.clientAddress ||
+    agreement.clientAddress === PENDING_CLIENT_PLACEHOLDER ||
+    actorAddress !== agreement.clientAddress
+  ) {
     throw new DomainRuleError(
       'UNAUTHORIZED_FUNDER',
       'Solo el contratante titular del acuerdo puede depositar los fondos en custodia.',
@@ -104,7 +136,7 @@ export function assertCanFundAgreement(
   if (agreement.status === 'awaiting_acceptance' || !agreement.providerAddress) {
     throw new DomainRuleError(
       'AGREEMENT_NOT_ACCEPTED',
-      'El prestador debe aceptar las condiciones antes de depositar la custodia.',
+      'La contraparte debe aceptar las condiciones antes de depositar la custodia.',
       409
     );
   }
@@ -345,14 +377,24 @@ export function computeAgreementGuidance(
   let responsibleRole: 'contratante' | 'prestador' | 'ninguno' = 'ninguno';
 
   if (agreement.status === 'awaiting_acceptance') {
-    nextStepTitle = 'Compartir enlace y esperar aceptación del prestador';
-    nextStepDescription =
-      'Envía el enlace del acuerdo al fotógrafo para que revise los 2 hitos y conecte su cuenta para aceptar.';
-    responsibleRole = 'prestador';
+    const isProviderOriginated =
+      agreement.initiatorRole === 'provider' ||
+      agreement.clientAddress === PENDING_CLIENT_PLACEHOLDER;
+    if (isProviderOriginated) {
+      nextStepTitle = 'Compartir propuesta y esperar confirmación del contratante';
+      nextStepDescription =
+        'Envía el enlace de la propuesta a tu cliente para que confirme las condiciones y active la custodia.';
+      responsibleRole = 'contratante';
+    } else {
+      nextStepTitle = 'Compartir enlace y esperar aceptación del prestador';
+      nextStepDescription =
+        'Envía el enlace del acuerdo al fotógrafo o prestador para que revise los hitos y confirme su cuenta.';
+      responsibleRole = 'prestador';
+    }
   } else if (agreement.status === 'accepted_awaiting_funding') {
     nextStepTitle = `Depositar ${formatStroopsToUsdc(totalStroops)} USDC en custodia`;
     nextStepDescription =
-      'El prestador aceptó las condiciones. El contratante debe fondear la custodia para activar la cobertura.';
+      'Las condiciones fueron aceptadas por ambas partes. El contratante debe fondear la custodia para activar la cobertura.';
     responsibleRole = 'contratante';
   } else {
     const m0 = sorted[0];

@@ -4,10 +4,8 @@ import { agreementService } from '@/core/services/agreement-service';
 import { handleApiError } from '@/lib/api-error';
 import {
   assertMaxPayloadBytes,
-  assertNotLockedOut,
-  enforceRateLimit,
+  enforcePersistentRateLimit,
   extractClientIp,
-  recordSecurityFailure,
 } from '@/lib/rate-limit';
 
 export async function POST(
@@ -16,7 +14,7 @@ export async function POST(
 ) {
   try {
     const ip = extractClientIp(request);
-    enforceRateLimit({
+    await enforcePersistentRateLimit({
       bucket: 'agreements:tx-prepare',
       identifier: ip,
       maxRequests: 30,
@@ -64,36 +62,15 @@ export async function POST(
     }
 
     if (body.action === 'milestone_checkin') {
-      const checkinLockKey = `${slug}:${ip}`;
-      const windowMs = 10 * 60_000;
-      assertNotLockedOut({
-        bucket: 'checkin-pin',
-        identifier: checkinLockKey,
-        maxFailures: 5,
-        windowMs,
-        message:
-          'Demasiados intentos fallidos de código PIN o QR en este acuerdo. Espera 10 minutos antes de reintentar.',
+      // SEC-04: Persistent per-agreement PIN/QR lockout is enforced atomically in PostgreSQL inside prepareCheckinTransaction
+      const prepared = await agreementService.prepareCheckinTransaction({
+        slug,
+        actorAddress,
+        mode: body.checkinMode === 'qr' ? 'qr' : 'pin',
+        codeValue: body.checkinCode || '',
+        checkinNote: body.checkinNote,
       });
-
-      try {
-        const prepared = await agreementService.prepareCheckinTransaction({
-          slug,
-          actorAddress,
-          mode: body.checkinMode === 'qr' ? 'qr' : 'pin',
-          codeValue: body.checkinCode || '',
-          checkinNote: body.checkinNote,
-        });
-        return NextResponse.json(prepared);
-      } catch (err) {
-        if (err instanceof DomainRuleError && err.code === 'INVALID_CHECKIN_CODE') {
-          recordSecurityFailure({
-            bucket: 'checkin-pin',
-            identifier: checkinLockKey,
-            windowMs,
-          });
-        }
-        throw err;
-      }
+      return NextResponse.json(prepared);
     }
 
     if (body.action === 'milestone_evidence') {

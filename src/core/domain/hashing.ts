@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { DomainRuleError } from '@/core/domain/state-machine';
 
 /**
  * Serializes any JSON-compatible value with deterministic lexicographical keys.
@@ -116,8 +117,53 @@ export function verifyCheckinQrToken(
 }
 
 const PIN_CIPHER_PREFIX = 'enc:v1:';
+const PIN_CIPHER_V2_PREFIX = 'enc:v2:';
 
-function deriveServerPinKey(): Buffer {
+type ServerSecretPurpose =
+  | 'checkin-pin'
+  | 'challenge-hmac'
+  | 'prepare-token-hmac'
+  | 'accept-challenge-hmac';
+
+function resolveMasterServerSecret(): string {
+  const explicit = process.env.TRAMA_PIN_ENCRYPTION_SECRET?.trim() || '';
+  const isStrictRuntime =
+    process.env.VERCEL === '1' ||
+    (process.env.NODE_ENV === 'production' &&
+      process.env.TRAMA_ALLOW_DEV_SECRET_FALLBACK !== 'true');
+
+  if (isStrictRuntime) {
+    if (!explicit || explicit.length < 32) {
+      throw new DomainRuleError(
+        'SERVER_SECRET_MISCONFIGURED',
+        'Configuración de seguridad incompleta: TRAMA_PIN_ENCRYPTION_SECRET (>= 32 caracteres) es obligatorio en despliegues de servidor.',
+        503
+      );
+    }
+    return explicit;
+  }
+
+  return (
+    explicit ||
+    process.env.TRAMA_INFRA_SIGNER_SECRET?.trim() ||
+    'trama-testnet-local-dev-only-pin-secret-32b'
+  );
+}
+
+function derivePurposeKey(purpose: ServerSecretPurpose, rawSecretOverride?: string): Buffer {
+  const rawSecret = rawSecretOverride ?? resolveMasterServerSecret();
+  return Buffer.from(
+    crypto.hkdfSync(
+      'sha256',
+      Buffer.from(rawSecret, 'utf8'),
+      Buffer.from('trama-server-crypto-hkdf-v2', 'utf8'),
+      Buffer.from(purpose, 'utf8'),
+      32
+    )
+  );
+}
+
+function deriveLegacyV1PinKey(): Buffer {
   const rawSecret =
     process.env.TRAMA_PIN_ENCRYPTION_SECRET?.trim() ||
     process.env.TRAMA_INFRA_SIGNER_SECRET?.trim() ||
@@ -135,13 +181,17 @@ function deriveServerPinKey(): Buffer {
 }
 
 /**
- * Encrypts the 6-digit organizer check-in PIN at rest using AES-256-GCM.
+ * Encrypts the 6-digit organizer check-in PIN at rest using AES-256-GCM
+ * with a purpose-isolated HKDF-SHA256 subkey (`SEC-05`).
  */
 export function encryptCheckinPinAtRest(plainPin: string): string {
-  if (plainPin.startsWith(PIN_CIPHER_PREFIX)) {
+  if (
+    plainPin.startsWith(PIN_CIPHER_V2_PREFIX) ||
+    plainPin.startsWith(PIN_CIPHER_PREFIX)
+  ) {
     return plainPin;
   }
-  const key = deriveServerPinKey();
+  const key = derivePurposeKey('checkin-pin');
   const iv = crypto.randomBytes(12);
   const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
   const encrypted = Buffer.concat([
@@ -149,23 +199,26 @@ export function encryptCheckinPinAtRest(plainPin: string): string {
     cipher.final(),
   ]);
   const authTag = cipher.getAuthTag();
-  return `${PIN_CIPHER_PREFIX}${iv.toString('hex')}:${authTag.toString('hex')}:${encrypted.toString('hex')}`;
+  return `${PIN_CIPHER_V2_PREFIX}${iv.toString('hex')}:${authTag.toString('hex')}:${encrypted.toString('hex')}`;
 }
 
 /**
- * Decrypts an AES-256-GCM encrypted PIN at rest (with backward compatibility
- * for pre-migration 6-digit records).
+ * Decrypts an AES-256-GCM encrypted PIN at rest (`enc:v2:` with purpose-isolated
+ * HKDF key, plus backward-compatible `enc:v1:` support for dev/showcase fixtures).
  */
 export function decryptCheckinPinAtRest(storedValue: string): string {
-  if (!storedValue.startsWith(PIN_CIPHER_PREFIX)) {
+  const isV2 = storedValue.startsWith(PIN_CIPHER_V2_PREFIX);
+  const isV1 = storedValue.startsWith(PIN_CIPHER_PREFIX);
+  if (!isV2 && !isV1) {
     return storedValue;
   }
-  const parts = storedValue.slice(PIN_CIPHER_PREFIX.length).split(':');
+  const prefix = isV2 ? PIN_CIPHER_V2_PREFIX : PIN_CIPHER_PREFIX;
+  const parts = storedValue.slice(prefix.length).split(':');
   if (parts.length !== 3) {
     throw new Error('Invalid encrypted PIN format at rest.');
   }
   const [ivHex, tagHex, cipherHex] = parts;
-  const key = deriveServerPinKey();
+  const key = isV2 ? derivePurposeKey('checkin-pin') : deriveLegacyV1PinKey();
   const decipher = crypto.createDecipheriv(
     'aes-256-gcm',
     key,
@@ -212,13 +265,133 @@ export function verifyOrganizerAccessToken(
 
 export function createChallengeMac(
   slug: string,
-  clientAddress: string,
-  issuedAtEpochSec: number
+  actorAddress: string,
+  issuedAtEpochSec: number,
+  domain: 'organizer-reveal' | 'accept-agreement' = 'organizer-reveal'
 ): string {
-  const key = deriveServerPinKey();
+  const key = derivePurposeKey(
+    domain === 'accept-agreement' ? 'accept-challenge-hmac' : 'challenge-hmac'
+  );
   return crypto
     .createHmac('sha256', key)
-    .update(`TRAMA-CHALLENGE:${slug}:${clientAddress}:${issuedAtEpochSec}`, 'utf8')
+    .update(`TRAMA-CHALLENGE:${domain}:${slug}:${actorAddress}:${issuedAtEpochSec}`, 'utf8')
     .digest('hex')
     .slice(0, 32);
+}
+
+export interface PrepareOperationTokenClaims {
+  slug: string;
+  operationType: string;
+  actorAddress: string;
+  contractId: string;
+  invocationTargetContractId: string;
+  milestoneIndex: number | null;
+  evidenceCommitment: string | null;
+  expEpochSec?: number;
+}
+
+/**
+ * Issues a short-lived HMAC-SHA256 token (`SEC-02`) binding `/tx/prepare`
+ * authorization (including 6-digit PIN/QR verification, exact target contract,
+ * operationType, milestoneIndex, and evidence commitment) to `/tx/submit`.
+ */
+export function createPrepareOperationToken(
+  claims: Omit<PrepareOperationTokenClaims, 'expEpochSec'>,
+  ttlSeconds = 300
+): string {
+  const expEpochSec = Math.floor(Date.now() / 1000) + ttlSeconds;
+  const payload: PrepareOperationTokenClaims = {
+    ...claims,
+    expEpochSec,
+  };
+  const encodedPayload = Buffer.from(canonicalizeJson(payload), 'utf8').toString(
+    'base64url'
+  );
+  const key = derivePurposeKey('prepare-token-hmac');
+  const mac = crypto
+    .createHmac('sha256', key)
+    .update(`TRAMA-PREPARE-V1.${encodedPayload}`, 'utf8')
+    .digest('base64url');
+  return `${encodedPayload}.${mac}`;
+}
+
+export function verifyPrepareOperationToken(
+  token: string | null | undefined,
+  expected: Omit<PrepareOperationTokenClaims, 'expEpochSec'>
+): PrepareOperationTokenClaims {
+  if (!token || !token.includes('.')) {
+    throw new DomainRuleError(
+      'MISSING_PREPARE_TOKEN',
+      'La operación debe prepararse primero mediante el flujo autorizado (/tx/prepare).',
+      403
+    );
+  }
+  const [encodedPayload, providedMac] = token.trim().split('.');
+  if (!encodedPayload || !providedMac) {
+    throw new DomainRuleError(
+      'INVALID_PREPARE_TOKEN',
+      'Token criptográfico de preparación malformado.',
+      403
+    );
+  }
+
+  const key = derivePurposeKey('prepare-token-hmac');
+  const expectedMac = crypto
+    .createHmac('sha256', key)
+    .update(`TRAMA-PREPARE-V1.${encodedPayload}`, 'utf8')
+    .digest('base64url');
+
+  if (
+    providedMac.length !== expectedMac.length ||
+    !crypto.timingSafeEqual(
+      Buffer.from(providedMac, 'utf8'),
+      Buffer.from(expectedMac, 'utf8')
+    )
+  ) {
+    throw new DomainRuleError(
+      'INVALID_PREPARE_TOKEN_SIGNATURE',
+      'La firma del token de preparación no es válida o fue alterada.',
+      403
+    );
+  }
+
+  let parsed: PrepareOperationTokenClaims;
+  try {
+    parsed = JSON.parse(
+      Buffer.from(encodedPayload, 'base64url').toString('utf8')
+    ) as PrepareOperationTokenClaims;
+  } catch {
+    throw new DomainRuleError(
+      'INVALID_PREPARE_TOKEN_PAYLOAD',
+      'Contenido de token de preparación inválido.',
+      403
+    );
+  }
+
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (!parsed.expEpochSec || nowSec > parsed.expEpochSec) {
+    throw new DomainRuleError(
+      'PREPARE_TOKEN_EXPIRED',
+      'La ventana de firma de 5 minutos expiró. Vuelve a iniciar la confirmación.',
+      403
+    );
+  }
+
+  if (
+    parsed.slug !== expected.slug ||
+    parsed.operationType !== expected.operationType ||
+    parsed.actorAddress !== expected.actorAddress ||
+    parsed.contractId !== expected.contractId ||
+    parsed.invocationTargetContractId !== expected.invocationTargetContractId ||
+    parsed.milestoneIndex !== expected.milestoneIndex ||
+    parsed.evidenceCommitment !== expected.evidenceCommitment
+  ) {
+    throw new DomainRuleError(
+      'PREPARE_TOKEN_MISMATCH',
+      'Los parámetros enviados a /tx/submit no coinciden con la operación autorizada en /tx/prepare.',
+      403
+    );
+  }
+
+  return parsed;
 }

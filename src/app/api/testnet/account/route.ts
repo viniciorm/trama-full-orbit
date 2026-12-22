@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import {
   buildEnableUsdcTrustlineXdr,
   buildTestnetDexUsdcSwapXdr,
+  creditTestnetUsdcFromIsolatedTreasury,
   fundTestnetAccountWithFriendbot,
   inspectTestnetAccount,
   submitClassicHorizonTx,
@@ -9,21 +10,22 @@ import {
 import {
   DomainRuleError,
   isValidClassicStellarAddress,
+  isValidStellarAddress,
 } from '@/core/domain/state-machine';
 import { handleApiError } from '@/lib/api-error';
 import {
   assertMaxPayloadBytes,
-  enforceRateLimit,
+  enforcePersistentRateLimit,
   extractClientIp,
 } from '@/lib/rate-limit';
 
 export async function GET(request: NextRequest) {
   try {
     const address = request.nextUrl.searchParams.get('address')?.trim() || '';
-    if (!isValidClassicStellarAddress(address)) {
+    if (!isValidStellarAddress(address)) {
       throw new DomainRuleError(
         'INVALID_ADDRESS',
-        'Dirección Stellar inválida.',
+        'Dirección Stellar inválida (se espera G... o Smart Account C...).',
         400
       );
     }
@@ -37,10 +39,10 @@ export async function GET(request: NextRequest) {
 export async function POST(request: NextRequest) {
   try {
     const ip = extractClientIp(request);
-    enforceRateLimit({
+    await enforcePersistentRateLimit({
       bucket: 'testnet:faucet',
       identifier: ip,
-      maxRequests: 8,
+      maxRequests: 10,
       windowMs: 60_000,
       message:
         'Límite temporal del asistente de preparación Testnet alcanzado. Espera un minuto antes de solicitar nuevamente.',
@@ -53,7 +55,8 @@ export async function POST(request: NextRequest) {
         | 'friendbot'
         | 'prepare_trustline'
         | 'prepare_usdc_swap'
-        | 'submit_classic_tx';
+        | 'submit_classic_tx'
+        | 'testnet_treasury_topup';
       address?: string;
       targetUsdcAmount?: string;
       signedXdr?: string;
@@ -78,11 +81,28 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ result, readiness });
     }
 
+    if (body.action === 'testnet_treasury_topup') {
+      const address = body.address?.trim() || '';
+      if (!isValidStellarAddress(address)) {
+        throw new DomainRuleError(
+          'INVALID_ADDRESS',
+          'Dirección Stellar inválida para recarga USDC Testnet.',
+          400
+        );
+      }
+      const topup = await creditTestnetUsdcFromIsolatedTreasury(
+        address,
+        body.targetUsdcAmount || '5'
+      );
+      const readiness = await inspectTestnetAccount(address);
+      return NextResponse.json({ topup, readiness });
+    }
+
     const address = body.address?.trim() || '';
     if (!isValidClassicStellarAddress(address)) {
       throw new DomainRuleError(
         'INVALID_ADDRESS',
-        'Dirección Stellar inválida.',
+        'Dirección Stellar G... inválida para operación clásica Horizon.',
         400
       );
     }

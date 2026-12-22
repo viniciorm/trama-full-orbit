@@ -3,7 +3,7 @@ import { agreementService } from '@/core/services/agreement-service';
 import { handleApiError } from '@/lib/api-error';
 import {
   assertMaxPayloadBytes,
-  enforceRateLimit,
+  enforcePersistentRateLimit,
   extractClientIp,
 } from '@/lib/rate-limit';
 
@@ -13,7 +13,7 @@ export async function POST(
 ) {
   try {
     const ip = extractClientIp(request);
-    enforceRateLimit({
+    await enforcePersistentRateLimit({
       bucket: 'agreements:tx-submit',
       identifier: ip,
       maxRequests: 30,
@@ -28,6 +28,8 @@ export async function POST(
       actorAddress: body.actorAddress?.trim() || '',
       signedXdr: body.signedXdr || '',
       operationType: body.operationType,
+      prepareToken: body.prepareToken,
+      requirePrepareToken: true,
       predictedContractId: body.predictedContractId,
       invocationTargetContractId: body.invocationTargetContractId,
       adminAddress: body.adminAddress,

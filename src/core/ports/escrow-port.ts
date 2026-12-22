@@ -25,6 +25,7 @@ export interface ProvisionEscrowInput {
   agreementCommitmentHash: string;
   clientAddress: string;
   providerAddress: string;
+  arbiterAddress?: string | null;
   platformFeeBps?: number;
   milestones: [EscrowMilestoneDefinition, EscrowMilestoneDefinition];
 }
@@ -42,7 +43,12 @@ export interface ProvisionedEscrowResult {
 }
 
 export interface PreparedEscrowTx {
+  signingMode?: 'classic_tx' | 'soroban_auth_entry';
   unsignedXdr: string;
+  funcXdr?: string;
+  authEntriesXdr?: string[];
+  expirationLedger?: number;
+  prepareToken?: string;
   contractId: string;
   /**
    * Contract invoked directly by `InvokeHostFunction` in `unsignedXdr`.

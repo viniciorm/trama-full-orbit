@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import * as StellarSdk from '@stellar/stellar-sdk';
-import { asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db, isDatabaseConfigured } from '@/db';
 import {
@@ -22,6 +22,7 @@ import {
 import {
   createChallengeMac,
   createCheckinQrToken,
+  createPrepareOperationToken,
   createSaltedCommitment,
   decryptCheckinPinAtRest,
   encryptCheckinPinAtRest,
@@ -30,10 +31,12 @@ import {
   verifyCheckinPin,
   verifyCheckinQrToken,
   verifyOrganizerAccessToken,
+  verifyPrepareOperationToken,
   verifySaltedCommitment,
 } from '@/core/domain/hashing';
 import {
   DomainRuleError,
+  PENDING_CLIENT_PLACEHOLDER,
   assertCanAcceptAgreement,
   assertCanApproveAndReleaseMilestone,
   assertCanApproveMilestone,
@@ -44,6 +47,7 @@ import {
   computeAgreementGuidance,
   formatStroopsToUsdc,
   isValidClassicStellarAddress,
+  isValidStellarAddress,
   parseUsdcToStroops,
 } from '@/core/domain/state-machine';
 import type { EscrowOperationType, EscrowPort } from '@/core/ports/escrow-port';
@@ -58,17 +62,22 @@ export const createAgreementSchema = z.object({
   serviceScope: z.string().trim().min(10).max(1500),
   clientLabel: z.string().trim().min(2).max(100),
   providerLabel: z.string().trim().min(2).max(100),
-  clientAddress: z.string().trim(),
+  initiatorRole: z.enum(['client', 'provider']).optional().default('client'),
+  initiatorAddress: z.string().trim().optional(),
+  clientAddress: z.string().trim().optional(),
+  arbiterAddress: z.string().trim().optional(),
   milestone1Title: z.string().trim().min(4).max(140),
   milestone1Description: z.string().trim().min(6).max(500),
   milestone1AmountUsdc: z.string().trim(),
+  milestone1DueDate: z.string().trim().max(40).optional(),
   milestone2Title: z.string().trim().min(4).max(140),
   milestone2Description: z.string().trim().min(6).max(500),
   milestone2AmountUsdc: z.string().trim(),
+  milestone2DueDate: z.string().trim().max(40).optional(),
   referenceClpRate: z.string().optional(),
 });
 
-export type CreateAgreementInput = z.infer<typeof createAgreementSchema>;
+export type CreateAgreementInput = z.input<typeof createAgreementSchema>;
 
 function slugifyTitle(title: string): string {
   const clean = title
@@ -78,7 +87,8 @@ function slugifyTitle(title: string): string {
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-+|-+$/g, '')
     .slice(0, 28);
-  const suffix = crypto.randomBytes(3).toString('hex');
+  // SEC-01: 64 bits of CSPRNG entropy prevents slug brute-force / enumeration
+  const suffix = crypto.randomBytes(8).toString('hex');
   return `${clean || 'acuerdo'}-${suffix}`;
 }
 
@@ -124,6 +134,12 @@ function loadStaticShowcaseRows() {
   const agreementRows: AgreementRow[] = publicDemoShowcase.agreements.map(
     (ag) => ({
       ...ag,
+      initiatorRole: 'client',
+      arbiterAddress: null,
+      failedCheckinAttempts: 0,
+      checkinLockedUntil: null,
+      sponsoredOpsCount: 0,
+      isSandbox: false,
       status: ag.status as AgreementRow['status'],
       organizerTokenHash: null,
       isDemo: true,
@@ -134,6 +150,7 @@ function loadStaticShowcaseRows() {
   const milestoneRows: MilestoneRow[] = publicDemoShowcase.milestones.map(
     (m) => ({
       ...m,
+      dueDate: null,
       verificationType: m.verificationType as MilestoneRow['verificationType'],
       status: m.status as MilestoneRow['status'],
       approvedAt: m.approvedAt ? new Date(m.approvedAt) : null,
@@ -163,13 +180,39 @@ export class AgreementService {
     assertDatabaseAvailableForWrite();
     const input = createAgreementSchema.parse(rawInput);
 
-    if (!isValidClassicStellarAddress(input.clientAddress)) {
+    const initiatorRole = input.initiatorRole ?? 'client';
+    const actorAddress = (input.initiatorAddress || input.clientAddress || '').trim();
+
+    if (!isValidStellarAddress(actorAddress)) {
       throw new DomainRuleError(
-        'INVALID_CLIENT_ADDRESS',
-        'Conecta una cuenta Stellar válida (G...) como contratante.',
+        'INVALID_INITIATOR_ADDRESS',
+        'Conecta una cuenta Stellar válida (G... o Smart Account C...) para crear el acuerdo.',
         400
       );
     }
+
+    const cleanArbiter = input.arbiterAddress?.trim() || null;
+    if (cleanArbiter) {
+      if (!isValidClassicStellarAddress(cleanArbiter)) {
+        throw new DomainRuleError(
+          'INVALID_ARBITER_ADDRESS',
+          'La cuenta árbitro no custodial debe ser una dirección Stellar G... válida.',
+          400
+        );
+      }
+      if (cleanArbiter === actorAddress) {
+        throw new DomainRuleError(
+          'ARBITER_CONFLICT_OF_INTEREST',
+          'El árbitro no custodial no puede ser la misma cuenta que origina el acuerdo.',
+          400
+        );
+      }
+    }
+
+    const resolvedClientAddress =
+      initiatorRole === 'provider' ? PENDING_CLIENT_PLACEHOLDER : actorAddress;
+    const resolvedProviderAddress =
+      initiatorRole === 'provider' ? actorAddress : null;
 
     const m1Stroops = parseUsdcToStroops(input.milestone1AmountUsdc);
     const m2Stroops = parseUsdcToStroops(input.milestone2AmountUsdc);
@@ -191,7 +234,9 @@ export class AgreementService {
       engagementId,
       title: input.title,
       eventDate: input.eventDate,
-      clientAddress: input.clientAddress,
+      initiatorRole,
+      initiatorAddress: actorAddress,
+      arbiterAddress: cleanArbiter,
       totalAmountUsdc: totalFormatted,
       platformFeeBps: configuredFee.bps,
       milestones: [
@@ -202,7 +247,8 @@ export class AgreementService {
 
     const pinData = generateCheckinPin();
     const encryptedPin = encryptCheckinPinAtRest(pinData.pin);
-    const organizerAccess = generateOrganizerAccessToken();
+    const organizerAccess =
+      initiatorRole === 'client' ? generateOrganizerAccessToken() : null;
 
     const created = await db.transaction(async (tx) => {
       const [agreement] = await tx
@@ -211,6 +257,7 @@ export class AgreementService {
           slug,
           engagementId,
           category: 'event_photography',
+          initiatorRole,
           title: input.title,
           eventName: input.eventName,
           eventDate: input.eventDate,
@@ -218,7 +265,9 @@ export class AgreementService {
           serviceScope: input.serviceScope,
           clientLabel: input.clientLabel,
           providerLabel: input.providerLabel,
-          clientAddress: input.clientAddress,
+          clientAddress: resolvedClientAddress,
+          providerAddress: resolvedProviderAddress,
+          arbiterAddress: cleanArbiter,
           totalAmountUsdc: totalFormatted,
           platformFeeBps: configuredFee.bps,
           referenceClpRate: input.referenceClpRate ?? null,
@@ -227,7 +276,7 @@ export class AgreementService {
           checkinPinEncrypted: encryptedPin,
           checkinPinHash: pinData.pinHash,
           checkinPinSalt: pinData.salt,
-          organizerTokenHash: organizerAccess.tokenHash,
+          organizerTokenHash: organizerAccess?.tokenHash ?? null,
           isDemo: false,
           status: 'awaiting_acceptance',
           escrowIntegrationMode: this.escrowPort.isOfficialSdkConfigured()
@@ -244,6 +293,7 @@ export class AgreementService {
             index: 0,
             title: input.milestone1Title,
             description: input.milestone1Description,
+            dueDate: input.milestone1DueDate?.trim() || null,
             verificationType: 'checkin_pin_qr',
             amountUsdc: m1Formatted,
             status: 'pending',
@@ -253,6 +303,7 @@ export class AgreementService {
             index: 1,
             title: input.milestone2Title,
             description: input.milestone2Description,
+            dueDate: input.milestone2DueDate?.trim() || null,
             verificationType: 'deliverable_evidence',
             amountUsdc: m2Formatted,
             status: 'pending',
@@ -264,12 +315,12 @@ export class AgreementService {
     });
 
     const view = await this.getAgreementPublicView(created.agreement.slug, {
-      viewerAddress: input.clientAddress,
-      organizerAccessToken: organizerAccess.token,
+      viewerAddress: actorAddress,
+      organizerAccessToken: organizerAccess?.token ?? null,
     });
     return {
       ...view,
-      organizerAccessToken: organizerAccess.token,
+      organizerAccessToken: organizerAccess?.token ?? null,
     };
   }
 
@@ -277,11 +328,21 @@ export class AgreementService {
     let rows: AgreementRow[];
     if (isDatabaseConfigured()) {
       try {
+        // SEC-01: Public directory lists ONLY curated read-only demo agreements;
+        // private user agreements are reachable strictly via their 64-bit random shareable slug.
         rows = await db
           .select()
           .from(agreements)
+          .where(eq(agreements.isDemo, true))
           .orderBy(desc(agreements.createdAt))
           .limit(limit);
+        if (rows.length === 0) {
+          rows = loadStaticShowcaseRows()
+            .agreementRows.sort(
+              (a, b) => b.createdAt.getTime() - a.createdAt.getTime()
+            )
+            .slice(0, limit);
+        }
       } catch {
         rows = loadStaticShowcaseRows()
           .agreementRows.sort(
@@ -442,6 +503,7 @@ export class AgreementService {
         slug: agreement.slug,
         engagementId: agreement.engagementId,
         category: agreement.category,
+        initiatorRole: agreement.initiatorRole ?? 'client',
         title: agreement.title,
         eventName: agreement.eventName,
         eventDate: agreement.eventDate,
@@ -451,6 +513,8 @@ export class AgreementService {
         providerLabel: agreement.providerLabel,
         clientAddress: agreement.clientAddress,
         providerAddress: agreement.providerAddress,
+        arbiterAddress: agreement.arbiterAddress ?? null,
+        escrowResolverAddress: agreement.escrowResolverAddress ?? null,
         totalAmountUsdc: agreement.totalAmountUsdc,
         platformFeeBps: agreement.platformFeeBps,
         referenceClpRate: agreement.referenceClpRate,
@@ -489,6 +553,7 @@ export class AgreementService {
           index: m.index,
           title: m.title,
           description: m.description,
+          dueDate: m.dueDate ?? null,
           verificationType: m.verificationType,
           amountUsdc: m.amountUsdc,
           estimatedNetUsdc: mFee.netReceiverUsdc,
@@ -720,7 +785,177 @@ export class AgreementService {
     };
   }
 
-  async acceptAgreement(slug: string, providerAddress: string) {
+  async buildAcceptanceChallenge(params: {
+    slug: string;
+    actorAddress: string;
+  }): Promise<{ challengeXdr: string; expiresInSeconds: number }> {
+    const [agreement] = await db
+      .select()
+      .from(agreements)
+      .where(eq(agreements.slug, params.slug))
+      .limit(1);
+
+    if (!agreement) {
+      throw new DomainRuleError('AGREEMENT_NOT_FOUND', 'Acuerdo no encontrado.', 404);
+    }
+
+    assertNotReadOnlyDemo(agreement);
+    assertCanAcceptAgreement(agreement, params.actorAddress);
+
+    if (
+      agreement.arbiterAddress &&
+      agreement.arbiterAddress === params.actorAddress
+    ) {
+      throw new DomainRuleError(
+        'ARBITER_CONFLICT_OF_INTEREST',
+        'La cuenta que acepta el acuerdo no puede ser la misma cuenta designada como árbitro.',
+        400
+      );
+    }
+
+    if (!isValidClassicStellarAddress(params.actorAddress)) {
+      throw new DomainRuleError(
+        'SMART_ACCOUNT_CHALLENGE_PENDING',
+        'La firma de aceptación con Smart Account (Passkey) se habilita en la Ola 2.',
+        400
+      );
+    }
+
+    const issuedAt = Math.floor(Date.now() / 1000);
+    const mac = createChallengeMac(
+      params.slug,
+      params.actorAddress,
+      issuedAt,
+      'accept-agreement'
+    );
+    // Sequence "0" ensures this SEP-10 challenge XDR can NEVER be broadcast on-chain
+    const challengeAccount = new StellarSdk.Account(params.actorAddress, '0');
+    const tx = new StellarSdk.TransactionBuilder(challengeAccount, {
+      fee: '0',
+      networkPassphrase: NETWORK_PASSPHRASE,
+      timebounds: {
+        minTime: issuedAt - 30,
+        maxTime: issuedAt + 300,
+      },
+    })
+      .addOperation(
+        StellarSdk.Operation.manageData({
+          name: 'trama_accept_auth',
+          value: `${issuedAt}:${mac}`,
+        })
+      )
+      .build();
+
+    return {
+      challengeXdr: tx.toXDR(),
+      expiresInSeconds: 300,
+    };
+  }
+
+  private verifyClassicAcceptanceSignature(params: {
+    slug: string;
+    actorAddress: string;
+    signedChallengeXdr: string;
+  }): void {
+    let parsed: StellarSdk.Transaction | StellarSdk.FeeBumpTransaction;
+    try {
+      parsed = StellarSdk.TransactionBuilder.fromXDR(
+        params.signedChallengeXdr,
+        NETWORK_PASSPHRASE
+      );
+    } catch {
+      throw new DomainRuleError(
+        'INVALID_ACCEPTANCE_CHALLENGE_XDR',
+        'No se pudo decodificar la firma criptográfica de aceptación.',
+        403
+      );
+    }
+
+    if (
+      parsed instanceof StellarSdk.FeeBumpTransaction ||
+      parsed.sequence !== '1' ||
+      parsed.source !== params.actorAddress ||
+      parsed.operations.length !== 1 ||
+      parsed.operations[0].type !== 'manageData'
+    ) {
+      throw new DomainRuleError(
+        'INVALID_ACCEPTANCE_CHALLENGE_STRUCTURE',
+        'La estructura del desafío de aceptación firmado no es válida.',
+        403
+      );
+    }
+
+    const op = parsed.operations[0];
+    if (op.name !== 'trama_accept_auth' || !op.value) {
+      throw new DomainRuleError(
+        'INVALID_ACCEPTANCE_CHALLENGE_PAYLOAD',
+        'El desafío firmado no corresponde a una aceptación de acuerdo TRAMA.',
+        403
+      );
+    }
+
+    const decodedVal = Buffer.from(op.value).toString('utf8');
+    const [issuedStr, mac] = decodedVal.split(':');
+    const issuedAt = Number(issuedStr);
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (
+      !Number.isInteger(issuedAt) ||
+      Math.abs(nowSec - issuedAt) > 330 ||
+      !mac
+    ) {
+      throw new DomainRuleError(
+        'ACCEPTANCE_CHALLENGE_EXPIRED',
+        'La firma de aceptación expiró. Intenta nuevamente.',
+        403
+      );
+    }
+
+    const expectedMac = createChallengeMac(
+      params.slug,
+      params.actorAddress,
+      issuedAt,
+      'accept-agreement'
+    );
+    if (
+      mac.length !== expectedMac.length ||
+      !crypto.timingSafeEqual(
+        Buffer.from(mac, 'utf8'),
+        Buffer.from(expectedMac, 'utf8')
+      )
+    ) {
+      throw new DomainRuleError(
+        'INVALID_ACCEPTANCE_CHALLENGE_MAC',
+        'El código de desafío no corresponde a este acuerdo o cuenta.',
+        403
+      );
+    }
+
+    const kp = StellarSdk.Keypair.fromPublicKey(params.actorAddress);
+    const txHash = Buffer.from(parsed.hash());
+    const validSig = parsed.signatures.some((sig) => {
+      try {
+        return kp.verify(txHash, Buffer.from(sig.signature.value));
+      } catch {
+        return false;
+      }
+    });
+    if (!validSig) {
+      throw new DomainRuleError(
+        'INVALID_ACCEPTANCE_SIGNATURE',
+        'La firma criptográfica no corresponde a la cuenta que intenta aceptar el acuerdo.',
+        403
+      );
+    }
+  }
+
+  async acceptAgreement(
+    slug: string,
+    counterpartyAddress: string,
+    options?: {
+      signedChallengeXdr?: string | null;
+      requireCryptographicProof?: boolean;
+    }
+  ) {
     const [agreement] = await db
       .select()
       .from(agreements)
@@ -732,18 +967,77 @@ export class AgreementService {
     }
 
     assertNotReadOnlyDemo(agreement);
-    assertCanAcceptAgreement(agreement, providerAddress);
+    const cleanActor = counterpartyAddress.trim();
+    assertCanAcceptAgreement(agreement, cleanActor);
 
-    await db
+    if (agreement.arbiterAddress && agreement.arbiterAddress === cleanActor) {
+      throw new DomainRuleError(
+        'ARBITER_CONFLICT_OF_INTEREST',
+        'La cuenta que acepta el acuerdo no puede coincidir con la cuenta árbitro designada.',
+        400
+      );
+    }
+
+    // SEC-01: Enforce cryptographic ownership proof on all public HTTP acceptance requests
+    if (options?.requireCryptographicProof || options?.signedChallengeXdr) {
+      if (!options?.signedChallengeXdr?.trim()) {
+        throw new DomainRuleError(
+          'ACCEPTANCE_SIGNATURE_REQUIRED',
+          'Se requiere confirmar criptográficamente la titularidad de tu cuenta para aceptar el acuerdo.',
+          401
+        );
+      }
+      this.verifyClassicAcceptanceSignature({
+        slug,
+        actorAddress: cleanActor,
+        signedChallengeXdr: options.signedChallengeXdr.trim(),
+      });
+    }
+
+    const isProviderInitiated = agreement.initiatorRole === 'provider';
+    const freshOrganizerToken = isProviderInitiated
+      ? generateOrganizerAccessToken()
+      : null;
+
+    const updatedRows = await db
       .update(agreements)
-      .set({
-        providerAddress,
-        status: 'accepted_awaiting_funding',
-        updatedAt: new Date(),
-      })
-      .where(eq(agreements.id, agreement.id));
+      .set(
+        isProviderInitiated
+          ? {
+              clientAddress: cleanActor,
+              organizerTokenHash: freshOrganizerToken!.tokenHash,
+              status: 'accepted_awaiting_funding',
+              updatedAt: new Date(),
+            }
+          : {
+              providerAddress: cleanActor,
+              status: 'accepted_awaiting_funding',
+              updatedAt: new Date(),
+            }
+      )
+      .where(
+        and(
+          eq(agreements.id, agreement.id),
+          eq(agreements.status, 'awaiting_acceptance')
+        )
+      )
+      .returning();
 
-    return this.getAgreementPublicView(slug, providerAddress);
+    if (updatedRows.length === 0) {
+      throw new DomainRuleError(
+        'AGREEMENT_ALREADY_ACCEPTED',
+        'Este acuerdo ya fue aceptado previamente.',
+        409
+      );
+    }
+
+    const view = await this.getAgreementPublicView(slug, {
+      viewerAddress: cleanActor,
+      organizerAccessToken: freshOrganizerToken?.token ?? null,
+    });
+    return freshOrganizerToken
+      ? { ...view, organizerAccessToken: freshOrganizerToken.token }
+      : view;
   }
 
   async prepareDeployEscrowTransaction(slug: string, actorAddress: string) {
@@ -782,13 +1076,14 @@ export class AgreementService {
       );
     }
 
-    return this.escrowPort.prepareDeployEscrow({
+    const prepared = await this.escrowPort.prepareDeployEscrow({
       engagementId: agreement.engagementId,
       slug: agreement.slug,
       title: agreement.title,
       agreementCommitmentHash: agreement.agreementCommitmentHash,
       clientAddress: agreement.clientAddress,
       providerAddress: agreement.providerAddress,
+      arbiterAddress: agreement.arbiterAddress,
       platformFeeBps: agreement.platformFeeBps,
       milestones: [
         {
@@ -805,6 +1100,19 @@ export class AgreementService {
         },
       ],
     });
+    return {
+      ...prepared,
+      prepareToken: createPrepareOperationToken({
+        slug: agreement.slug,
+        actorAddress,
+        operationType: prepared.operationType,
+        contractId: prepared.contractId,
+        invocationTargetContractId:
+          prepared.invocationTargetContractId || prepared.contractId,
+        milestoneIndex: null,
+        evidenceCommitment: null,
+      }),
+    };
   }
 
   async prepareFundingTransaction(slug: string, actorAddress: string) {
@@ -839,20 +1147,22 @@ export class AgreementService {
 
     if (!contractId) {
       // Primary path: Official @trustless-work/escrow-js atomic 1-tx Factory deploy
-      // signed by the Contracting Client (associates escrow with TRAMA in BackOffice!)
+      // signed by the Contracting Client when no custom arbiter override or C... Smart Account requires direct Soroban deploy
       if (
         this.escrowPort.isOfficialSdkConfigured() &&
         this.escrowPort.prepareDeployEscrow &&
+        !agreement.arbiterAddress &&
         isValidClassicStellarAddress(agreement.clientAddress) &&
         isValidClassicStellarAddress(agreement.providerAddress)
       ) {
-        return this.escrowPort.prepareDeployEscrow({
+        const preparedDeploy = await this.escrowPort.prepareDeployEscrow({
           engagementId: agreement.engagementId,
           slug: agreement.slug,
           title: agreement.title,
           agreementCommitmentHash: agreement.agreementCommitmentHash,
           clientAddress: agreement.clientAddress,
           providerAddress: agreement.providerAddress,
+          arbiterAddress: agreement.arbiterAddress,
           platformFeeBps: agreement.platformFeeBps,
           milestones: [
             {
@@ -869,9 +1179,23 @@ export class AgreementService {
             },
           ],
         });
+        return {
+          ...preparedDeploy,
+          prepareToken: createPrepareOperationToken({
+            slug: agreement.slug,
+            actorAddress,
+            operationType: preparedDeploy.operationType,
+            contractId: preparedDeploy.contractId,
+            invocationTargetContractId:
+              preparedDeploy.invocationTargetContractId ||
+              preparedDeploy.contractId,
+            milestoneIndex: null,
+            evidenceCommitment: null,
+          }),
+        };
       }
 
-      // Secondary path (Smart Accounts C... or local/test mock EscrowPort without API key)
+      // Secondary path (Smart Accounts C..., custom non-custodial arbiterAddress, or direct Soroban RPC without API key)
       const provisioned = await this.escrowPort.ensureEscrowDeployed({
         engagementId: agreement.engagementId,
         slug: agreement.slug,
@@ -879,6 +1203,7 @@ export class AgreementService {
         agreementCommitmentHash: agreement.agreementCommitmentHash,
         clientAddress: agreement.clientAddress,
         providerAddress: agreement.providerAddress,
+        arbiterAddress: agreement.arbiterAddress,
         platformFeeBps: agreement.platformFeeBps,
         milestones: [
           {
@@ -953,11 +1278,24 @@ export class AgreementService {
       });
     }
 
-    return this.escrowPort.prepareFundEscrow({
+    const preparedFund = await this.escrowPort.prepareFundEscrow({
       contractId,
       signerAddress: actorAddress,
       amountUsdc: agreement.totalAmountUsdc,
     });
+    return {
+      ...preparedFund,
+      prepareToken: createPrepareOperationToken({
+        slug: agreement.slug,
+        actorAddress,
+        operationType: preparedFund.operationType,
+        contractId: preparedFund.contractId,
+        invocationTargetContractId:
+          preparedFund.invocationTargetContractId || preparedFund.contractId,
+        milestoneIndex: null,
+        evidenceCommitment: null,
+      }),
+    };
   }
 
   async prepareCheckinTransaction(params: {
@@ -982,6 +1320,16 @@ export class AgreementService {
     }
 
     assertNotReadOnlyDemo(agreement);
+
+    // SEC-04: Persistent PostgreSQL brute-force lockout on 6-digit PIN / QR check-in (survives serverless cold starts & IP rotation)
+    const now = new Date();
+    if (agreement.checkinLockedUntil && agreement.checkinLockedUntil > now) {
+      throw new DomainRuleError(
+        'CHECKIN_LOCKED_OUT',
+        'Demasiados intentos fallidos de código PIN o QR en este acuerdo. Espera 10 minutos antes de reintentar.',
+        429
+      );
+    }
 
     const milestoneRows = await db
       .select()
@@ -1015,11 +1363,47 @@ export class AgreementService {
           );
 
     if (!isValidCode) {
+      const baseFailures =
+        agreement.checkinLockedUntil && agreement.checkinLockedUntil <= now
+          ? 0
+          : agreement.failedCheckinAttempts ?? 0;
+      const nextFailures = baseFailures + 1;
+      const lockedUntil =
+        nextFailures >= 5 ? new Date(now.getTime() + 10 * 60_000) : null;
+
+      await db
+        .update(agreements)
+        .set({
+          failedCheckinAttempts: nextFailures,
+          checkinLockedUntil: lockedUntil,
+          updatedAt: now,
+        })
+        .where(eq(agreements.id, agreement.id));
+
+      if (lockedUntil) {
+        throw new DomainRuleError(
+          'CHECKIN_LOCKED_OUT',
+          'Se alcanzó el máximo de 5 intentos fallidos de PIN/QR en este acuerdo. Bloqueado temporalmente por 10 minutos.',
+          429
+        );
+      }
+
       throw new DomainRuleError(
         'INVALID_CHECKIN_CODE',
         'El código PIN o QR de presencia no coincide con el evento activo.',
         403
       );
+    }
+
+    if ((agreement.failedCheckinAttempts ?? 0) > 0 || agreement.checkinLockedUntil) {
+      await db
+        .update(agreements)
+        .set({
+          failedCheckinAttempts: 0,
+          checkinLockedUntil: null,
+          updatedAt: now,
+        })
+        .where(eq(agreements.id, agreement.id));
     }
 
     const commitment = createSaltedCommitment({
@@ -1041,6 +1425,16 @@ export class AgreementService {
 
     return {
       ...prepared,
+      prepareToken: createPrepareOperationToken({
+        slug: agreement.slug,
+        actorAddress: params.actorAddress,
+        operationType: prepared.operationType,
+        contractId: prepared.contractId,
+        invocationTargetContractId:
+          prepared.invocationTargetContractId || prepared.contractId,
+        milestoneIndex: 0,
+        evidenceCommitment: commitment.commitment,
+      }),
       pendingEvidence: {
         milestoneIndex: 0,
         verificationMethod: params.mode === 'qr' ? 'checkin_qr' : 'checkin_pin',
@@ -1123,6 +1517,16 @@ export class AgreementService {
 
     return {
       ...prepared,
+      prepareToken: createPrepareOperationToken({
+        slug: agreement.slug,
+        actorAddress: params.actorAddress,
+        operationType: prepared.operationType,
+        contractId: prepared.contractId,
+        invocationTargetContractId:
+          prepared.invocationTargetContractId || prepared.contractId,
+        milestoneIndex: 1,
+        evidenceCommitment: commitment.commitment,
+      }),
       pendingEvidence: {
         milestoneIndex: 1,
         verificationMethod: 'photo_delivery_sha256',
@@ -1166,11 +1570,24 @@ export class AgreementService {
       params.actorAddress
     );
 
-    return this.escrowPort.prepareApproveMilestone({
+    const prepared = await this.escrowPort.prepareApproveMilestone({
       contractId: agreement.escrowContractId,
       approverAddress: params.actorAddress,
       milestoneIndex: params.milestoneIndex,
     });
+    return {
+      ...prepared,
+      prepareToken: createPrepareOperationToken({
+        slug: agreement.slug,
+        actorAddress: params.actorAddress,
+        operationType: prepared.operationType,
+        contractId: prepared.contractId,
+        invocationTargetContractId:
+          prepared.invocationTargetContractId || prepared.contractId,
+        milestoneIndex: params.milestoneIndex,
+        evidenceCommitment: null,
+      }),
+    };
   }
 
   async prepareApproveAndReleaseTransaction(params: {
@@ -1223,7 +1640,19 @@ export class AgreementService {
         .where(eq(agreements.id, agreement.id));
     }
 
-    return prepared;
+    return {
+      ...prepared,
+      prepareToken: createPrepareOperationToken({
+        slug: agreement.slug,
+        actorAddress: params.actorAddress,
+        operationType: prepared.operationType,
+        contractId: prepared.contractId,
+        invocationTargetContractId:
+          prepared.invocationTargetContractId || prepared.contractId,
+        milestoneIndex: params.milestoneIndex,
+        evidenceCommitment: null,
+      }),
+    };
   }
 
   async prepareReleaseTransaction(params: {
@@ -1276,7 +1705,19 @@ export class AgreementService {
         .where(eq(agreements.id, agreement.id));
     }
 
-    return prepared;
+    return {
+      ...prepared,
+      prepareToken: createPrepareOperationToken({
+        slug: agreement.slug,
+        actorAddress: params.actorAddress,
+        operationType: prepared.operationType,
+        contractId: prepared.contractId,
+        invocationTargetContractId:
+          prepared.invocationTargetContractId || prepared.contractId,
+        milestoneIndex: params.milestoneIndex,
+        evidenceCommitment: null,
+      }),
+    };
   }
 
   async confirmAndPersistSignedOperation(params: {
@@ -1284,6 +1725,8 @@ export class AgreementService {
     actorAddress: string;
     signedXdr: string;
     operationType: EscrowOperationType;
+    prepareToken?: string | null;
+    requirePrepareToken?: boolean;
     predictedContractId?: string;
     invocationTargetContractId?: string;
     adminAddress?: string;
@@ -1311,6 +1754,40 @@ export class AgreementService {
     }
 
     assertNotReadOnlyDemo(agreement);
+
+    // SEC-05: Per-agreement sponsored operations cap (protects sponsor / relayer treasury from fee exhaustion loops)
+    const MAX_SPONSORED_OPS_PER_AGREEMENT = 15;
+    if ((agreement.sponsoredOpsCount ?? 0) >= MAX_SPONSORED_OPS_PER_AGREEMENT) {
+      throw new DomainRuleError(
+        'AGREEMENT_SPONSORSHIP_LIMIT_REACHED',
+        'Este acuerdo alcanzó el límite máximo de operaciones patrocinadas permitidas en Testnet.',
+        429
+      );
+    }
+
+    const expectedContractForToken =
+      params.operationType === 'deploy_escrow'
+        ? params.predictedContractId?.trim() || ''
+        : agreement.escrowContractId || '';
+
+    const expectedInvocationTargetForToken =
+      params.operationType === 'deploy_escrow'
+        ? params.invocationTargetContractId?.trim() || expectedContractForToken
+        : expectedContractForToken;
+
+    // SEC-02: Bind `/tx/submit` strictly to the server-prepared operation parameters & SHA-256 evidence commitment
+    if (params.requirePrepareToken || params.prepareToken) {
+      verifyPrepareOperationToken(params.prepareToken, {
+        slug: agreement.slug,
+        actorAddress: params.actorAddress,
+        operationType: params.operationType,
+        contractId: expectedContractForToken,
+        invocationTargetContractId: expectedInvocationTargetForToken,
+        milestoneIndex:
+          params.milestoneIndex ?? params.pendingEvidence?.milestoneIndex ?? null,
+        evidenceCommitment: params.pendingEvidence?.sha256Commitment ?? null,
+      });
+    }
 
     // Database-level idempotency check by deterministic transaction hash
     const candidateHash = tryComputeSignedTxHash(params.signedXdr);
@@ -1359,6 +1836,9 @@ export class AgreementService {
             escrowAdminAddress: params.adminAddress ?? agreement.escrowAdminAddress,
             escrowResolverAddress:
               params.resolverAddress ?? agreement.escrowResolverAddress,
+            sponsoredOpsCount: deployReceipt.feeSponsored
+              ? sql`${agreements.sponsoredOpsCount} + 1`
+              : agreement.sponsoredOpsCount,
             updatedAt: new Date(),
           })
           .where(eq(agreements.id, agreement.id));
@@ -1454,15 +1934,24 @@ export class AgreementService {
       expectedSigner: params.actorAddress,
     });
 
-    if (
-      params.operationType === 'fund_escrow' &&
-      parseUsdcToStroops(receipt.onChainBalanceUsdc) <= 0n
-    ) {
-      throw new DomainRuleError(
-        'ONCHAIN_FUNDING_BALANCE_ZERO',
-        'Consistencia bloqueada: el contrato de custodia en Stellar Testnet no refleja saldo USDC tras la operación.',
-        422
-      );
+    if (params.operationType === 'fund_escrow') {
+      const observedStroops = parseUsdcToStroops(receipt.onChainBalanceUsdc);
+      const requiredStroops = parseUsdcToStroops(agreement.totalAmountUsdc);
+      if (observedStroops <= 0n) {
+        throw new DomainRuleError(
+          'ONCHAIN_FUNDING_BALANCE_ZERO',
+          'Consistencia bloqueada: el contrato de custodia en Stellar Testnet no refleja saldo USDC tras la operación.',
+          422
+        );
+      }
+      // SEC-02: Prevent partial/underfunded `fund_escrow` attacks (e.g. funding 0.01 USDC on a 100.00 USDC agreement)
+      if (observedStroops < requiredStroops) {
+        throw new DomainRuleError(
+          'ONCHAIN_FUNDING_AMOUNT_INSUFFICIENT',
+          `Consistencia bloqueada: el saldo depositado on-chain (${receipt.onChainBalanceUsdc} USDC) es menor al monto total comprometido del acuerdo (${agreement.totalAmountUsdc} USDC).`,
+          422
+        );
+      }
     }
 
     await db.transaction(async (tx) => {
@@ -1568,6 +2057,16 @@ export class AgreementService {
           .set({
             status: otherReleased ? 'completed' : 'milestone_1_released',
             updatedAt: now,
+          })
+          .where(eq(agreements.id, agreement.id));
+      }
+
+      if (receipt.feeSponsored) {
+        await tx
+          .update(agreements)
+          .set({
+            sponsoredOpsCount: sql`${agreements.sponsoredOpsCount} + 1`,
+            updatedAt: new Date(),
           })
           .where(eq(agreements.id, agreement.id));
       }

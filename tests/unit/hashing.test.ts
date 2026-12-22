@@ -64,7 +64,7 @@ describe('SHA-256 commitments and Check-in PIN/QR verification', () => {
   it('encrypts Check-in PINs at rest with AES-256-GCM and verifies organizer access tokens', () => {
     const { pin } = generateCheckinPin();
     const cipher = encryptCheckinPinAtRest(pin);
-    expect(cipher.startsWith('enc:v1:')).toBe(true);
+    expect(cipher.startsWith('enc:v2:')).toBe(true);
     expect(cipher).not.toContain(pin);
     expect(decryptCheckinPinAtRest(cipher)).toBe(pin);
 

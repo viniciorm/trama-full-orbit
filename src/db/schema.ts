@@ -16,6 +16,8 @@ export type AgreementStatus =
   | 'completed'
   | 'cancelled';
 
+export type AgreementInitiatorRole = 'client' | 'provider';
+
 export type MilestoneStatus =
   | 'pending'
   | 'evidence_submitted'
@@ -33,6 +35,10 @@ export const agreements = pgTable(
     slug: text('slug').notNull(),
     engagementId: text('engagement_id').notNull(),
     category: text('category').notNull().default('event_photography'),
+    initiatorRole: text('initiator_role')
+      .$type<AgreementInitiatorRole>()
+      .notNull()
+      .default('client'),
     title: text('title').notNull(),
     eventName: text('event_name').notNull(),
     eventDate: text('event_date').notNull(),
@@ -42,6 +48,7 @@ export const agreements = pgTable(
     providerLabel: text('provider_label').notNull(),
     clientAddress: text('client_address').notNull(),
     providerAddress: text('provider_address'),
+    arbiterAddress: text('arbiter_address'),
     totalAmountUsdc: text('total_amount_usdc').notNull(),
     platformFeeBps: integer('platform_fee_bps').notNull().default(100),
     referenceClpRate: text('reference_clp_rate'),
@@ -50,7 +57,13 @@ export const agreements = pgTable(
     checkinPinEncrypted: text('checkin_pin_encrypted').notNull(),
     checkinPinHash: text('checkin_pin_hash').notNull(),
     checkinPinSalt: text('checkin_pin_salt').notNull(),
-    status: text('status').$type<AgreementStatus>().notNull().default('awaiting_acceptance'),
+    failedCheckinAttempts: integer('failed_checkin_attempts').notNull().default(0),
+    checkinLockedUntil: timestamp('checkin_locked_until', { withTimezone: true }),
+    sponsoredOpsCount: integer('sponsored_ops_count').notNull().default(0),
+    status: text('status')
+      .$type<AgreementStatus>()
+      .notNull()
+      .default('awaiting_acceptance'),
     escrowContractId: text('escrow_contract_id'),
     escrowIntegrationMode: text('escrow_integration_mode')
       .notNull()
@@ -60,6 +73,7 @@ export const agreements = pgTable(
     escrowProtocolFeeAddress: text('escrow_protocol_fee_address'),
     organizerTokenHash: text('organizer_token_hash'),
     isDemo: boolean('is_demo').notNull().default(false),
+    isSandbox: boolean('is_sandbox').notNull().default(false),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -83,6 +97,7 @@ export const milestones = pgTable(
       .$type<MilestoneVerificationType>()
       .notNull(),
     amountUsdc: text('amount_usdc').notNull(),
+    dueDate: text('due_date'),
     status: text('status').$type<MilestoneStatus>().notNull().default('pending'),
     evidenceCommitmentHash: text('evidence_commitment_hash'),
     approvedAt: timestamp('approved_at', { withTimezone: true }),
@@ -134,6 +149,22 @@ export const escrowTransactions = pgTable(
   },
   (table) => [uniqueIndex('escrow_transactions_tx_hash_idx').on(table.txHash)]
 );
+
+export const rateLimitWindows = pgTable('rate_limit_windows', {
+  bucketKey: text('bucket_key').primaryKey(),
+  hitCount: integer('hit_count').notNull().default(1),
+  windowStart: timestamp('window_start', { withTimezone: true }).defaultNow().notNull(),
+  expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+});
+
+export const registeredSmartAccounts = pgTable('registered_smart_accounts', {
+  contractId: text('contract_id').primaryKey(),
+  primaryCredentialId: text('primary_credential_id').notNull(),
+  wasmHash: text('wasm_hash').notNull(),
+  createdByIp: text('created_by_ip'),
+  mutationsSponsored: integer('mutations_sponsored').notNull().default(0),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+});
 
 export type AgreementRow = typeof agreements.$inferSelect;
 export type MilestoneRow = typeof milestones.$inferSelect;
