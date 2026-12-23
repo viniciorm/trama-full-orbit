@@ -1,0 +1,24 @@
+{
+  "executedAt": "2026-12-23T02:19:34.074Z",
+  "slug": "concierto-camara-full-orbit-91547af0d399d167",
+  "escrowContractId": "CD2GK44V4WOGXLNHR3JFU4UKMETYPJY6UDO46OE5W43Z2WWUSRF3DUSY",
+  "clientSmartAccount": "CDQLLOKXMC36GOBNFSQXDEWRF76KR6F2IKATYZEGPCMYENHCGVNQ6UM6",
+  "providerSmartAccount": "CAFGZEPO3X3QSDGCSIMLMD6GE2V5JR4AR7L2YTH7ABYRHPFYTM2SEZYM",
+  "platformFeeBps": 0,
+  "protocolFeeBps": 30,
+  "grossAmountStroops": "10000000",
+  "trustlessWorkProtocolFeeStroops": "30000",
+  "tramaPlatformFeeStroops": "0",
+  "milestone1NetUsdc": "0.3988",
+  "milestone2NetUsdc": "0.5982",
+  "providerOnChainUsdcStroops": "9970000",
+  "providerOnChainUsdc": 0.997,
+  "escrowRemainingOnChainStroops": "0",
+  "txs": {
+    "fund": "4f5f7c03ea02fb0db4e599630f1ece5f8dd0cf7a6ec7aa0ad82ba2386e54a5a1",
+    "checkin": "f42008713b212e96fd7103e130ba3c706d7c0715d2c1e9bcb56448930ffb92ed",
+    "release1": "3514504c46deed054165d5ec2d6b0652020cb5a1cf7da1d97e20cff531149ddd",
+    "evidence2": "8e590710df9b3d37279502772f86760adb6782492754b1285a7dcbcec7d1efa9",
+    "release2": "817560a66b5706cb68e1537bff1e2ec5bca976570346bd45a8de2e7c1fe4c9c2"
+  }
+}

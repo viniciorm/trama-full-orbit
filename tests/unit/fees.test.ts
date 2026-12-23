@@ -52,8 +52,8 @@ describe('Platform & protocol fee conversions and Trustless Work fee invariants'
     expect(twoPct.bps).toBe(200);
 
     const defaultRef = resolveConfiguredTramaPlatformFee({});
-    expect(defaultRef.percent).toBe(1);
-    expect(defaultRef.bps).toBe(100);
+    expect(defaultRef.percent).toBe(0);
+    expect(defaultRef.bps).toBe(0);
     expect(defaultRef.isTestReferenceValue).toBe(true);
   });
 

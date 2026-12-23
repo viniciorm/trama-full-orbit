@@ -78,7 +78,14 @@ function buildRowsFromTemplate(
 function NewAgreementFormContent() {
   const router = useRouter();
   const searchParams = useSearchParams();
-  const { locale, currency, activeQuote, formatRef, t } = useTramaI18n();
+  const {
+    locale,
+    currency,
+    activeQuote,
+    configuredPlatformFeeBps,
+    formatRef,
+    t,
+  } = useTramaI18n();
   const { session, connect } = useWallet();
 
   const initialRoleParam =
@@ -322,7 +329,7 @@ function NewAgreementFormContent() {
   const totalFormatted = totalSumUsdc.toFixed(2);
   const feeBreakdown = calculateEscrowFeeBreakdown(
     totalSumUsdc > 0 ? totalFormatted : '1.00',
-    100
+    configuredPlatformFeeBps
   );
   const activeTemplate = getSmartBriefTemplate(selectedTemplateId);
   const clpQuoteRate = activeQuote
@@ -1085,10 +1092,15 @@ function NewAgreementFormContent() {
                   </p>
                 )}
                 <p className="tabular-nums text-[11px] text-[#047857]/90">
-                  {t(
-                    `Comisión protocolo Trustless Work al liberar: ${feeBreakdown.protocolFeePercentLabel} (${feeBreakdown.protocolFeeUsdc} USDC) · Neto estimado prestador: ${feeBreakdown.netReceiverUsdc} USDC.`,
-                    `Trustless Work protocol fee on release: ${feeBreakdown.protocolFeePercentLabel} (${feeBreakdown.protocolFeeUsdc} USDC) · Estimated net payout to provider: ${feeBreakdown.netReceiverUsdc} USDC.`
-                  )}
+                  {feeBreakdown.platformFeeBps > 0
+                    ? t(
+                        `Comisión protocolo Trustless Work al liberar: ${feeBreakdown.protocolFeePercentLabel} (${feeBreakdown.protocolFeeUsdc} USDC) · Parámetro prueba plataforma: ${feeBreakdown.platformFeePercentLabel} (${feeBreakdown.platformFeeUsdc} USDC) · Neto estimado prestador: ${feeBreakdown.netReceiverUsdc} USDC.`,
+                        `Trustless Work protocol fee on release: ${feeBreakdown.protocolFeePercentLabel} (${feeBreakdown.protocolFeeUsdc} USDC) · Test platform parameter: ${feeBreakdown.platformFeePercentLabel} (${feeBreakdown.platformFeeUsdc} USDC) · Estimated net payout to provider: ${feeBreakdown.netReceiverUsdc} USDC.`
+                      )
+                    : t(
+                        `Comisión protocolo Trustless Work al liberar: ${feeBreakdown.protocolFeePercentLabel} (${feeBreakdown.protocolFeeUsdc} USDC) · Comisión TRAMA: 0% (0.00 USDC) · Neto estimado prestador: ${feeBreakdown.netReceiverUsdc} USDC.`,
+                        `Trustless Work protocol fee on release: ${feeBreakdown.protocolFeePercentLabel} (${feeBreakdown.protocolFeeUsdc} USDC) · TRAMA fee: 0% (0.00 USDC) · Estimated net payout to provider: ${feeBreakdown.netReceiverUsdc} USDC.`
+                      )}
                 </p>
                 <p className="text-[11px] font-semibold text-[#047857]">
                   {t(

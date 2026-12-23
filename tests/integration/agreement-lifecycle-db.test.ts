@@ -297,7 +297,7 @@ describe('AgreementService + PostgreSQL hybrid SDK lifecycle integration', () =>
     expect(afterM0.agreement.status).toBe('milestone_1_released');
     expect(afterM0.guidance.releasedUsdc).toBe('40.00');
     expect(afterM0.guidance.inCustodyUsdc).toBe('60.00');
-    expect(afterM0.milestones[0].releasedNetAmountUsdc).toBe('39.48');
+    expect(afterM0.milestones[0].releasedNetAmountUsdc).toBe('39.88');
     expect(afterM0.agreement.escrowProtocolFeeAddress).toBeTruthy();
 
     // Duplicate approve-and-release or release on Milestone 0 must fail

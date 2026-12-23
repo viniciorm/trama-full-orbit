@@ -1222,10 +1222,15 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
               {preSign.netReceiverUsdc && (
                 <div className="flex justify-between gap-3">
                   <dt className="text-[#64748B]">
-                    {t(
-                      'Neto estimado al prestador (tras 0.3% TW)',
-                      'Estimated net to provider (after 0.3% TW)'
-                    )}
+                    {(data?.feePolicy?.platformFeeBps ?? 0) > 0
+                      ? t(
+                          `Neto al prestador (tras 0.3% TW + ${data?.feePolicy?.platformFeePercentLabel} prueba)`,
+                          `Net to provider (after 0.3% TW + ${data?.feePolicy?.platformFeePercentLabel} test param)`
+                        )
+                      : t(
+                          'Neto al prestador (tras 0.3% TW · 0% TRAMA)',
+                          'Net to provider (after 0.3% TW · 0% TRAMA)'
+                        )}
                   </dt>
                   <dd className="tabular-nums font-semibold text-[#059669]">
                     {preSign.netReceiverUsdc} USDC
@@ -3151,12 +3156,21 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                       {t('Protocolo Trustless Work:', 'Trustless Work protocol:')}{' '}
                       <strong>{data.feePolicy.protocolFeePercentLabel}</strong> (
                       {data.feePolicy.protocolFeeTotalUsdc} USDC) ·{' '}
-                      {t(
-                        'Parámetro configurable prueba:',
-                        'Configurable test parameter:'
-                      )}{' '}
-                      <strong>{data.feePolicy.platformFeePercentLabel}</strong> (
-                      {data.feePolicy.platformFeeTotalUsdc} USDC).
+                      {data.feePolicy.platformFeeBps > 0 ? (
+                        <>
+                          {t(
+                            'Parámetro configurable prueba:',
+                            'Configurable test parameter:'
+                          )}{' '}
+                          <strong>{data.feePolicy.platformFeePercentLabel}</strong>{' '}
+                          ({data.feePolicy.platformFeeTotalUsdc} USDC).
+                        </>
+                      ) : (
+                        <>
+                          {t('Comisión TRAMA:', 'TRAMA fee:')}{' '}
+                          <strong>0%</strong> (0.00 USDC).
+                        </>
+                      )}
                     </dd>
                     <dd className="tabular-nums mt-1 text-[11px] font-semibold text-[#059669]">
                       {t(

@@ -747,8 +747,8 @@ export function HomeLandingClient({
             </h3>
             <p className="tabular-nums mt-1 text-xs leading-relaxed text-[#475569]">
               {t(
-                'TRAMA cubre las comisiones de red Soroban (XLM) para que operes sin criptomonedas de gas. Al liberar fondos aplica el 0.3% oficial del protocolo Trustless Work (más parámetro técnico configurable de prueba, sin tarifa comercial definitiva de TRAMA).',
-                'TRAMA sponsors Soroban network gas fees (XLM) so users never need gas tokens. Releasing funds applies the official 0.3% Trustless Work protocol fee (plus configurable test parameter; no fixed commercial TRAMA fee).'
+                'TRAMA cubre las comisiones de red Soroban (XLM) para que operes sin criptomonedas de gas y aplica 0% de comisión propia por defecto. Al liberar fondos solo aplica el 0.3% oficial del protocolo Trustless Work.',
+                'TRAMA sponsors Soroban network gas fees (XLM) so users never need gas tokens and charges 0% platform fee by default. Releasing funds applies only the official 0.3% Trustless Work protocol fee.'
               )}
             </p>
           </div>

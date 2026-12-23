@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import * as StellarSdk from '@stellar/stellar-sdk';
-import { eq, sql } from 'drizzle-orm';
+import { and, eq, inArray, lt, sql } from 'drizzle-orm';
 import {
   HORIZON_URL,
   NETWORK_PASSPHRASE,
@@ -19,8 +19,12 @@ import {
 } from '@/core/domain/smart-brief-templates';
 import { DomainRuleError } from '@/core/domain/state-machine';
 import { agreementService } from '@/core/services/agreement-service';
-import { db } from '@/db';
-import { agreements, demoSandboxSessions } from '@/db/schema';
+import { db, isDatabaseConfigured } from '@/db';
+import {
+  agreements,
+  demoSandboxSessions,
+  sponsorshipReservations,
+} from '@/db/schema';
 
 const MAX_SANDBOX_OPS_PER_SESSION = 25;
 const SANDBOX_TTL_MS = 2 * 60 * 60 * 1000; // 2 hours
@@ -137,13 +141,119 @@ export interface GuidedDemoSessionPayload {
   expiresAt: string;
 }
 
+/**
+ * Cleans up expired Guided Demo sandbox sessions and releases accounting Pool C
+ * reservations ONLY for expired or explicitly reset `isSandbox: true` demo agreements,
+ * preventing abandoned evaluator demos from starving Pool C while NEVER touching
+ * real user agreements (`isSandbox === false`).
+ */
+export async function cleanupExpiredOrResetSandboxSessions(options?: {
+  previousSandboxSessionId?: string | null;
+  previousSandboxToken?: string | null;
+}): Promise<{ expiredSessionsCleaned: number; releasedSandboxReservations: number }> {
+  if (!isDatabaseConfigured()) {
+    return { expiredSessionsCleaned: 0, releasedSandboxReservations: 0 };
+  }
+
+  const now = new Date();
+
+  // 1. If caller explicitly resets their own authenticated sandbox session, expire it immediately
+  if (
+    options?.previousSandboxSessionId?.trim() &&
+    options?.previousSandboxToken?.trim()
+  ) {
+    const [prev] = await db
+      .select()
+      .from(demoSandboxSessions)
+      .where(
+        eq(demoSandboxSessions.id, options.previousSandboxSessionId.trim())
+      )
+      .limit(1);
+
+    if (prev) {
+      const expected = Buffer.from(prev.tokenHash, 'utf8');
+      const provided = Buffer.from(
+        hashSandboxToken(options.previousSandboxToken.trim()),
+        'utf8'
+      );
+      if (
+        expected.length === provided.length &&
+        crypto.timingSafeEqual(expected, provided)
+      ) {
+        await db
+          .update(demoSandboxSessions)
+          .set({ expiresAt: new Date(now.getTime() - 1000) })
+          .where(eq(demoSandboxSessions.id, prev.id));
+      }
+    }
+  }
+
+  // 2. Find all expired sandbox sessions and release active Pool C reservations strictly for `isSandbox: true` agreements
+  const expiredRows = await db
+    .select({
+      id: demoSandboxSessions.id,
+      agreementSlug: demoSandboxSessions.agreementSlug,
+    })
+    .from(demoSandboxSessions)
+    .where(lt(demoSandboxSessions.expiresAt, now));
+
+  const expiredSlugs = expiredRows
+    .map((r) => r.agreementSlug)
+    .filter((s): s is string => Boolean(s));
+
+  let releasedCount = 0;
+  if (expiredSlugs.length > 0) {
+    const sandboxAgreements = await db
+      .select({ id: agreements.id })
+      .from(agreements)
+      .where(
+        and(
+          inArray(agreements.slug, expiredSlugs),
+          eq(agreements.isSandbox, true)
+        )
+      );
+    const sandboxIds = sandboxAgreements.map((a) => a.id);
+    if (sandboxIds.length > 0) {
+      const released = await db
+        .update(sponsorshipReservations)
+        .set({ status: 'released', updatedAt: now })
+        .where(
+          and(
+            inArray(sponsorshipReservations.agreementId, sandboxIds),
+            eq(sponsorshipReservations.status, 'active')
+          )
+        )
+        .returning({ agreementId: sponsorshipReservations.agreementId });
+      releasedCount = released.length;
+    }
+  }
+
+  // 3. Prune expired sandbox session rows older than 24 hours
+  const pruneCutoff = new Date(now.getTime() - 24 * 3600_000);
+  await db
+    .delete(demoSandboxSessions)
+    .where(lt(demoSandboxSessions.expiresAt, pruneCutoff));
+
+  return {
+    expiredSessionsCleaned: expiredRows.length,
+    releasedSandboxReservations: releasedCount,
+  };
+}
+
 export async function startOrResetGuidedDemoSession(params: {
   initialRole: 'client' | 'provider';
   templateId?: SmartBriefTemplateId;
   locale?: 'es' | 'en';
   clientIp?: string | null;
+  previousSandboxSessionId?: string | null;
+  previousSandboxToken?: string | null;
 }): Promise<GuidedDemoSessionPayload> {
   assertTestnetOnlyEnvironment();
+
+  await cleanupExpiredOrResetSandboxSessions({
+    previousSandboxSessionId: params.previousSandboxSessionId,
+    previousSandboxToken: params.previousSandboxToken,
+  }).catch(() => {});
 
   // Ola 3 Section 4 & 12: Apply Ola 2.5 economic circuit breaker to Guided Demo sessions too
   const cb = await evaluateTreasuryCircuitBreaker();

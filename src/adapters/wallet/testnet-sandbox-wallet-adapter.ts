@@ -94,6 +94,7 @@ export class TestnetSandboxWalletAdapter implements WalletAuthPort {
     walletSession: WalletSession;
     sandbox: StoredGuidedDemoSession;
   }> {
+    const previous = options?.isReset ? readStoredSandbox() : null;
     const res = await fetch('/api/demo/sandbox', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -102,6 +103,8 @@ export class TestnetSandboxWalletAdapter implements WalletAuthPort {
         initialRole: options?.initialRole || 'client',
         templateId: options?.templateId || 'event_photography',
         locale: options?.locale || 'es',
+        previousSandboxSessionId: previous?.sandboxSessionId,
+        previousSandboxToken: previous?.sandboxToken,
       }),
     });
     const body = await res.json();

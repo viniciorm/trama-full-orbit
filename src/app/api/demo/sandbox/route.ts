@@ -25,6 +25,8 @@ export async function POST(request: NextRequest) {
       initialRole?: 'client' | 'provider';
       templateId?: string;
       locale?: 'es' | 'en';
+      previousSandboxSessionId?: string;
+      previousSandboxToken?: string;
       sandboxSessionId?: string;
       sandboxToken?: string;
       role?: 'client' | 'provider';
@@ -53,6 +55,8 @@ export async function POST(request: NextRequest) {
         templateId,
         locale: body.locale === 'en' ? 'en' : 'es',
         clientIp: ip,
+        previousSandboxSessionId: body.previousSandboxSessionId,
+        previousSandboxToken: body.previousSandboxToken,
       });
       return NextResponse.json(created, { status: 201 });
     }

@@ -54,7 +54,7 @@ export const agreements = pgTable(
     providerAddress: text('provider_address'),
     arbiterAddress: text('arbiter_address'),
     totalAmountUsdc: text('total_amount_usdc').notNull(),
-    platformFeeBps: integer('platform_fee_bps').notNull().default(100),
+    platformFeeBps: integer('platform_fee_bps').notNull().default(0),
     referenceClpRate: text('reference_clp_rate'),
     agreementCommitmentHash: text('agreement_commitment_hash').notNull(),
     agreementSalt: text('agreement_salt').notNull(),

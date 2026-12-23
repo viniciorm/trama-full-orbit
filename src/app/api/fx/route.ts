@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { reflectorFxAdapter } from '@/adapters/fx/reflector-sep40-adapter';
 import { koyweRampAdapter } from '@/adapters/ramp/koywe-ramp-adapter';
+import { resolveConfiguredTramaPlatformFee } from '@/core/domain/fees';
 import {
   VERIFIED_REFLECTOR_CURRENCIES,
   type ReferenceCurrencyCode,
@@ -41,5 +42,6 @@ export async function GET(request: NextRequest) {
     selectedQuote: activeQuote,
     fxSnapshot,
     rampCapabilities,
+    configuredFeePolicy: resolveConfiguredTramaPlatformFee(),
   });
 }

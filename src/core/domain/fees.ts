@@ -21,10 +21,11 @@ export const TW_MAINNET_PROTOCOL_FEE_ADDRESS =
   'GBWWSOATPLIC72ZBOIM7WJCT7VCAHNWW4QUBZ2H4FORMCCIUM5ZVKSZN';
 
 /**
- * Default test-only reference fee percentage for TRAMA on Testnet (1% = 100 bps).
- * NOT a definitive commercial fee; configurable via `TRAMA_PLATFORM_FEE_PERCENT` (0..99).
+ * Default platform fee percentage for TRAMA in Full Orbit: 0% (0 bps).
+ * TRAMA does NOT introduce an unapproved commercial fee; remains configurable via
+ * `TRAMA_PLATFORM_FEE_PERCENT` (integer 0..99) solely for technical testing.
  */
-export const DEFAULT_TEST_PLATFORM_FEE_PERCENT = 1;
+export const DEFAULT_TEST_PLATFORM_FEE_PERCENT = 0;
 
 export interface ConfiguredPlatformFee {
   percent: number;

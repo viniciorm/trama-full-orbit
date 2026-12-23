@@ -303,6 +303,7 @@ interface I18nContextValue {
   setCurrency: (next: ReferenceCurrencyCode) => void;
   fxSnapshot: MultiCurrencyFxSnapshot | null;
   activeQuote: FxCurrencyQuote | null;
+  configuredPlatformFeeBps: number;
   formatRef: (usdcAmount: number | string) => string | null;
   t: <T>(esVal: T, enVal: T) => T;
 }
@@ -315,6 +316,8 @@ export function TramaI18nProvider({ children }: { children: React.ReactNode }) {
   const [fxSnapshot, setFxSnapshot] = useState<MultiCurrencyFxSnapshot | null>(
     null
   );
+  const [configuredPlatformFeeBps, setConfiguredPlatformFeeBps] =
+    useState<number>(0);
 
   // Restore saved locale & currency independently, or detect browser language initially
   useEffect(() => {
@@ -351,8 +354,13 @@ export function TramaI18nProvider({ children }: { children: React.ReactNode }) {
     fetch('/api/fx')
       .then((r) => (r.ok ? r.json() : null))
       .then((data) => {
-        if (!cancelled && data?.fxSnapshot) {
-          setFxSnapshot(data.fxSnapshot as MultiCurrencyFxSnapshot);
+        if (!cancelled) {
+          if (data?.fxSnapshot) {
+            setFxSnapshot(data.fxSnapshot as MultiCurrencyFxSnapshot);
+          }
+          if (typeof data?.configuredFeePolicy?.bps === 'number') {
+            setConfiguredPlatformFeeBps(data.configuredFeePolicy.bps);
+          }
         }
       })
       .catch(() => {});
@@ -396,10 +404,21 @@ export function TramaI18nProvider({ children }: { children: React.ReactNode }) {
       setCurrency,
       fxSnapshot,
       activeQuote,
+      configuredPlatformFeeBps,
       formatRef,
       t,
     }),
-    [activeQuote, currency, formatRef, fxSnapshot, locale, setCurrency, setLocale, t]
+    [
+      activeQuote,
+      configuredPlatformFeeBps,
+      currency,
+      formatRef,
+      fxSnapshot,
+      locale,
+      setCurrency,
+      setLocale,
+      t,
+    ]
   );
 
   return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
