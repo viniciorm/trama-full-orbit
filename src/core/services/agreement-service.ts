@@ -22,6 +22,7 @@ import {
 } from '@/core/domain/smart-brief-templates';
 import publicDemoShowcase from '@/db/public-demo-showcase.json';
 import {
+  calculateDisputeResolutionBreakdown,
   calculateEscrowFeeBreakdown,
   getTrustlessWorkViewerUrl,
   resolveConfiguredTramaPlatformFee,
@@ -232,6 +233,14 @@ function loadStaticShowcaseRows() {
       status: m.status as MilestoneRow['status'],
       approvedAt: m.approvedAt ? new Date(m.approvedAt) : null,
       releasedAt: m.releasedAt ? new Date(m.releasedAt) : null,
+      disputeReason: null,
+      disputedByAddress: null,
+      disputedAt: null,
+      resolutionReasonOffChain: null,
+      resolvedClientGrossUsdc: null,
+      resolvedProviderGrossUsdc: null,
+      resolvedClientNetUsdc: null,
+      resolvedProviderNetUsdc: null,
       createdAt: new Date(m.createdAt),
     })
   );
@@ -735,6 +744,14 @@ export class AgreementService {
           approvedAt: m.approvedAt?.toISOString() ?? null,
           releasedAt: m.releasedAt?.toISOString() ?? null,
           releasedNetAmountUsdc: m.releasedNetAmountUsdc,
+          disputeReason: m.disputeReason ?? null,
+          disputedByAddress: m.disputedByAddress ?? null,
+          disputedAt: m.disputedAt?.toISOString() ?? null,
+          resolutionReasonOffChain: m.resolutionReasonOffChain ?? null,
+          resolvedClientGrossUsdc: m.resolvedClientGrossUsdc ?? null,
+          resolvedProviderGrossUsdc: m.resolvedProviderGrossUsdc ?? null,
+          resolvedClientNetUsdc: m.resolvedClientNetUsdc ?? null,
+          resolvedProviderNetUsdc: m.resolvedProviderNetUsdc ?? null,
         };
       }),
       evidences: evidenceRows.map((ev) => ({
@@ -2297,16 +2314,23 @@ export class AgreementService {
       );
     }
 
+    const cleanDisputeReason = (
+      params.reason || 'Disputa formal en acuerdo TRAMA'
+    )
+      .trim()
+      .slice(0, 140);
+
     const prepared = await this.escrowPort.prepareDisputeMilestone({
       contractId: agreement.escrowContractId,
       signerAddress: params.actorAddress,
       milestoneIndex: params.milestoneIndex,
-      reason: params.reason || 'Disputa formal en acuerdo TRAMA',
+      reason: cleanDisputeReason,
       forceDirectSoroban: true,
     });
 
     return {
       ...prepared,
+      pendingDisputeReason: cleanDisputeReason,
       prepareToken: createPrepareOperationToken({
         slug: agreement.slug,
         actorAddress: params.actorAddress,
@@ -2325,6 +2349,7 @@ export class AgreementService {
     actorAddress: string;
     milestoneIndex: number;
     distributions: EscrowDistributionShare[];
+    resolutionReasonOffChain?: string | null;
   }) {
     const [agreement] = await db
       .select()
@@ -2345,13 +2370,21 @@ export class AgreementService {
 
     const effectiveResolver =
       agreement.arbiterAddress || agreement.escrowResolverAddress;
-    assertCanResolveDispute(
+    const targetM = assertCanResolveDispute(
       agreement,
       milestoneRows,
       params.milestoneIndex,
       params.actorAddress,
       effectiveResolver
     );
+
+    const breakdown = calculateDisputeResolutionBreakdown({
+      milestoneAmountUsdc: targetM.amountUsdc,
+      clientAddress: agreement.clientAddress,
+      providerAddress: agreement.providerAddress,
+      distributions: params.distributions,
+      platformFeeBps: agreement.platformFeeBps,
+    });
 
     if (!this.escrowPort.prepareResolveDispute) {
       throw new DomainRuleError(
@@ -2366,12 +2399,40 @@ export class AgreementService {
       disputeResolverAddress: params.actorAddress,
       protocolFeeAddress: agreement.escrowProtocolFeeAddress,
       milestoneIndices: [params.milestoneIndex],
-      distributions: params.distributions,
+      distributions: breakdown.canonicalDistributions,
       forceDirectSoroban: true,
     });
 
+    const cleanResolutionNote = params.resolutionReasonOffChain?.trim()
+      ? params.resolutionReasonOffChain.trim().slice(0, 600)
+      : null;
+
+    const pendingResolution = {
+      milestoneIndex: params.milestoneIndex,
+      clientGrossUsdc: breakdown.clientGrossUsdc,
+      providerGrossUsdc: breakdown.providerGrossUsdc,
+      clientNetUsdc: breakdown.clientNetUsdc,
+      providerNetUsdc: breakdown.providerNetUsdc,
+      totalProtocolFeeUsdc: breakdown.totalProtocolFeeUsdc,
+      totalPlatformFeeUsdc: breakdown.totalPlatformFeeUsdc,
+      resolutionReasonOffChain: cleanResolutionNote,
+    };
+    const resolutionBindingHash = `res:${crypto
+      .createHash('sha256')
+      .update(
+        JSON.stringify({
+          m: params.milestoneIndex,
+          cg: breakdown.clientGrossUsdc,
+          pg: breakdown.providerGrossUsdc,
+          note: cleanResolutionNote,
+        }),
+        'utf8'
+      )
+      .digest('base64url')}`;
+
     return {
       ...prepared,
+      pendingResolution,
       prepareToken: createPrepareOperationToken({
         slug: agreement.slug,
         actorAddress: params.actorAddress,
@@ -2380,7 +2441,7 @@ export class AgreementService {
         invocationTargetContractId:
           prepared.invocationTargetContractId || prepared.contractId,
         milestoneIndex: params.milestoneIndex,
-        evidenceCommitment: null,
+        evidenceCommitment: resolutionBindingHash,
       }),
     };
   }
@@ -2461,6 +2522,17 @@ export class AgreementService {
     adminAddress?: string;
     resolverAddress?: string;
     milestoneIndex?: number;
+    pendingDisputeReason?: string | null;
+    pendingResolution?: {
+      milestoneIndex: number;
+      clientGrossUsdc: string;
+      providerGrossUsdc: string;
+      clientNetUsdc: string;
+      providerNetUsdc: string;
+      totalProtocolFeeUsdc?: string;
+      totalPlatformFeeUsdc?: string;
+      resolutionReasonOffChain?: string | null;
+    };
     pendingEvidence?: {
       milestoneIndex: number;
       verificationMethod: string;
@@ -2522,8 +2594,24 @@ export class AgreementService {
         ? params.invocationTargetContractId?.trim() || expectedContractForToken
         : expectedContractForToken;
 
-    // SEC-02: Bind `/tx/submit` strictly to the server-prepared operation parameters & SHA-256 evidence commitment
+    // SEC-02: Bind `/tx/submit` strictly to the server-prepared operation parameters & SHA-256 evidence / resolution commitment
     if (params.requirePrepareToken || params.prepareToken) {
+      const expectedResolutionCommitment =
+        params.operationType === 'dispute_resolve' && params.pendingResolution
+          ? `res:${crypto
+              .createHash('sha256')
+              .update(
+                JSON.stringify({
+                  m: params.pendingResolution.milestoneIndex,
+                  cg: params.pendingResolution.clientGrossUsdc,
+                  pg: params.pendingResolution.providerGrossUsdc,
+                  note:
+                    params.pendingResolution.resolutionReasonOffChain ?? null,
+                }),
+                'utf8'
+              )
+              .digest('base64url')}`
+          : null;
       verifyPrepareOperationToken(params.prepareToken, {
         slug: agreement.slug,
         actorAddress: params.actorAddress,
@@ -2532,7 +2620,9 @@ export class AgreementService {
         invocationTargetContractId: expectedInvocationTargetForToken,
         milestoneIndex:
           params.milestoneIndex ?? params.pendingEvidence?.milestoneIndex ?? null,
-        evidenceCommitment: params.pendingEvidence?.sha256Commitment ?? null,
+        evidenceCommitment:
+          params.pendingEvidence?.sha256Commitment ??
+          expectedResolutionCommitment,
       });
     }
 
@@ -2870,15 +2960,23 @@ export class AgreementService {
         const targetM = milestoneRows.find(
           (m) => m.index === params.milestoneIndex
         );
+        const now = new Date();
         if (targetM) {
           await tx
             .update(milestones)
-            .set({ status: 'disputed' })
+            .set({
+              status: 'disputed',
+              disputeReason: params.pendingDisputeReason?.trim()
+                ? params.pendingDisputeReason.trim().slice(0, 140)
+                : targetM.disputeReason ?? 'Disputa formal en acuerdo TRAMA',
+              disputedByAddress: params.actorAddress,
+              disputedAt: now,
+            })
             .where(eq(milestones.id, targetM.id));
         }
         await tx
           .update(agreements)
-          .set({ status: 'disputed', updatedAt: new Date() })
+          .set({ status: 'disputed', updatedAt: now })
           .where(eq(agreements.id, agreement.id));
       } else if (
         params.operationType === 'dispute_resolve' &&
@@ -2890,11 +2988,23 @@ export class AgreementService {
         const now = new Date();
         if (targetM) {
           txAmountUsdc = targetM.amountUsdc;
+          const pr = params.pendingResolution;
           await tx
             .update(milestones)
             .set({
               status: 'resolved',
               releasedAt: now,
+              releasedNetAmountUsdc:
+                pr && Number(pr.providerNetUsdc) > 0
+                  ? pr.providerNetUsdc
+                  : targetM.releasedNetAmountUsdc,
+              resolutionReasonOffChain: pr?.resolutionReasonOffChain
+                ? pr.resolutionReasonOffChain.trim().slice(0, 600)
+                : targetM.resolutionReasonOffChain ?? null,
+              resolvedClientGrossUsdc: pr?.clientGrossUsdc ?? null,
+              resolvedProviderGrossUsdc: pr?.providerGrossUsdc ?? null,
+              resolvedClientNetUsdc: pr?.clientNetUsdc ?? null,
+              resolvedProviderNetUsdc: pr?.providerNetUsdc ?? null,
             })
             .where(eq(milestones.id, targetM.id));
         }
@@ -2919,10 +3029,17 @@ export class AgreementService {
         const otherRemainingDisputed = milestoneRows.some(
           (m) => m.index !== params.milestoneIndex && m.status === 'disputed'
         );
+        // Section 7 (BUG-FO-001): In 3+ milestone agreements, resolving an intermediate
+        // dispute MUST return the agreement to active execution (`milestone_1_released`)
+        // while keeping Pool C reserved so subsequent milestones continue without blocking!
         await tx
           .update(agreements)
           .set({
-            status: otherRemainingDisputed ? 'disputed' : 'dispute_resolved',
+            status: otherRemainingDisputed
+              ? 'disputed'
+              : otherRemainingUnsettled
+                ? 'milestone_1_released'
+                : 'dispute_resolved',
             updatedAt: now,
           })
           .where(eq(agreements.id, agreement.id));

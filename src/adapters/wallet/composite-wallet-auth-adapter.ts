@@ -18,6 +18,7 @@ import {
 import {
   TestnetSandboxWalletAdapter,
   testnetSandboxWalletAdapter,
+  type GuidedDemoRole,
   type StoredGuidedDemoSession,
 } from '@/adapters/wallet/testnet-sandbox-wallet-adapter';
 
@@ -50,7 +51,7 @@ export class CompositeWalletAuthAdapter implements WalletAuthPort {
   }
 
   async startGuidedDemo(options?: {
-    initialRole?: 'client' | 'provider';
+    initialRole?: GuidedDemoRole;
     templateId?: SmartBriefTemplateId;
     locale?: 'es' | 'en';
     isReset?: boolean;
@@ -62,7 +63,7 @@ export class CompositeWalletAuthAdapter implements WalletAuthPort {
     return this.sandboxAdapter.startGuidedDemo(options);
   }
 
-  async switchGuidedDemoRole(role: 'client' | 'provider'): Promise<WalletSession> {
+  async switchGuidedDemoRole(role: GuidedDemoRole): Promise<WalletSession> {
     return this.sandboxAdapter.switchRole(role);
   }
 
@@ -121,7 +122,9 @@ export class CompositeWalletAuthAdapter implements WalletAuthPort {
     if (
       activeSandbox &&
       (expectedAddress === activeSandbox.clientAddress ||
-        expectedAddress === activeSandbox.providerAddress)
+        expectedAddress === activeSandbox.providerAddress ||
+        (activeSandbox.arbitratorAddress &&
+          expectedAddress === activeSandbox.arbitratorAddress))
     ) {
       return this.sandboxAdapter.signTransaction(unsignedXdr, expectedAddress);
     }

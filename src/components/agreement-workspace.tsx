@@ -30,7 +30,16 @@ import {
   UserCheck,
   XCircle,
 } from 'lucide-react';
+import type { GuidedDemoRole } from '@/adapters/wallet/testnet-sandbox-wallet-adapter';
+import {
+  calculateDisputeResolutionBreakdown,
+  type DisputeResolutionBreakdown,
+} from '@/core/domain/fees';
 import type { SmartBriefTemplateId } from '@/core/domain/smart-brief-templates';
+import {
+  formatExactStroopsToUsdc,
+  parseUsdcToStroops,
+} from '@/core/domain/state-machine';
 import { WalletModalCancelledError } from '@/core/ports/wallet-auth-port';
 import {
   CURRENCY_METADATA,
@@ -117,6 +126,14 @@ interface AgreementViewPayload {
     approvedAt: string | null;
     releasedAt: string | null;
     releasedNetAmountUsdc: string | null;
+    disputeReason?: string | null;
+    disputedByAddress?: string | null;
+    disputedAt?: string | null;
+    resolutionReasonOffChain?: string | null;
+    resolvedClientGrossUsdc?: string | null;
+    resolvedProviderGrossUsdc?: string | null;
+    resolvedClientNetUsdc?: string | null;
+    resolvedProviderNetUsdc?: string | null;
   }>;
   evidences: Array<{
     id: string;
@@ -233,6 +250,16 @@ interface PreSignSummary {
   netReceiverUsdc: string | null;
   route: string;
   networkFee: string;
+  disputeResolutionDetails?: {
+    modeLabel: string;
+    clientGrossUsdc: string;
+    clientNetUsdc: string;
+    providerGrossUsdc: string;
+    providerNetUsdc: string;
+    totalProtocolFeeUsdc: string;
+    totalPlatformFeeUsdc: string;
+    offChainReasonPreview: string | null;
+  } | null;
 }
 
 function shortHash(value: string, start = 6, end = 6): string {
@@ -307,6 +334,23 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
   const [extReasonByIdx, setExtReasonByIdx] = useState<Record<number, string>>(
     {}
   );
+
+  // Arbitrator dispute resolution form state (indexed per milestone)
+  const [resolveModeByIdx, setResolveModeByIdx] = useState<
+    Record<number, 'refund_client' | 'pay_provider' | 'partial_split'>
+  >({});
+  const [resolveClientPctByIdx, setResolveClientPctByIdx] = useState<
+    Record<number, string>
+  >({});
+  const [resolveClientUsdcByIdx, setResolveClientUsdcByIdx] = useState<
+    Record<number, string>
+  >({});
+  const [resolveProviderUsdcByIdx, setResolveProviderUsdcByIdx] = useState<
+    Record<number, string>
+  >({});
+  const [resolveReasonByIdx, setResolveReasonByIdx] = useState<
+    Record<number, string>
+  >({});
 
   // Live On-Chain verification state
   const [liveOnChain, setLiveOnChain] = useState<LiveOnChainState | null>(null);
@@ -386,7 +430,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
     setTimeout(() => setCopiedLink(false), 2500);
   };
 
-  const handleGuidedDemoSwitchRole = async (nextRole: 'client' | 'provider') => {
+  const handleGuidedDemoSwitchRole = async (nextRole: GuidedDemoRole) => {
     setRawError(null);
     setSuccessMsg(null);
     try {
@@ -895,7 +939,8 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
             ? data?.agreement.totalAmountUsdc ?? null
             : milestoneIndex !== undefined &&
                 (prepBody.operationType === 'milestone_release' ||
-                  prepBody.operationType === 'milestone_approve_and_release')
+                  prepBody.operationType === 'milestone_approve_and_release' ||
+                  prepBody.operationType === 'dispute_resolve')
               ? data?.milestones.find((m) => m.index === milestoneIndex)
                   ?.amountUsdc ?? null
               : null;
@@ -907,6 +952,50 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                 ?.estimatedNetUsdc ?? null
             : null;
 
+        let disputeResolutionDetails: PreSignSummary['disputeResolutionDetails'] =
+          null;
+        if (
+          prepBody.operationType === 'dispute_resolve' &&
+          prepBody.pendingResolution
+        ) {
+          const pr = prepBody.pendingResolution as {
+            clientGrossUsdc: string;
+            clientNetUsdc: string;
+            providerGrossUsdc: string;
+            providerNetUsdc: string;
+            totalProtocolFeeUsdc?: string;
+            totalPlatformFeeUsdc?: string;
+            resolutionReasonOffChain?: string | null;
+          };
+          const cg = Number(pr.clientGrossUsdc || '0');
+          const pg = Number(pr.providerGrossUsdc || '0');
+          const modeLabel =
+            cg > 0 && pg === 0
+              ? t(
+                  'Opción A · Devolución total al contratante (100%)',
+                  'Option A · Full refund to client (100%)'
+                )
+              : pg > 0 && cg === 0
+                ? t(
+                    'Opción B · Pago total al prestador (100%)',
+                    'Option B · Full payout to provider (100%)'
+                  )
+                : t(
+                    'Opción C · Distribución parcial entre ambas partes',
+                    'Option C · Partial split between both parties'
+                  );
+          disputeResolutionDetails = {
+            modeLabel,
+            clientGrossUsdc: pr.clientGrossUsdc,
+            clientNetUsdc: pr.clientNetUsdc,
+            providerGrossUsdc: pr.providerGrossUsdc,
+            providerNetUsdc: pr.providerNetUsdc,
+            totalProtocolFeeUsdc: pr.totalProtocolFeeUsdc || '0.00',
+            totalPlatformFeeUsdc: pr.totalPlatformFeeUsdc || '0.00',
+            offChainReasonPreview: pr.resolutionReasonOffChain ?? null,
+          };
+        }
+
         const confirmed = await requestPreSignConfirmation({
           title: opLabels[prepBody.operationType] || prepBody.operationType,
           operationType: prepBody.operationType,
@@ -917,10 +1006,15 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                 'Passkey (Smart Account C...)'
               )
             : isSandboxSigner
-              ? t(
-                  'Cuenta aislada Demo Guiada (Testnet)',
-                  'Isolated Guided Demo Account (Testnet)'
-                )
+              ? session.walletName?.includes('Árbitro')
+                ? t(
+                    'Árbitro aislado Demo Guiada (dispute_resolver · Testnet)',
+                    'Isolated Guided Demo Arbitrator (dispute_resolver · Testnet)'
+                  )
+                : t(
+                    'Cuenta aislada Demo Guiada (Testnet)',
+                    'Isolated Guided Demo Account (Testnet)'
+                  )
               : t('Billetera Stellar (G...)', 'Stellar Wallet (G...)'),
           contractId: prepBody.contractId,
           amountUsdc: opAmount,
@@ -944,6 +1038,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                 'Cubierta por TRAMA si tu cuenta no tiene XLM, o pagada en XLM Testnet',
                 'Covered by TRAMA when account lacks XLM, or paid in Testnet XLM'
               ),
+          disputeResolutionDetails,
         });
         if (!confirmed) {
           throw new WalletModalCancelledError();
@@ -1005,6 +1100,8 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
               adminAddress: prepBody.adminAddress,
               resolverAddress: prepBody.resolverAddress,
               milestoneIndex,
+              pendingDisputeReason: prepBody.pendingDisputeReason,
+              pendingResolution: prepBody.pendingResolution,
               pendingEvidence: prepBody.pendingEvidence,
             }),
           }
@@ -1104,6 +1201,8 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
     Boolean(agreement.isSandbox) || activeGuidedDemo?.agreementSlug === slug;
   const isClientPending = agreement.clientAddress.startsWith('PENDING_CLIENT_');
   const isProviderInitiated = agreement.initiatorRole === 'provider';
+  const effectiveArbiterAddress =
+    agreement.arbiterAddress || agreement.escrowResolverAddress || null;
   const isClient =
     !isReadOnlyDemo &&
     !isClientPending &&
@@ -1112,6 +1211,15 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
     !isReadOnlyDemo &&
     Boolean(agreement.providerAddress) &&
     session?.address === agreement.providerAddress;
+  const isArbiter =
+    !isReadOnlyDemo &&
+    Boolean(effectiveArbiterAddress) &&
+    session?.address === effectiveArbiterAddress;
+  const isLegacyTwoRoleGuidedDemo = Boolean(
+    isGuidedDemoAgreement &&
+      activeGuidedDemo &&
+      !activeGuidedDemo.arbitratorAddress
+  );
 
   const totalMilestonesCount =
     guidance.totalMilestonesCount ?? milestones.length;
@@ -1167,12 +1275,14 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
   ];
 
   // Determine whether Guided Demo needs a role switch for the next step
-  const neededRoleForNextStep: 'client' | 'provider' | null =
+  const neededRoleForNextStep: GuidedDemoRole | null =
     guidance.responsibleRole === 'contratante'
       ? 'client'
       : guidance.responsibleRole === 'prestador'
         ? 'provider'
-        : null;
+        : guidance.responsibleRole === 'arbitro'
+          ? 'arbitrator'
+          : null;
 
   const anyPendingCheckinMilestone = milestones.find(
     (m) => m.verificationType === 'checkin_pin_qr' && m.status === 'pending'
@@ -1237,6 +1347,58 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                   </dd>
                 </div>
               )}
+              {preSign.disputeResolutionDetails && (
+                <div
+                  data-testid="presign-dispute-resolution-breakdown"
+                  className="space-y-1.5 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3 text-[11px]"
+                >
+                  <p className="font-bold text-[#92400E]">
+                    {preSign.disputeResolutionDetails.modeLabel}
+                  </p>
+                  <div className="flex justify-between gap-2 text-[#0F172A]">
+                    <span>
+                      {t('Destino Contratante (bruto → neto):', 'To Client (gross → net):')}
+                    </span>
+                    <span className="tabular-nums font-semibold">
+                      {preSign.disputeResolutionDetails.clientGrossUsdc} →{' '}
+                      <strong className="text-[#059669]">
+                        {preSign.disputeResolutionDetails.clientNetUsdc} USDC
+                      </strong>
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-2 text-[#0F172A]">
+                    <span>
+                      {t('Destino Prestador (bruto → neto):', 'To Provider (gross → net):')}
+                    </span>
+                    <span className="tabular-nums font-semibold">
+                      {preSign.disputeResolutionDetails.providerGrossUsdc} →{' '}
+                      <strong className="text-[#059669]">
+                        {preSign.disputeResolutionDetails.providerNetUsdc} USDC
+                      </strong>
+                    </span>
+                  </div>
+                  <div className="flex justify-between gap-2 text-[#64748B]">
+                    <span>
+                      {t(
+                        'Comisiones (0.3% Trustless Work · 0% TRAMA):',
+                        'Applicable fees (0.3% Trustless Work · 0% TRAMA):'
+                      )}
+                    </span>
+                    <span className="tabular-nums">
+                      {preSign.disputeResolutionDetails.totalProtocolFeeUsdc} USDC
+                    </span>
+                  </div>
+                  {preSign.disputeResolutionDetails.offChainReasonPreview && (
+                    <p className="border-t border-[#FDE68A] pt-1.5 text-[10px] text-[#78350F]">
+                      <strong>
+                        {t('Motivo (solo off-chain):', 'Rationale (off-chain only):')}
+                      </strong>{' '}
+                      {preSign.disputeResolutionDetails.offChainReasonPreview}
+                    </p>
+                  )}
+                </div>
+              )}
+
               <div className="flex justify-between gap-3">
                 <dt className="text-[#64748B]">{t('Firmante', 'Signer')}</dt>
                 <dd className="text-right font-medium text-[#0F172A]">
@@ -1279,6 +1441,18 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
               </p>
             )}
 
+            {preSign.operationType === 'dispute_resolve' && (
+              <p
+                data-testid="presign-dispute-resolve-warning"
+                className="mt-3 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] p-2.5 text-[11px] font-semibold text-[#92400E]"
+              >
+                {t(
+                  `Importante: Como árbitro autorizado (dispute_resolver), estás ejecutando resolve_dispute sobre el contrato inteligente oficial Trustless Work V2 para distribuir ${preSign.amountUsdc} USDC de prueba en Stellar Testnet.`,
+                  `Important: As the designated dispute_resolver, confirming executes resolve_dispute on the official Trustless Work V2 smart contract to distribute ${preSign.amountUsdc} test USDC on Stellar Testnet.`
+                )}
+              </p>
+            )}
+
             <p className="mt-3 rounded-lg bg-[#F8FAF9] p-2 text-[11px] text-[#475569]">
               {t(
                 'Red: Stellar Testnet · USDC de prueba sin valor real. TRAMA jamás puede mover fondos sin tu autorización.',
@@ -1307,28 +1481,30 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
         </div>
       )}
 
-      {/* P0 — Guided Evaluator Demo Coach & 1-Click Role Switcher Banner */}
+      {/* P0 — Guided Evaluator Demo Coach & 3-Role Switcher Banner (`Client / Provider / Arbitrator`) */}
       {isGuidedDemoAgreement && activeGuidedDemo && (
         <section
           data-testid="guided-demo-coach-bar"
           className="rounded-2xl border-2 border-[#F59E0B]/60 bg-[#FFFBEB] p-4 shadow-xs sm:p-5"
         >
-          <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
+          <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <span className="inline-flex items-center gap-1.5 rounded-full bg-[#D97706] px-2.5 py-0.5 text-[11px] font-bold text-white">
                   <Play className="h-3 w-3 shrink-0" />
                   {t(
-                    'DEMO GUIADA · STELLAR TESTNET (SIN DINERO REAL)',
-                    'GUIDED DEMO · STELLAR TESTNET (NO REAL MONEY)'
+                    'DEMO GUIADA · STELLAR TESTNET · SIN DINERO REAL',
+                    'GUIDED DEMO · STELLAR TESTNET · NO REAL MONEY'
                   )}
                 </span>
                 <span className="rounded-full border border-[#FDE68A] bg-white px-2.5 py-0.5 text-[11px] font-semibold text-[#92400E]">
                   {t('Rol activo:', 'Active role:')}{' '}
                   <strong>
                     {activeGuidedDemo.activeRole === 'client'
-                      ? t('Contratante', 'Contracting Client')
-                      : t('Prestador (Fotógrafo)', 'Service Provider')}
+                      ? t('Contratante', 'Client')
+                      : activeGuidedDemo.activeRole === 'provider'
+                        ? t('Prestador', 'Provider')
+                        : t('Árbitro (dispute_resolver)', 'Arbitrator (dispute_resolver)')}
                   </strong>
                 </span>
               </div>
@@ -1340,13 +1516,15 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                     <strong>
                       {t('Siguiente turno:', 'Next turn:')}{' '}
                       {neededRoleForNextStep === 'provider'
-                        ? t('Prestador', 'Service Provider')
-                        : t('Contratante', 'Contracting Client')}
+                        ? t('Prestador', 'Provider')
+                        : neededRoleForNextStep === 'arbitrator'
+                          ? t('Árbitro', 'Arbitrator')
+                          : t('Contratante', 'Client')}
                       .
                     </strong>{' '}
                     {t(
-                      'Pulsa el botón para alternar de rol en 1 clic y ejecutar la acción de la contraparte.',
-                      'Click the role switch button to act as the counterparty in 1 click.'
+                      'Selecciona ese rol en 1 clic para continuar el recorrido con su cuenta Testnet aislada.',
+                      'Select that role in 1 click to continue the flow using its isolated Testnet account.'
                     )}
                   </>
                 ) : (
@@ -1360,38 +1538,92 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                   </>
                 )}
               </p>
+
+              <p className="mt-1 text-[11px] text-[#92400E]/90">
+                {t(
+                  'Exclusivo de Demo Guiada: alternas entre 3 cuentas Testnet aisladas (Contratante, Prestador y Árbitro). En acuerdos reales cada participante firma con su propia cuenta.',
+                  'Guided Demo only: switch between 3 isolated Testnet accounts (Client, Provider, Arbitrator). In real agreements, each party authenticates independently.'
+                )}
+              </p>
+
+              {isLegacyTwoRoleGuidedDemo && (
+                <div
+                  data-testid="legacy-guided-demo-upgrade-notice"
+                  className="mt-2.5 rounded-xl border border-[#F59E0B] bg-white p-3 text-xs text-[#78350F]"
+                >
+                  <p className="font-bold text-[#92400E]">
+                    {t(
+                      'Sesión creada antes de incorporar el Árbitro aislado (BUG-FO-001)',
+                      'Session created prior to isolated Sandbox Arbitrator (BUG-FO-001)'
+                    )}
+                  </p>
+                  <p className="mt-0.5 leading-relaxed">
+                    {t(
+                      'Por seguridad, TRAMA no expone llaves compartidas ni altera el dispute_resolver de contratos ya desplegados. Pulsa "Reiniciar Demo" para liquidar de forma segura los fondos Testnet pendientes de este contrato e iniciar de inmediato una nueva Demo Guiada con los 3 roles aislados.',
+                      'For security, TRAMA never exposes shared keys or mutates dispute_resolver on deployed contracts. Click "Reset Demo" to safely settle remaining Testnet funds on this contract and start a fresh 3-role Guided Demo.'
+                    )}
+                  </p>
+                </div>
+              )}
             </div>
 
-            <div className="flex shrink-0 flex-wrap items-center gap-2">
-              <button
-                type="button"
-                disabled={Boolean(actionBusy)}
-                onClick={() =>
-                  void handleGuidedDemoSwitchRole(
-                    activeGuidedDemo.activeRole === 'client'
-                      ? 'provider'
-                      : 'client'
-                  )
-                }
-                data-testid="guided-demo-switch-role-btn"
-                className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-3.5 py-2 text-xs font-semibold transition ${
-                  neededRoleForNextStep &&
-                  neededRoleForNextStep !== activeGuidedDemo.activeRole
-                    ? 'bg-[#059669] text-white shadow-xs hover:bg-[#047857]'
-                    : 'bg-[#0F172A] text-white hover:bg-[#1E293B]'
-                }`}
+            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+              <div
+                role="group"
+                aria-label={t(
+                  'Selector de rol de Demo Guiada',
+                  'Guided Demo role switcher'
+                )}
+                className="inline-flex flex-wrap items-center gap-1 rounded-xl border border-[#FDE68A] bg-white p-1"
               >
-                <ArrowLeftRight className="h-3.5 w-3.5 shrink-0" />
-                {activeGuidedDemo.activeRole === 'client'
-                  ? t(
-                      'Cambiar a Prestador',
-                      'Switch to Provider'
-                    )
-                  : t(
-                      'Cambiar a Contratante',
-                      'Switch to Client'
-                    )}
-              </button>
+                {(
+                  [
+                    {
+                      id: 'client' as const,
+                      labelEs: 'Contratante',
+                      labelEn: 'Client',
+                    },
+                    {
+                      id: 'provider' as const,
+                      labelEs: 'Prestador',
+                      labelEn: 'Provider',
+                    },
+                    {
+                      id: 'arbitrator' as const,
+                      labelEs: 'Árbitro',
+                      labelEn: 'Arbitrator',
+                    },
+                  ]
+                ).map((r) => {
+                  const isActive = activeGuidedDemo.activeRole === r.id;
+                  const isRecommended =
+                    !isActive && neededRoleForNextStep === r.id;
+                  const isDisabled =
+                    Boolean(actionBusy) ||
+                    (r.id === 'arbitrator' && isLegacyTwoRoleGuidedDemo);
+                  return (
+                    <button
+                      key={r.id}
+                      type="button"
+                      disabled={isDisabled}
+                      onClick={() => void handleGuidedDemoSwitchRole(r.id)}
+                      data-testid={`guided-demo-role-${r.id}`}
+                      className={`inline-flex min-h-[38px] items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition sm:px-3 ${
+                        isActive
+                          ? 'bg-[#0F172A] text-white shadow-xs'
+                          : isRecommended
+                            ? 'bg-[#059669] text-white shadow-xs hover:bg-[#047857]'
+                            : 'text-[#475569] hover:bg-[#F8FAF9] disabled:opacity-40'
+                      }`}
+                    >
+                      {r.id === 'arbitrator' && (
+                        <Scale className="h-3.5 w-3.5 shrink-0" />
+                      )}
+                      {t(r.labelEs, r.labelEn)}
+                    </button>
+                  );
+                })}
+              </div>
 
               <button
                 type="button"
@@ -1433,6 +1665,12 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
           {isProvider && (
             <span className="rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1 text-xs font-semibold text-[#059669]">
               {t('Tu rol: Prestador', 'Your role: Provider')}
+            </span>
+          )}
+          {isArbiter && (
+            <span className="inline-flex items-center gap-1 rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-3 py-1 text-xs font-semibold text-[#92400E]">
+              <Scale className="h-3.5 w-3.5 shrink-0" />
+              {t('Tu rol: Árbitro', 'Your role: Arbitrator')}
             </span>
           )}
           <button
@@ -1853,8 +2091,11 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
         <div className="grid gap-6 lg:grid-cols-12">
           {/* Left 8 Cols: Primary Flow & Milestones */}
           <div className="min-w-0 space-y-5 lg:col-span-8">
-            {/* Testnet Quick Readiness Helper */}
-            {session && readiness && !readiness.hasUsdcTrustline && (
+            {/* Testnet Quick Readiness Helper (Client & Provider only; Arbitrator never holds USDC) */}
+            {!isArbiter &&
+              session &&
+              readiness &&
+              !readiness.hasUsdcTrustline && (
               <div className="rounded-2xl border border-[#FDE68A] bg-[#FFFBEB] p-5">
                 <p className="text-xs font-bold text-[#D97706]">
                   {t(
@@ -1982,6 +2223,42 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                     </strong>
                     {totalRefFormatted ? ` (${totalRefFormatted})` : ''}.
                   </p>
+
+                  {/* Section 13: Pre-funding arbiter authority & limitations transparency */}
+                  <div
+                    data-testid="prefunding-arbiter-disclosure"
+                    className="mt-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] p-3 text-xs text-[#475569]"
+                  >
+                    <p className="flex items-center gap-1.5 font-semibold text-[#0F172A]">
+                      <Scale className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
+                      {t(
+                        'Reglas de custodia y resolución de disputas antes de depositar:',
+                        'Escrow & dispute resolution rules before funding:'
+                      )}
+                    </p>
+                    <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[11px] leading-relaxed">
+                      <li>
+                        {t(
+                          `Responsable de resolver disputas (dispute_resolver): ${
+                            effectiveArbiterAddress
+                              ? shortHash(effectiveArbiterAddress, 8, 6)
+                              : 'Mediador oficial Testnet asignado al desplegar'
+                          }. Solo puede intervenir si contratante o prestador abren una disputa formal.`,
+                          `Designated dispute_resolver: ${
+                            effectiveArbiterAddress
+                              ? shortHash(effectiveArbiterAddress, 8, 6)
+                              : 'Official Testnet mediator assigned at deploy'
+                          }. Can act strictly if client or provider opens a formal dispute.`
+                        )}
+                      </li>
+                      <li>
+                        {t(
+                          'Limitación contractual: el vencimiento de una fecha no devuelve fondos automáticamente, y si el árbitro externo no estuviera disponible TRAMA no posee custodia ni puertas traseras para mover fondos.',
+                          'Contractual rule: past due dates never auto-refund funds, and if an external arbiter becomes unavailable TRAMA holds zero custody or backdoors to move locked funds.'
+                        )}
+                      </li>
+                    </ul>
+                  </div>
 
                   {isClient ? (
                     <div className="mt-4 flex flex-wrap items-center gap-3">
@@ -3027,14 +3304,785 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                       </div>
                     )}
 
-                  {m.status === 'disputed' && (
-                    <p className="mt-4 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3 text-xs font-semibold text-[#D97706]">
-                      {t(
-                        'Hito en disputa: solo la cuenta árbitro (dispute_resolver) puede resolver y distribuir estos fondos.',
-                        'Milestone in dispute: only the designated arbiter (dispute_resolver) can resolve and distribute these funds.'
+                  {m.status === 'resolved' && (
+                    <div
+                      data-testid={`resolved-milestone-summary-${m.index}`}
+                      className="mt-4 space-y-2 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-4 text-xs"
+                    >
+                      <p className="flex items-center gap-1.5 font-bold text-[#047857]">
+                        <Scale className="h-4 w-4 shrink-0" />
+                        {t(
+                          'Disputa resuelta on-chain · Fondos distribuidos',
+                          'Dispute resolved on-chain · Funds distributed'
+                        )}
+                      </p>
+                      {(m.resolvedClientNetUsdc || m.resolvedProviderNetUsdc) && (
+                        <div className="grid gap-2 rounded-lg border border-[#A7F3D0] bg-white p-2.5 sm:grid-cols-2">
+                          <div>
+                            <span className="text-[11px] text-[#64748B]">
+                              {t('Neto restituido al Contratante:', 'Net refunded to Client:')}
+                            </span>
+                            <p className="tabular-nums font-bold text-[#0F172A]">
+                              {m.resolvedClientNetUsdc || '0.00'} USDC
+                            </p>
+                          </div>
+                          <div>
+                            <span className="text-[11px] text-[#64748B]">
+                              {t('Neto pagado al Prestador:', 'Net paid to Provider:')}
+                            </span>
+                            <p className="tabular-nums font-bold text-[#059669]">
+                              {m.resolvedProviderNetUsdc || '0.00'} USDC
+                            </p>
+                          </div>
+                        </div>
                       )}
-                    </p>
+                      {m.resolutionReasonOffChain && (
+                        <p className="text-[11px] text-[#065F46]">
+                          <strong>
+                            {t('Fundamento (off-chain):', 'Resolution rationale (off-chain):')}
+                          </strong>{' '}
+                          {m.resolutionReasonOffChain}
+                        </p>
+                      )}
+                      {isGuidedDemoAgreement &&
+                        activeGuidedDemo &&
+                        activeGuidedDemo.activeRole === 'arbitrator' &&
+                        milestones.some(
+                          (other) =>
+                            other.status !== 'released' &&
+                            other.status !== 'resolved'
+                        ) && (
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <span className="text-[11px] font-semibold text-[#047857]">
+                              {t(
+                                'Continúa con los hitos restantes:',
+                                'Continue with remaining milestones:'
+                              )}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleGuidedDemoSwitchRole('client')
+                              }
+                              data-testid={`return-to-client-after-resolve-${m.index}`}
+                              className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-[#059669] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#047857]"
+                            >
+                              {t('Volver a Contratante', 'Return to Client')}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() =>
+                                void handleGuidedDemoSwitchRole('provider')
+                              }
+                              data-testid={`return-to-provider-after-resolve-${m.index}`}
+                              className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-[#059669] bg-white px-3 py-1.5 text-xs font-semibold text-[#059669] hover:bg-[#F8FAF9]"
+                            >
+                              {t('Volver a Prestador', 'Return to Provider')}
+                            </button>
+                          </div>
+                        )}
+                    </div>
                   )}
+
+                  {m.status === 'disputed' && !isArbiter && (
+                    <div
+                      data-testid={`disputed-milestone-callout-${m.index}`}
+                      className="mt-4 space-y-2.5 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-4 text-xs"
+                    >
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <p className="flex items-center gap-1.5 font-bold text-[#92400E]">
+                          <Scale className="h-4 w-4 shrink-0 text-[#D97706]" />
+                          {t(
+                            `Hito ${m.index + 1} en disputa · ${m.amountUsdc} USDC protegidos en custodia`,
+                            `Milestone ${m.index + 1} in dispute · ${m.amountUsdc} USDC protected in escrow`
+                          )}
+                        </p>
+                      </div>
+                      <p className="leading-relaxed text-[#78350F]">
+                        {t(
+                          'Mientras la disputa esté abierta, ni el contratante ni el prestador pueden liberar unilateralmente estos fondos. La distribución corresponde exclusivamente al árbitro designado en el contrato.',
+                          'While this dispute is active, neither the client nor the provider can unilaterally release these funds. Distribution authority belongs strictly to the contract’s designated arbitrator.'
+                        )}
+                      </p>
+                      {m.disputeReason && (
+                        <p className="rounded-lg border border-[#FDE68A] bg-white px-3 py-2 text-[11px] text-[#78350F]">
+                          <strong>
+                            {t('Motivo registrado:', 'Recorded reason:')}
+                          </strong>{' '}
+                          {m.disputeReason}
+                        </p>
+                      )}
+
+                      {isGuidedDemoAgreement && activeGuidedDemo ? (
+                        isLegacyTwoRoleGuidedDemo ? (
+                          <button
+                            type="button"
+                            disabled={Boolean(actionBusy)}
+                            onClick={() => void handleGuidedDemoReset()}
+                            data-testid={`reset-legacy-demo-btn-${m.index}`}
+                            className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#D97706] px-4 py-2 text-xs font-semibold text-white hover:bg-[#B45309]"
+                          >
+                            <RotateCcw className="h-4 w-4 shrink-0" />
+                            {t(
+                              'Reiniciar Demo con Árbitro habilitado',
+                              'Reset Demo with Arbitrator enabled'
+                            )}
+                          </button>
+                        ) : (
+                          <div className="pt-1">
+                            <button
+                              type="button"
+                              disabled={Boolean(actionBusy)}
+                              onClick={() =>
+                                void handleGuidedDemoSwitchRole('arbitrator')
+                              }
+                              data-testid={`resolve-as-arbitrator-cta-${m.index}`}
+                              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[#059669] px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-[#047857] sm:w-auto sm:text-sm"
+                            >
+                              <Scale className="h-4 w-4 shrink-0" />
+                              {t(
+                                'Resolver como árbitro',
+                                'Resolve as arbitrator'
+                              )}
+                            </button>
+                          </div>
+                        )
+                      ) : (
+                        <p className="text-[11px] font-semibold text-[#92400E]">
+                          {t(
+                            `Siguiente paso: conectar la cuenta árbitro designada (${
+                              effectiveArbiterAddress
+                                ? shortHash(effectiveArbiterAddress, 8, 6)
+                                : 'dispute_resolver'
+                            }) para evaluar las evidencias y firmar la distribución.`,
+                            `Next step: connect the designated arbitrator account (${
+                              effectiveArbiterAddress
+                                ? shortHash(effectiveArbiterAddress, 8, 6)
+                                : 'dispute_resolver'
+                            }) to review evidence and sign the distribution.`
+                          )}
+                        </p>
+                      )}
+                    </div>
+                  )}
+
+                  {m.status === 'disputed' &&
+                    isArbiter &&
+                    (() => {
+                      const milestoneTotalStroops = parseUsdcToStroops(
+                        m.amountUsdc
+                      );
+                      const activeMode =
+                        resolveModeByIdx[m.index] || 'partial_split';
+                      const defaultHalfClientStroops =
+                        milestoneTotalStroops / 2n;
+                      const defaultHalfProviderStroops =
+                        milestoneTotalStroops - defaultHalfClientStroops;
+
+                      let clientInputUsdc =
+                        resolveClientUsdcByIdx[m.index] ??
+                        (activeMode === 'refund_client'
+                          ? m.amountUsdc
+                          : activeMode === 'pay_provider'
+                            ? '0.00'
+                            : formatExactStroopsToUsdc(
+                                defaultHalfClientStroops
+                              ));
+                      let providerInputUsdc =
+                        resolveProviderUsdcByIdx[m.index] ??
+                        (activeMode === 'refund_client'
+                          ? '0.00'
+                          : activeMode === 'pay_provider'
+                            ? m.amountUsdc
+                            : formatExactStroopsToUsdc(
+                                defaultHalfProviderStroops
+                              ));
+
+                      if (activeMode === 'refund_client') {
+                        clientInputUsdc = m.amountUsdc;
+                        providerInputUsdc = '0.00';
+                      } else if (activeMode === 'pay_provider') {
+                        clientInputUsdc = '0.00';
+                        providerInputUsdc = m.amountUsdc;
+                      }
+
+                      const applyClientStroops = (
+                        nextClientStroops: bigint,
+                        nextMode:
+                          | 'refund_client'
+                          | 'pay_provider'
+                          | 'partial_split'
+                      ) => {
+                        const clamped =
+                          nextClientStroops < 0n
+                            ? 0n
+                            : nextClientStroops > milestoneTotalStroops
+                              ? milestoneTotalStroops
+                              : nextClientStroops;
+                        const comp = milestoneTotalStroops - clamped;
+                        const pctNum =
+                          Number((clamped * 10000n) / milestoneTotalStroops) /
+                          100;
+                        setResolveModeByIdx((prev) => ({
+                          ...prev,
+                          [m.index]: nextMode,
+                        }));
+                        setResolveClientPctByIdx((prev) => ({
+                          ...prev,
+                          [m.index]: String(pctNum),
+                        }));
+                        setResolveClientUsdcByIdx((prev) => ({
+                          ...prev,
+                          [m.index]:
+                            clamped === 0n
+                              ? '0.00'
+                              : formatExactStroopsToUsdc(clamped),
+                        }));
+                        setResolveProviderUsdcByIdx((prev) => ({
+                          ...prev,
+                          [m.index]:
+                            comp === 0n
+                              ? '0.00'
+                              : formatExactStroopsToUsdc(comp),
+                        }));
+                      };
+
+                      const candidateDistributions: Array<{
+                        recipientAddress: string;
+                        amountUsdc: string;
+                      }> = [];
+                      if (
+                        clientInputUsdc.trim() !== '' &&
+                        Number(clientInputUsdc) > 0
+                      ) {
+                        candidateDistributions.push({
+                          recipientAddress: agreement.clientAddress,
+                          amountUsdc: clientInputUsdc.trim(),
+                        });
+                      }
+                      if (
+                        agreement.providerAddress &&
+                        providerInputUsdc.trim() !== '' &&
+                        Number(providerInputUsdc) > 0
+                      ) {
+                        candidateDistributions.push({
+                          recipientAddress: agreement.providerAddress,
+                          amountUsdc: providerInputUsdc.trim(),
+                        });
+                      }
+
+                      let liveBreakdown: DisputeResolutionBreakdown | null =
+                        null;
+                      let breakdownValidationError: string | null = null;
+                      try {
+                        liveBreakdown = calculateDisputeResolutionBreakdown({
+                          milestoneAmountUsdc: m.amountUsdc,
+                          clientAddress: agreement.clientAddress,
+                          providerAddress: agreement.providerAddress,
+                          distributions: candidateDistributions,
+                          platformFeeBps: agreement.platformFeeBps ?? 0,
+                        });
+                      } catch (err) {
+                        breakdownValidationError =
+                          err instanceof Error
+                            ? err.message
+                            : t(
+                                'Verifica que los montos sumen exactamente el total en disputa.',
+                                'Ensure amounts sum to the exact disputed milestone balance.'
+                              );
+                      }
+
+                      const currentClientPct = liveBreakdown
+                        ? Math.round(
+                            Number(
+                              (liveBreakdown.clientGrossStroops * 10000n) /
+                                milestoneTotalStroops
+                            ) / 100
+                          )
+                        : Number(resolveClientPctByIdx[m.index] ?? '50') || 50;
+                      const currentProviderPct = Math.max(
+                        0,
+                        Math.round((100 - currentClientPct) * 100) / 100
+                      );
+
+                      const resolutionNote =
+                        resolveReasonByIdx[m.index] ??
+                        (locale === 'en'
+                          ? `Resolution determined after reviewing submitted Milestone ${m.index + 1} scope and evidence.`
+                          : `Resolución determinada tras revisar el alcance comprometido y las evidencias del Hito ${m.index + 1}.`);
+
+                      const otherMilestonesSummary = milestones
+                        .filter((other) => other.index !== m.index)
+                        .map((other) =>
+                          t(
+                            `Hito ${other.index + 1} (${other.amountUsdc} USDC): ${other.status}`,
+                            `Milestone ${other.index + 1} (${other.amountUsdc} USDC): ${other.status}`
+                          )
+                        )
+                        .join(' · ');
+
+                      return (
+                        <div
+                          data-testid={`arbitrator-resolution-panel-${m.index}`}
+                          className="mt-5 space-y-4 rounded-2xl border-2 border-[#059669]/40 bg-[#F8FAF9] p-4 sm:p-5"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#047857]">
+                              <Scale className="h-4 w-4 shrink-0" />
+                              {t(
+                                `Panel de Resolución de Disputa · Hito ${m.index + 1}`,
+                                `Dispute Resolution Panel · Milestone ${m.index + 1}`
+                              )}
+                            </p>
+                            <span className="tabular-nums rounded-full border border-[#A7F3D0] bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#059669]">
+                              {t('Monto protegido:', 'Protected balance:')}{' '}
+                              {m.amountUsdc} USDC
+                            </span>
+                          </div>
+
+                          {/* Context Summary: Agreement, Scope, Dispute Reason, Evidence, Parties & Other Milestones */}
+                          <div className="grid gap-2.5 rounded-xl border border-[#E2E8F0] bg-white p-3.5 text-xs sm:grid-cols-2">
+                            <div>
+                              <span className="text-[11px] font-semibold text-[#64748B]">
+                                {t('Acuerdo e hito en disputa:', 'Agreement & disputed milestone:')}
+                              </span>
+                              <p className="mt-0.5 font-semibold text-[#0F172A]">
+                                {agreement.title} ({agreement.engagementId})
+                              </p>
+                              <p className="text-[11px] text-[#475569]">
+                                {t(`Hito ${m.index + 1}:`, `Milestone ${m.index + 1}:`)}{' '}
+                                {m.title} — {m.description}
+                              </p>
+                            </div>
+                            <div>
+                              <span className="text-[11px] font-semibold text-[#64748B]">
+                                {t('Partes y estado de otros hitos:', 'Parties & remaining milestones:')}
+                              </span>
+                              <p className="mt-0.5 text-[11px] text-[#0F172A]">
+                                <strong>{t('Contratante:', 'Client:')}</strong>{' '}
+                                {agreement.clientLabel} (
+                                {shortHash(agreement.clientAddress, 6, 4)})
+                              </p>
+                              <p className="text-[11px] text-[#0F172A]">
+                                <strong>{t('Prestador:', 'Provider:')}</strong>{' '}
+                                {agreement.providerLabel} (
+                                {agreement.providerAddress
+                                  ? shortHash(agreement.providerAddress, 6, 4)
+                                  : '—'}
+                                )
+                              </p>
+                              {otherMilestonesSummary && (
+                                <p className="mt-1 text-[10px] text-[#64748B]">
+                                  {otherMilestonesSummary}
+                                </p>
+                              )}
+                            </div>
+                            <div className="sm:col-span-2 border-t border-[#F1F5F9] pt-2 text-[11px]">
+                              <p className="text-[#78350F]">
+                                <strong>
+                                  {t('Motivo de la disputa:', 'Dispute reason:')}
+                                </strong>{' '}
+                                {m.disputeReason ||
+                                  t(
+                                    'Disputa abierta formalmente en el contrato.',
+                                    'Formal dispute opened on-chain.'
+                                  )}
+                              </p>
+                              <p className="mt-0.5 text-[#475569]">
+                                <strong>
+                                  {t('Evidencia presentada:', 'Submitted evidence:')}
+                                </strong>{' '}
+                                {milestoneEvidence
+                                  ? `${milestoneEvidence.summary} (${milestoneEvidence.sha256Commitment})`
+                                  : t(
+                                      'Sin evidencia registrada en este hito antes de la disputa.',
+                                      'No deliverable evidence submitted prior to dispute.'
+                                    )}
+                              </p>
+                            </div>
+                          </div>
+
+                          {/* 3 Resolution Presets (`Option A`, `Option C 50/50`, `Option B`) */}
+                          <div>
+                            <p className="text-[11px] font-bold uppercase tracking-wider text-[#475569]">
+                              {t(
+                                '1. Selecciona la modalidad de distribución',
+                                '1. Choose distribution mode'
+                              )}
+                            </p>
+                            <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  applyClientStroops(
+                                    milestoneTotalStroops,
+                                    'refund_client'
+                                  )
+                                }
+                                data-testid={`preset-refund-client-${m.index}`}
+                                className={`min-h-[44px] rounded-xl border p-2.5 text-left text-xs transition ${
+                                  activeMode === 'refund_client'
+                                    ? 'border-[#059669] bg-[#ECFDF5] font-bold text-[#047857]'
+                                    : 'border-[#E2E8F0] bg-white font-semibold text-[#0F172A] hover:border-[#059669]'
+                                }`}
+                              >
+                                <span className="block">
+                                  {t(
+                                    'Opción A · Devolución total',
+                                    'Option A · Full refund'
+                                  )}
+                                </span>
+                                <span className="text-[11px] font-normal text-[#475569]">
+                                  100% {t('Contratante', 'Client')} ({m.amountUsdc}{' '}
+                                  USDC)
+                                </span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  applyClientStroops(
+                                    defaultHalfClientStroops,
+                                    'partial_split'
+                                  )
+                                }
+                                data-testid={`preset-split-5050-${m.index}`}
+                                className={`min-h-[44px] rounded-xl border p-2.5 text-left text-xs transition ${
+                                  activeMode === 'partial_split'
+                                    ? 'border-[#059669] bg-[#ECFDF5] font-bold text-[#047857]'
+                                    : 'border-[#E2E8F0] bg-white font-semibold text-[#0F172A] hover:border-[#059669]'
+                                }`}
+                              >
+                                <span className="block">
+                                  {t(
+                                    'Opción C · División parcial (50/50)',
+                                    'Option C · Partial split (50/50)'
+                                  )}
+                                </span>
+                                <span className="text-[11px] font-normal text-[#475569]">
+                                  {t(
+                                    'Porcentajes o montos editables',
+                                    'Editable % or exact USDC amounts'
+                                  )}
+                                </span>
+                              </button>
+
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  applyClientStroops(0n, 'pay_provider')
+                                }
+                                data-testid={`preset-pay-provider-${m.index}`}
+                                className={`min-h-[44px] rounded-xl border p-2.5 text-left text-xs transition ${
+                                  activeMode === 'pay_provider'
+                                    ? 'border-[#059669] bg-[#ECFDF5] font-bold text-[#047857]'
+                                    : 'border-[#E2E8F0] bg-white font-semibold text-[#0F172A] hover:border-[#059669]'
+                                }`}
+                              >
+                                <span className="block">
+                                  {t(
+                                    'Opción B · Pago total',
+                                    'Option B · Full payout'
+                                  )}
+                                </span>
+                                <span className="text-[11px] font-normal text-[#475569]">
+                                  100% {t('Prestador', 'Provider')} ({m.amountUsdc}{' '}
+                                  USDC)
+                                </span>
+                              </button>
+                            </div>
+                          </div>
+
+                          {/* Visual Distribution Bar + Slider + Editable % and Stroop-Exact USDC Inputs */}
+                          <div className="space-y-3 rounded-xl border border-[#E2E8F0] bg-white p-3.5">
+                            <div className="flex items-center justify-between text-[11px] font-semibold">
+                              <span className="text-[#0F172A]">
+                                {t('Contratante:', 'Client:')} {currentClientPct}%
+                              </span>
+                              <span className="text-[#059669]">
+                                {t('Prestador:', 'Provider:')}{' '}
+                                {currentProviderPct}%
+                              </span>
+                            </div>
+                            <div className="flex h-2.5 w-full overflow-hidden rounded-full bg-[#E2E8F0]">
+                              <div
+                                className="bg-[#0F172A] transition-all"
+                                style={{ width: `${currentClientPct}%` }}
+                              />
+                              <div
+                                className="bg-[#059669] transition-all"
+                                style={{ width: `${currentProviderPct}%` }}
+                              />
+                            </div>
+                            <input
+                              type="range"
+                              min={0}
+                              max={100}
+                              step={1}
+                              aria-label={t(
+                                'Porcentaje asignado al contratante',
+                                'Percentage allocated to client'
+                              )}
+                              value={Math.round(currentClientPct)}
+                              onChange={(e) => {
+                                const pct = Math.min(
+                                  100,
+                                  Math.max(0, Number(e.target.value) || 0)
+                                );
+                                const cStroops =
+                                  (milestoneTotalStroops * BigInt(pct)) / 100n;
+                                applyClientStroops(
+                                  cStroops,
+                                  pct === 100
+                                    ? 'refund_client'
+                                    : pct === 0
+                                      ? 'pay_provider'
+                                      : 'partial_split'
+                                );
+                              }}
+                              data-testid={`resolve-slider-${m.index}`}
+                              className="w-full accent-[#059669]"
+                            />
+
+                            <div className="grid gap-3 sm:grid-cols-2">
+                              <div>
+                                <label
+                                  htmlFor={`resolve-client-usdc-${m.index}`}
+                                  className="block text-[11px] font-semibold text-[#475569]"
+                                >
+                                  {t(
+                                    'Monto bruto al Contratante (USDC, hasta 7 decimales)',
+                                    'Gross USDC to Client (up to 7 decimals)'
+                                  )}
+                                </label>
+                                <input
+                                  id={`resolve-client-usdc-${m.index}`}
+                                  type="text"
+                                  inputMode="decimal"
+                                  value={clientInputUsdc}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    setResolveModeByIdx((prev) => ({
+                                      ...prev,
+                                      [m.index]: 'partial_split',
+                                    }));
+                                    setResolveClientUsdcByIdx((prev) => ({
+                                      ...prev,
+                                      [m.index]: val,
+                                    }));
+                                    try {
+                                      const cSt =
+                                        val.trim() === '0' ||
+                                        val.trim() === '0.00'
+                                          ? 0n
+                                          : parseUsdcToStroops(val);
+                                      if (cSt <= milestoneTotalStroops) {
+                                        const rem = milestoneTotalStroops - cSt;
+                                        setResolveProviderUsdcByIdx((prev) => ({
+                                          ...prev,
+                                          [m.index]:
+                                            rem === 0n
+                                              ? '0.00'
+                                              : formatExactStroopsToUsdc(rem),
+                                        }));
+                                      }
+                                    } catch {
+                                      // let live validation banner surface precision/sum errors
+                                    }
+                                  }}
+                                  data-testid={`input-resolve-client-usdc-${m.index}`}
+                                  className="tabular-nums mt-1 min-h-[40px] w-full rounded-lg border border-[#CBD5E1] bg-white px-3 text-xs font-semibold text-[#0F172A]"
+                                />
+                              </div>
+
+                              <div>
+                                <label
+                                  htmlFor={`resolve-provider-usdc-${m.index}`}
+                                  className="block text-[11px] font-semibold text-[#475569]"
+                                >
+                                  {t(
+                                    'Monto bruto al Prestador (USDC, hasta 7 decimales)',
+                                    'Gross USDC to Provider (up to 7 decimals)'
+                                  )}
+                                </label>
+                                <input
+                                  id={`resolve-provider-usdc-${m.index}`}
+                                  type="text"
+                                  inputMode="decimal"
+                                  value={providerInputUsdc}
+                                  onChange={(e) => {
+                                    const val = e.target.value;
+                                    setResolveModeByIdx((prev) => ({
+                                      ...prev,
+                                      [m.index]: 'partial_split',
+                                    }));
+                                    setResolveProviderUsdcByIdx((prev) => ({
+                                      ...prev,
+                                      [m.index]: val,
+                                    }));
+                                    try {
+                                      const pSt =
+                                        val.trim() === '0' ||
+                                        val.trim() === '0.00'
+                                          ? 0n
+                                          : parseUsdcToStroops(val);
+                                      if (pSt <= milestoneTotalStroops) {
+                                        const rem = milestoneTotalStroops - pSt;
+                                        setResolveClientUsdcByIdx((prev) => ({
+                                          ...prev,
+                                          [m.index]:
+                                            rem === 0n
+                                              ? '0.00'
+                                              : formatExactStroopsToUsdc(rem),
+                                        }));
+                                      }
+                                    } catch {
+                                      // let live validation banner surface precision/sum errors
+                                    }
+                                  }}
+                                  data-testid={`input-resolve-provider-usdc-${m.index}`}
+                                  className="tabular-nums mt-1 min-h-[40px] w-full rounded-lg border border-[#CBD5E1] bg-white px-3 text-xs font-semibold text-[#0F172A]"
+                                />
+                              </div>
+                            </div>
+
+                            {breakdownValidationError ? (
+                              <p
+                                role="alert"
+                                data-testid={`resolve-validation-error-${m.index}`}
+                                className="rounded-lg border border-red-200 bg-red-50 p-2.5 text-[11px] font-semibold text-red-700"
+                              >
+                                {breakdownValidationError}
+                              </p>
+                            ) : (
+                              liveBreakdown && (
+                                <div
+                                  data-testid={`resolve-net-preview-${m.index}`}
+                                  className="grid gap-2 rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-3 text-[11px] sm:grid-cols-3"
+                                >
+                                  <div>
+                                    <span className="text-[#475569]">
+                                      {t('Neto Contratante:', 'Net to Client:')}
+                                    </span>
+                                    <p className="tabular-nums font-bold text-[#0F172A]">
+                                      {liveBreakdown.clientNetUsdc} USDC
+                                    </p>
+                                  </div>
+                                  <div>
+                                    <span className="text-[#475569]">
+                                      {t('Neto Prestador:', 'Net to Provider:')}
+                                    </span>
+                                    <p className="tabular-nums font-bold text-[#059669]">
+                                      {liveBreakdown.providerNetUsdc} USDC
+                                    </p>
+                                  </div>
+                                  <div>
+                                    <span className="text-[#475569]">
+                                      {t(
+                                        'Comisión 0.3% TW · 0% TRAMA:',
+                                        '0.3% TW fee · 0% TRAMA:'
+                                      )}
+                                    </span>
+                                    <p className="tabular-nums font-semibold text-[#475569]">
+                                      {liveBreakdown.totalProtocolFeeUsdc} USDC
+                                    </p>
+                                  </div>
+                                </div>
+                              )
+                            )}
+                          </div>
+
+                          {/* Off-Chain Resolution Rationale + Explicit Off-Chain vs On-Chain Distinction */}
+                          <div className="space-y-2">
+                            <label
+                              htmlFor={`resolve-reason-${m.index}`}
+                              className="block text-[11px] font-bold text-[#0F172A]"
+                            >
+                              {t(
+                                '2. Fundamento de la resolución (almacenado solo off-chain)',
+                                '2. Resolution rationale (stored strictly off-chain)'
+                              )}
+                            </label>
+                            <textarea
+                              id={`resolve-reason-${m.index}`}
+                              rows={2}
+                              value={resolutionNote}
+                              onChange={(e) =>
+                                setResolveReasonByIdx((prev) => ({
+                                  ...prev,
+                                  [m.index]: e.target.value,
+                                }))
+                              }
+                              data-testid={`input-resolve-reason-${m.index}`}
+                              className="w-full rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-xs text-[#0F172A]"
+                            />
+                            <div className="grid gap-2 rounded-lg border border-[#E2E8F0] bg-white p-2.5 text-[10px] text-[#475569] sm:grid-cols-2">
+                              <div>
+                                <strong className="text-[#0F172A]">
+                                  {t(
+                                    'Privado off-chain (PostgreSQL):',
+                                    'Private off-chain (PostgreSQL):'
+                                  )}
+                                </strong>{' '}
+                                {t(
+                                  'Tu fundamento escrito jamás se publica en la blockchain pública (cero PII en Stellar).',
+                                  'Your written rationale is never published to the public blockchain (zero PII on Stellar).'
+                                )}
+                              </div>
+                              <div>
+                                <strong className="text-[#059669]">
+                                  {t(
+                                    'Verificable on-chain (Stellar Testnet):',
+                                    'Verifiable on-chain (Stellar Testnet):'
+                                  )}
+                                </strong>{' '}
+                                {t(
+                                  'Operación oficial resolve_dispute, firma del dispute_resolver y transferencia exacta de USDC.',
+                                  'Official resolve_dispute call, dispute_resolver signature, and exact USDC transfers.'
+                                )}
+                              </div>
+                            </div>
+                          </div>
+
+                          <button
+                            type="button"
+                            disabled={
+                              Boolean(actionBusy) ||
+                              !liveBreakdown ||
+                              Boolean(breakdownValidationError)
+                            }
+                            onClick={() => {
+                              if (!liveBreakdown) return;
+                              void executeSignedSorobanFlow(
+                                t(
+                                  `Ejecutando resolución arbitral sobre Hito ${m.index + 1} en Stellar Testnet...`,
+                                  `Executing arbitral resolution on Milestone ${m.index + 1} on Stellar Testnet...`
+                                ),
+                                t(
+                                  `Disputa del Hito ${m.index + 1} resuelta y fondos distribuidos on-chain en Stellar Testnet.`,
+                                  `Milestone ${m.index + 1} dispute resolved and funds distributed on-chain on Stellar Testnet.`
+                                ),
+                                {
+                                  action: 'dispute_resolve',
+                                  distributions:
+                                    liveBreakdown.canonicalDistributions,
+                                  resolutionReasonOffChain: resolutionNote,
+                                },
+                                m.index
+                              );
+                            }}
+                            data-testid={`confirm-resolve-dispute-${m.index}-btn`}
+                            className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-[#059669] px-5 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-[#047857] disabled:opacity-50 sm:text-sm"
+                          >
+                            <Scale className="h-4 w-4 shrink-0" />
+                            {t(
+                              `Revisar resumen y resolver disputa (${m.amountUsdc} USDC)`,
+                              `Review summary & resolve dispute (${m.amountUsdc} USDC)`
+                            )}
+                          </button>
+                        </div>
+                      );
+                    })()}
                 </div>
               );
             })}

@@ -1375,6 +1375,25 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
     milestoneIndices: number[];
     distributions: EscrowDistributionShare[];
   }): Promise<PreparedEscrowTx> {
+    // Section 9: Independent live Soroban RPC verification of authorized on-chain dispute_resolver
+    const rawEscrow = await this.readRawEscrowStruct(params.contractId);
+    const rawRoles = (rawEscrow.roles as Record<string, unknown>) || {};
+    const onChainResolvers = Array.isArray(rawRoles.dispute_resolvers)
+      ? (rawRoles.dispute_resolvers as unknown[]).map((r) => String(r))
+      : rawRoles.dispute_resolver
+        ? [String(rawRoles.dispute_resolver)]
+        : [];
+    if (
+      onChainResolvers.length > 0 &&
+      !onChainResolvers.includes(params.disputeResolverAddress)
+    ) {
+      throw new DomainRuleError(
+        'ONCHAIN_DISPUTE_RESOLVER_MISMATCH',
+        'Verificación on-chain rechazada: la cuenta solicitante no coincide con el dispute_resolver autorizado en el contrato Trustless Work V2.',
+        403
+      );
+    }
+
     const officialFeeAddr = resolveOfficialProtocolFeeAddress(
       params.protocolFeeAddress
     );

@@ -49,6 +49,7 @@ export async function POST(
       deliveryUrl?: string;
       deliverableCount?: number;
       disputeReason?: string;
+      resolutionReasonOffChain?: string;
       distributions?: Array<{ recipientAddress: string; amountUsdc: string }>;
     };
 
@@ -160,6 +161,7 @@ export async function POST(
         distributions: Array.isArray(body.distributions)
           ? body.distributions
           : [],
+        resolutionReasonOffChain: body.resolutionReasonOffChain,
       });
       return NextResponse.json(prepared);
     }

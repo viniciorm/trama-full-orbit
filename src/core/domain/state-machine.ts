@@ -50,6 +50,23 @@ export function isSmartAccountContractAddress(address: string): boolean {
 }
 
 export function parseUsdcToStroops(amountUsdc: string | number): bigint {
+  if (typeof amountUsdc === 'string') {
+    const trimmed = amountUsdc.trim();
+    if (/^\d+(?:\.\d{1,7})?$/.test(trimmed)) {
+      const [wholePart, fracPart = ''] = trimmed.split('.');
+      const stroopsBig =
+        BigInt(wholePart) * 10_000_000n +
+        BigInt(fracPart.padEnd(7, '0'));
+      if (stroopsBig <= 0n) {
+        throw new DomainRuleError(
+          'INVALID_AMOUNT',
+          'El monto en USDC debe ser mayor que cero.',
+          400
+        );
+      }
+      return stroopsBig;
+    }
+  }
   const num = typeof amountUsdc === 'number' ? amountUsdc : Number(amountUsdc);
   if (!Number.isFinite(num) || num <= 0) {
     throw new DomainRuleError(
@@ -73,6 +90,20 @@ export function formatStroopsToUsdc(stroops: bigint): string {
     return `${whole}.${fracStr.padEnd(2, '0')}`;
   }
   return `${whole}.${fracStr.slice(0, 4)}`;
+}
+
+/**
+ * Lossless 7-decimal stroop formatter (`1` stroop = `"0.0000001"` USDC, minimum 2 decimals).
+ */
+export function formatExactStroopsToUsdc(stroops: bigint): string {
+  const safe = stroops < 0n ? 0n : stroops;
+  const whole = safe / 10_000_000n;
+  const frac = safe % 10_000_000n;
+  const fracStr = frac.toString().padStart(7, '0').replace(/0+$/, '');
+  if (fracStr.length <= 2) {
+    return `${whole}.${fracStr.padEnd(2, '0')}`;
+  }
+  return `${whole}.${fracStr}`;
 }
 
 /**
@@ -233,6 +264,13 @@ export function assertCanApproveMilestone(
       409
     );
   }
+  if (target.status === 'disputed' || target.status === 'resolved') {
+    throw new DomainRuleError(
+      'MILESTONE_IN_DISPUTE_OR_RESOLVED',
+      'Este hito se encuentra en disputa o ya fue resuelto por el árbitro.',
+      409
+    );
+  }
   if (target.status === 'approved' || target.status === 'released') {
     throw new DomainRuleError(
       'MILESTONE_ALREADY_APPROVED',
@@ -283,6 +321,13 @@ export function assertCanApproveAndReleaseMilestone(
   const target = milestones.find((m) => m.index === milestoneIndex);
   if (!target) {
     throw new DomainRuleError('MILESTONE_NOT_FOUND', 'El hito indicado no existe.', 404);
+  }
+  if (target.status === 'disputed' || target.status === 'resolved') {
+    throw new DomainRuleError(
+      'MILESTONE_IN_DISPUTE_OR_RESOLVED',
+      'Este hito se encuentra en disputa o ya fue resuelto por el árbitro.',
+      409
+    );
   }
   if (target.status === 'released') {
     throw new DomainRuleError(
@@ -496,9 +541,7 @@ export function computeAgreementGuidance(
   );
 
   const inCustodyStroops =
-    agreement.status === 'dispute_resolved' ||
-    agreement.status === 'completed' ||
-    agreement.status === 'cancelled'
+    agreement.status === 'completed' || agreement.status === 'cancelled'
       ? 0n
       : isFundedOrLater
         ? totalStroops - settledStroops
@@ -515,7 +558,7 @@ export function computeAgreementGuidance(
   let responsibleRole: 'contratante' | 'prestador' | 'arbitro' | 'ninguno' =
     'ninguno';
 
-  if (agreement.status === 'disputed' || sorted.some((m) => m.status === 'disputed')) {
+  if (sorted.some((m) => m.status === 'disputed') || (agreement.status === 'disputed' && sorted.some((m) => m.status !== 'released' && m.status !== 'resolved'))) {
     nextStepTitle = 'Disputa activa · Pendiente de resolución del árbitro';
     nextStepDescription =
       'Los fondos no liberados permanecen protegidos en el contrato Trustless Work V2 hasta que el árbitro (dispute_resolver) firme la distribución.';
@@ -523,13 +566,16 @@ export function computeAgreementGuidance(
     nextStepDescriptionEn =
       'Unreleased funds remain protected in the official Trustless Work V2 escrow until the designated arbiter (dispute_resolver) signs the distribution.';
     responsibleRole = 'arbitro';
-  } else if (agreement.status === 'dispute_resolved') {
-    nextStepTitle = 'Disputa resuelta y fondos distribuidos';
+  } else if (
+    agreement.status === 'dispute_resolved' &&
+    sorted.every((m) => m.status === 'released' || m.status === 'resolved')
+  ) {
+    nextStepTitle = 'Disputa resuelta y acuerdo finalizado';
     nextStepDescription =
-      'El árbitro distribuyó el saldo en custodia conforme a la resolución registrada on-chain.';
-    nextStepTitleEn = 'Dispute resolved & funds distributed';
+      'El árbitro distribuyó los fondos del hito en disputa y todos los hitos del acuerdo han quedado liquidados on-chain.';
+    nextStepTitleEn = 'Dispute resolved & agreement settled';
     nextStepDescriptionEn =
-      'The arbiter distributed the remaining escrow balance according to the on-chain resolution.';
+      'The arbiter distributed the disputed milestone funds and all milestones in this agreement are now settled on-chain.';
     responsibleRole = 'ninguno';
   } else if (agreement.status === 'cancelled') {
     nextStepTitle = agreement.escrowContractId

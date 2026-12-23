@@ -9,12 +9,15 @@ import type {
 const SANDBOX_STORAGE_KEY = 'trama:guided-demo-session:v1';
 const TESTNET_PASSPHRASE = 'Test SDF Network ; September 2015';
 
+export type GuidedDemoRole = 'client' | 'provider' | 'arbitrator';
+
 export interface StoredGuidedDemoSession {
   sandboxSessionId: string;
   sandboxToken: string;
-  activeRole: 'client' | 'provider';
+  activeRole: GuidedDemoRole;
   clientAddress: string;
   providerAddress: string;
+  arbitratorAddress?: string | null;
   agreementSlug: string;
   organizerAccessToken: string | null;
   templateId: SmartBriefTemplateId;
@@ -61,13 +64,21 @@ function writeStoredSandbox(state: StoredGuidedDemoSession | null): void {
 
 function toWalletSession(stored: StoredGuidedDemoSession): WalletSession {
   const isClient = stored.activeRole === 'client';
+  const isArbitrator =
+    stored.activeRole === 'arbitrator' && Boolean(stored.arbitratorAddress);
   return {
-    address: isClient ? stored.clientAddress : stored.providerAddress,
+    address: isArbitrator
+      ? stored.arbitratorAddress!
+      : isClient
+        ? stored.clientAddress
+        : stored.providerAddress,
     accountType: 'classic_g',
     providerKind: 'testnet_judge_sandbox',
-    walletName: isClient
-      ? 'Demo Guiada · Contratante (Testnet)'
-      : 'Demo Guiada · Prestador (Testnet)',
+    walletName: isArbitrator
+      ? 'Demo Guiada · Árbitro (Testnet)'
+      : isClient
+        ? 'Demo Guiada · Contratante (Testnet)'
+        : 'Demo Guiada · Prestador (Testnet)',
     isDeployedOnChain: true,
     networkPassphrase: TESTNET_PASSPHRASE,
   };
@@ -86,7 +97,7 @@ export class TestnetSandboxWalletAdapter implements WalletAuthPort {
   }
 
   async startGuidedDemo(options?: {
-    initialRole?: 'client' | 'provider';
+    initialRole?: GuidedDemoRole;
     templateId?: SmartBriefTemplateId;
     locale?: 'es' | 'en';
     isReset?: boolean;
@@ -118,9 +129,15 @@ export class TestnetSandboxWalletAdapter implements WalletAuthPort {
     const stored: StoredGuidedDemoSession = {
       sandboxSessionId: body.sandboxSessionId,
       sandboxToken: body.sandboxToken,
-      activeRole: body.activeRole === 'provider' ? 'provider' : 'client',
+      activeRole:
+        body.activeRole === 'provider'
+          ? 'provider'
+          : body.activeRole === 'arbitrator'
+            ? 'arbitrator'
+            : 'client',
       clientAddress: body.clientAddress,
       providerAddress: body.providerAddress,
+      arbitratorAddress: body.arbitratorAddress ?? null,
       agreementSlug: body.agreementSlug,
       organizerAccessToken: body.organizerAccessToken ?? null,
       templateId: body.templateId || 'event_photography',
@@ -147,10 +164,15 @@ export class TestnetSandboxWalletAdapter implements WalletAuthPort {
     };
   }
 
-  async switchRole(role: 'client' | 'provider'): Promise<WalletSession> {
+  async switchRole(role: GuidedDemoRole): Promise<WalletSession> {
     const stored = readStoredSandbox();
     if (!stored) {
       throw new Error('No hay una sesión activa de demostración guiada.');
+    }
+    if (role === 'arbitrator' && !stored.arbitratorAddress) {
+      throw new Error(
+        'Esta sesión de Demo Guiada se creó antes de habilitar el árbitro aislado por sesión (BUG-FO-001). Pulsa "Reiniciar Demo" para abrir una nueva sesión con los 3 roles aislados (Contratante, Prestador y Árbitro).'
+      );
     }
     const next: StoredGuidedDemoSession = {
       ...stored,
@@ -189,12 +211,15 @@ export class TestnetSandboxWalletAdapter implements WalletAuthPort {
       );
     }
 
-    const role: 'client' | 'provider' | null =
+    const role: GuidedDemoRole | null =
       expectedAddress === stored.clientAddress
         ? 'client'
         : expectedAddress === stored.providerAddress
           ? 'provider'
-          : null;
+          : stored.arbitratorAddress &&
+              expectedAddress === stored.arbitratorAddress
+            ? 'arbitrator'
+            : null;
 
     if (!role) {
       throw new Error(

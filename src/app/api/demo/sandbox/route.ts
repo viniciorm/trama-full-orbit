@@ -3,6 +3,7 @@ import {
   cleanupExpiredOrResetSandboxSessions,
   signGuidedDemoTestnetTx,
   startOrResetGuidedDemoSession,
+  type GuidedDemoRole,
 } from '@/adapters/stellar/demo-sandbox-service';
 import {
   SMART_BRIEF_TEMPLATE_IDS,
@@ -24,14 +25,14 @@ export async function POST(request: NextRequest) {
     assertMaxPayloadBytes(rawBody, 49_152);
     const body = JSON.parse(rawBody) as {
       action: 'start' | 'reset' | 'sign_testnet_tx' | 'reconcile_expired';
-      initialRole?: 'client' | 'provider';
+      initialRole?: GuidedDemoRole;
       templateId?: string;
       locale?: 'es' | 'en';
       previousSandboxSessionId?: string;
       previousSandboxToken?: string;
       sandboxSessionId?: string;
       sandboxToken?: string;
-      role?: 'client' | 'provider';
+      role?: GuidedDemoRole;
       unsignedXdr?: string;
       maxFundedAutoSettlements?: number;
     };
@@ -58,7 +59,12 @@ export async function POST(request: NextRequest) {
           'Se alcanzó el límite temporal de creación de sesiones de demo guiada desde tu conexión. Espera unos minutos antes de reiniciar otra sesión.',
       });
 
-      const initialRole = body.initialRole === 'provider' ? 'provider' : 'client';
+      const initialRole: GuidedDemoRole =
+        body.initialRole === 'provider'
+          ? 'provider'
+          : body.initialRole === 'arbitrator'
+            ? 'arbitrator'
+            : 'client';
       const templateId: SmartBriefTemplateId =
         body.templateId &&
         (SMART_BRIEF_TEMPLATE_IDS as readonly string[]).includes(body.templateId)
@@ -87,7 +93,9 @@ export async function POST(request: NextRequest) {
       if (
         !body.sandboxSessionId ||
         !body.sandboxToken ||
-        (body.role !== 'client' && body.role !== 'provider') ||
+        (body.role !== 'client' &&
+          body.role !== 'provider' &&
+          body.role !== 'arbitrator') ||
         !body.unsignedXdr
       ) {
         throw new DomainRuleError(

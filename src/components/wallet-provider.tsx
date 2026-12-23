@@ -27,7 +27,10 @@ import {
   type WebAuthnOffChainProof,
 } from '@/core/ports/wallet-auth-port';
 import { compositeWalletAuthAdapter } from '@/adapters/wallet/composite-wallet-auth-adapter';
-import type { StoredGuidedDemoSession } from '@/adapters/wallet/testnet-sandbox-wallet-adapter';
+import type {
+  GuidedDemoRole,
+  StoredGuidedDemoSession,
+} from '@/adapters/wallet/testnet-sandbox-wallet-adapter';
 import { useTramaI18n } from '@/lib/i18n';
 
 export interface AccountReadiness {
@@ -54,11 +57,11 @@ interface WalletContextValue {
   }) => Promise<WalletSession>;
   connectClassicWallet: () => Promise<WalletSession>;
   startGuidedDemo: (options?: {
-    initialRole?: 'client' | 'provider';
+    initialRole?: GuidedDemoRole;
     templateId?: SmartBriefTemplateId;
     isReset?: boolean;
   }) => Promise<StoredGuidedDemoSession>;
-  switchGuidedDemoRole: (role: 'client' | 'provider') => Promise<WalletSession>;
+  switchGuidedDemoRole: (role: GuidedDemoRole) => Promise<WalletSession>;
   openSecurityModal: () => void;
   disconnect: () => Promise<void>;
   refreshReadiness: (addr?: string) => Promise<void>;
@@ -280,7 +283,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
   const startGuidedDemo = useCallback(
     async (options?: {
-      initialRole?: 'client' | 'provider';
+      initialRole?: GuidedDemoRole;
       templateId?: SmartBriefTemplateId;
       isReset?: boolean;
     }) => {
@@ -309,7 +312,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   );
 
   const switchGuidedDemoRole = useCallback(
-    async (role: 'client' | 'provider') => {
+    async (role: GuidedDemoRole) => {
       const nextSession =
         await compositeWalletAuthAdapter.switchGuidedDemoRole(role);
       setSession(nextSession);

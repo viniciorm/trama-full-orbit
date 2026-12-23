@@ -44,9 +44,11 @@ function getSandboxHkdfMasterSecret(): Buffer {
     .digest();
 }
 
-function deriveIsolatedSandboxKeypair(
+export type GuidedDemoRole = 'client' | 'provider' | 'arbitrator';
+
+export function deriveIsolatedSandboxKeypair(
   sandboxSessionId: string,
-  role: 'client' | 'provider'
+  role: GuidedDemoRole
 ): StellarSdk.Keypair {
   assertTestnetOnlyEnvironment();
   const master = getSandboxHkdfMasterSecret();
@@ -64,22 +66,27 @@ function hashSandboxToken(token: string): string {
   return crypto.createHash('sha256').update(token, 'utf8').digest('hex');
 }
 
-async function provisionIsolatedSandboxTestnetPair(params: {
+async function provisionIsolatedSandboxTestnetTrio(params: {
   clientKp: StellarSdk.Keypair;
   providerKp: StellarSdk.Keypair;
+  arbitratorKp: StellarSdk.Keypair;
 }): Promise<void> {
   assertTestnetOnlyEnvironment();
   const clientPub = params.clientKp.publicKey();
   const providerPub = params.providerKp.publicKey();
+  const arbitratorPub = params.arbitratorKp.publicKey();
 
-  const [fbClient, fbProvider] = await Promise.all([
+  const [fbClient, fbProvider, fbArbitrator] = await Promise.all([
     fetch(`https://friendbot.stellar.org?addr=${encodeURIComponent(clientPub)}`),
     fetch(
       `https://friendbot.stellar.org?addr=${encodeURIComponent(providerPub)}`
     ),
+    fetch(
+      `https://friendbot.stellar.org?addr=${encodeURIComponent(arbitratorPub)}`
+    ),
   ]);
 
-  if (!fbClient.ok || !fbProvider.ok) {
+  if (!fbClient.ok || !fbProvider.ok || !fbArbitrator.ok) {
     throw new DomainRuleError(
       'FRIENDBOT_UNAVAILABLE',
       'Friendbot de Stellar Testnet no pudo inicializar las cuentas aisladas de demostración. Intenta nuevamente en unos segundos.',
@@ -133,9 +140,10 @@ async function provisionIsolatedSandboxTestnetPair(params: {
 export interface GuidedDemoSessionPayload {
   sandboxSessionId: string;
   sandboxToken: string;
-  activeRole: 'client' | 'provider';
+  activeRole: GuidedDemoRole;
   clientAddress: string;
   providerAddress: string;
+  arbitratorAddress: string;
   agreementSlug: string;
   organizerAccessToken: string | null;
   templateId: SmartBriefTemplateId;
@@ -175,11 +183,6 @@ export async function settleAbandonedFundedSandboxEscrow(params: {
 }): Promise<boolean> {
   assertTestnetOnlyEnvironment();
 
-  const resolverSecret = process.env.TRAMA_TESTNET_RESOLVER_SECRET?.trim();
-  if (!resolverSecret) {
-    return false;
-  }
-
   const [agreement] = await db
     .select()
     .from(agreements)
@@ -195,10 +198,26 @@ export async function settleAbandonedFundedSandboxEscrow(params: {
     return true;
   }
 
-  const resolverKp = StellarSdk.Keypair.fromSecret(resolverSecret);
+  const sessionArbitratorKp = deriveIsolatedSandboxKeypair(
+    params.sandboxSessionId,
+    'arbitrator'
+  );
   const effectiveResolver =
     agreement.arbiterAddress || agreement.escrowResolverAddress;
-  if (effectiveResolver && effectiveResolver !== resolverKp.publicKey()) {
+
+  let resolverKp: StellarSdk.Keypair | null = null;
+  if (effectiveResolver === sessionArbitratorKp.publicKey()) {
+    resolverKp = sessionArbitratorKp;
+  } else {
+    const legacyResolverSecret = process.env.TRAMA_TESTNET_RESOLVER_SECRET?.trim();
+    if (legacyResolverSecret) {
+      const candidate = StellarSdk.Keypair.fromSecret(legacyResolverSecret);
+      if (!effectiveResolver || effectiveResolver === candidate.publicKey()) {
+        resolverKp = candidate;
+      }
+    }
+  }
+  if (!resolverKp) {
     return false;
   }
 
@@ -245,6 +264,7 @@ export async function settleAbandonedFundedSandboxEscrow(params: {
         operationType: 'milestone_dispute',
         prepareToken: prepDispute.prepareToken,
         milestoneIndex: m.index,
+        pendingDisputeReason: prepDispute.pendingDisputeReason,
       });
     }
 
@@ -258,6 +278,8 @@ export async function settleAbandonedFundedSandboxEscrow(params: {
           amountUsdc: m.amountUsdc,
         },
       ],
+      resolutionReasonOffChain:
+        'Liquidación automática de sesión Demo Guiada expirada o reiniciada en Stellar Testnet (devolución 100% a cuenta contratante de demo).',
     });
     if (!prepResolve.unsignedXdr) {
       return false;
@@ -275,6 +297,7 @@ export async function settleAbandonedFundedSandboxEscrow(params: {
       operationType: 'dispute_resolve',
       prepareToken: prepResolve.prepareToken,
       milestoneIndex: m.index,
+      pendingResolution: prepResolve.pendingResolution,
     });
   }
 
@@ -496,7 +519,7 @@ export async function cleanupExpiredOrResetSandboxSessions(options?: {
 }
 
 export async function startOrResetGuidedDemoSession(params: {
-  initialRole: 'client' | 'provider';
+  initialRole: GuidedDemoRole;
   templateId?: SmartBriefTemplateId;
   locale?: 'es' | 'en';
   clientIp?: string | null;
@@ -527,8 +550,16 @@ export async function startOrResetGuidedDemoSession(params: {
 
   const clientKp = deriveIsolatedSandboxKeypair(sandboxSessionId, 'client');
   const providerKp = deriveIsolatedSandboxKeypair(sandboxSessionId, 'provider');
+  const arbitratorKp = deriveIsolatedSandboxKeypair(
+    sandboxSessionId,
+    'arbitrator'
+  );
 
-  await provisionIsolatedSandboxTestnetPair({ clientKp, providerKp });
+  await provisionIsolatedSandboxTestnetTrio({
+    clientKp,
+    providerKp,
+    arbitratorKp,
+  });
 
   const template = getSmartBriefTemplate(
     params.templateId || 'event_photography'
@@ -550,6 +581,7 @@ export async function startOrResetGuidedDemoSession(params: {
     isSandbox: true,
     initiatorRole: 'client',
     initiatorAddress: clientKp.publicKey(),
+    arbiterAddress: arbitratorKp.publicKey(),
     title:
       lang === 'en'
         ? `[Guided Demo] ${template.defaultTitle.en}`
@@ -583,6 +615,7 @@ export async function startOrResetGuidedDemoSession(params: {
     templateId: template.id,
     clientAddress: clientKp.publicKey(),
     providerAddress: providerKp.publicKey(),
+    arbitratorAddress: arbitratorKp.publicKey(),
     agreementSlug: created.agreement.slug,
     clientIpSubnet: extractIpSubnetPrefix(params.clientIp),
     opsExecuted: 0,
@@ -595,6 +628,7 @@ export async function startOrResetGuidedDemoSession(params: {
     activeRole: params.initialRole,
     clientAddress: clientKp.publicKey(),
     providerAddress: providerKp.publicKey(),
+    arbitratorAddress: arbitratorKp.publicKey(),
     agreementSlug: created.agreement.slug,
     organizerAccessToken: created.organizerAccessToken ?? null,
     templateId: template.id,
@@ -605,7 +639,7 @@ export async function startOrResetGuidedDemoSession(params: {
 export async function signGuidedDemoTestnetTx(params: {
   sandboxSessionId: string;
   sandboxToken: string;
-  role: 'client' | 'provider';
+  role: GuidedDemoRole;
   unsignedXdr: string;
 }): Promise<{ signedXdr: string }> {
   assertTestnetOnlyEnvironment();
@@ -678,8 +712,32 @@ export async function signGuidedDemoTestnetTx(params: {
     );
   }
 
+  if (params.role === 'arbitrator' && !session.arbitratorAddress) {
+    throw new DomainRuleError(
+      'LEGACY_SANDBOX_NO_ISOLATED_ARBITRATOR',
+      'Esta sesión de Demo Guiada fue iniciada antes de habilitar el árbitro aislado por sesión (BUG-FO-001). Por seguridad no se otorga acceso a llaves compartidas de mediación: pulsa "Reiniciar Demo" para liquidar este contrato de prueba e iniciar una nueva Demo Guiada con Árbitro aislado.',
+      409
+    );
+  }
+
   const expectedSigner =
-    params.role === 'client' ? session.clientAddress : session.providerAddress;
+    params.role === 'client'
+      ? session.clientAddress
+      : params.role === 'provider'
+        ? session.providerAddress
+        : session.arbitratorAddress!;
+
+  if (params.role === 'arbitrator') {
+    const designatedArbiter =
+      sandboxAgreement.arbiterAddress || sandboxAgreement.escrowResolverAddress;
+    if (!designatedArbiter || designatedArbiter !== expectedSigner) {
+      throw new DomainRuleError(
+        'SANDBOX_ARBITRATOR_MISMATCH',
+        'Aislamiento de seguridad: la cuenta árbitro de esta sesión no coincide con el dispute_resolver autorizado del contrato.',
+        403
+      );
+    }
+  }
 
   let parsed: StellarSdk.Transaction | StellarSdk.FeeBumpTransaction;
   try {
@@ -706,8 +764,9 @@ export async function signGuidedDemoTestnetTx(params: {
     );
   }
 
-  // Strict allowlist: ONLY off-chain SEP-10 challenge OR Soroban invocation on this sandbox agreement
+  // Strict allowlist: ONLY off-chain SEP-10 challenge (client/provider only) OR Soroban invocation on this sandbox agreement
   const isSep10Challenge =
+    params.role !== 'arbitrator' &&
     parsed.sequence === '1' &&
     parsed.operations.length === 1 &&
     parsed.operations[0].type === 'manageData' &&
@@ -718,6 +777,7 @@ export async function signGuidedDemoTestnetTx(params: {
   if (!isSep10Challenge) {
     const invokeInfo = inspectSorobanInvokeXdr(params.unsignedXdr);
     const isInitialFactoryDeploy =
+      params.role !== 'arbitrator' &&
       !sandboxAgreement.escrowContractId &&
       [
         'tw_new_multi_release_escrow',
@@ -733,6 +793,28 @@ export async function signGuidedDemoTestnetTx(params: {
       throw new DomainRuleError(
         'SANDBOX_TARGET_CONTRACT_FORBIDDEN',
         'Aislamiento de seguridad: el firmante de demostración solo puede autorizar operaciones sobre el contrato Trustless Work V2 de esta sesión.',
+        403
+      );
+    }
+
+    // Strict function-level role isolation (`Section 9`):
+    // - `arbitrator` may ONLY invoke `resolve_dispute` or `withdraw_remaining_funds`.
+    // - `client` / `provider` may NEVER invoke `resolve_dispute` or `withdraw_remaining_funds`.
+    const isArbitratorOnlyFn =
+      invokeInfo.functionName === 'resolve_dispute' ||
+      invokeInfo.functionName === 'withdraw_remaining_funds';
+
+    if (params.role === 'arbitrator' && !isArbitratorOnlyFn) {
+      throw new DomainRuleError(
+        'SANDBOX_ARBITRATOR_FUNCTION_FORBIDDEN',
+        'Aislamiento de seguridad: el rol de Árbitro solo puede firmar operaciones oficiales de resolución de disputa (resolve_dispute).',
+        403
+      );
+    }
+    if (params.role !== 'arbitrator' && isArbitratorOnlyFn) {
+      throw new DomainRuleError(
+        'SANDBOX_PARTICIPANT_CANNOT_RESOLVE',
+        'Aislamiento de seguridad: solo el rol de Árbitro (dispute_resolver) puede firmar la resolución de una disputa.',
         403
       );
     }

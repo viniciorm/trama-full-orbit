@@ -39,6 +39,8 @@ export async function POST(
       adminAddress: body.adminAddress,
       resolverAddress: body.resolverAddress,
       milestoneIndex: body.milestoneIndex,
+      pendingDisputeReason: body.pendingDisputeReason,
+      pendingResolution: body.pendingResolution,
       pendingEvidence: body.pendingEvidence,
     });
     return NextResponse.json(updated);

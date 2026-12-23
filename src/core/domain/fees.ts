@@ -1,5 +1,6 @@
 import {
   DomainRuleError,
+  formatExactStroopsToUsdc,
   formatStroopsToUsdc,
   parseUsdcToStroops,
 } from '@/core/domain/state-machine';
@@ -229,4 +230,175 @@ export function getTrustlessWorkViewerUrl(
   version: 'v1' | 'v2' = 'v2'
 ): string {
   return `https://viewer.trustlesswork.com/${network}/${version}/${contractId.trim()}`;
+}
+
+export interface DisputeDistributionInput {
+  recipientAddress: string;
+  amountUsdc: string;
+}
+
+export interface DisputeResolutionBreakdown {
+  milestoneGrossUsdc: string;
+  milestoneGrossStroops: bigint;
+  clientGrossUsdc: string;
+  clientGrossStroops: bigint;
+  clientProtocolFeeUsdc: string;
+  clientPlatformFeeUsdc: string;
+  clientNetUsdc: string;
+  clientNetStroops: bigint;
+  providerGrossUsdc: string;
+  providerGrossStroops: bigint;
+  providerProtocolFeeUsdc: string;
+  providerPlatformFeeUsdc: string;
+  providerNetUsdc: string;
+  providerNetStroops: bigint;
+  totalProtocolFeeUsdc: string;
+  totalProtocolFeeStroops: bigint;
+  totalPlatformFeeUsdc: string;
+  totalPlatformFeeStroops: bigint;
+  canonicalDistributions: Array<{
+    recipientAddress: string;
+    amountUsdc: string;
+  }>;
+}
+
+/**
+ * Validates and computes the exact stroop-level fee & net payout breakdown for
+ * official Trustless Work Multi-Release V2 `resolve_dispute` distributions
+ * (verified empirically against WASM `3d9241655390f03c80536a2ef29dc350fb6c50f4d29dec380c366ab7ec24263c`):
+ * - Only `clientAddress` and/or `providerAddress` may receive funds (blocks 3rd-party diversion).
+ * - Gross shares in stroops MUST sum to 100% of `milestoneAmountUsdc` (`Error(Contract, #16)` otherwise).
+ * - Trustless Work deducts 0.30% (`30 bps`) + `platformFeeBps` pro-rata from each non-zero share.
+ */
+export function calculateDisputeResolutionBreakdown(params: {
+  milestoneAmountUsdc: string | number;
+  clientAddress: string;
+  providerAddress: string | null;
+  distributions: DisputeDistributionInput[];
+  platformFeeBps: number;
+}): DisputeResolutionBreakdown {
+  bpsToPercent(params.platformFeeBps);
+  const milestoneStroops = parseUsdcToStroops(params.milestoneAmountUsdc);
+  const cleanClient = params.clientAddress.trim();
+  const cleanProvider = params.providerAddress?.trim() || '';
+
+  if (!cleanClient || cleanClient.startsWith('PENDING_CLIENT')) {
+    throw new DomainRuleError(
+      'INVALID_CLIENT_FOR_RESOLUTION',
+      'El acuerdo no cuenta con una dirección de contratante válida para distribuir fondos.',
+      409
+    );
+  }
+  if (!cleanProvider) {
+    throw new DomainRuleError(
+      'INVALID_PROVIDER_FOR_RESOLUTION',
+      'El acuerdo no cuenta con una dirección de prestador válida para distribuir fondos.',
+      409
+    );
+  }
+  if (
+    !Array.isArray(params.distributions) ||
+    params.distributions.length === 0 ||
+    params.distributions.length > 2
+  ) {
+    throw new DomainRuleError(
+      'INVALID_DISPUTE_DISTRIBUTIONS',
+      'La resolución debe especificar entre 1 y 2 destinatarios autorizados (contratante y/o prestador).',
+      400
+    );
+  }
+
+  let clientGrossStroops = 0n;
+  let providerGrossStroops = 0n;
+  const seenRecipients = new Set<string>();
+
+  for (const item of params.distributions) {
+    const addr = item.recipientAddress?.trim() || '';
+    if (!addr || (addr !== cleanClient && addr !== cleanProvider)) {
+      throw new DomainRuleError(
+        'UNAUTHORIZED_DISTRIBUTION_RECIPIENT',
+        'Seguridad: el árbitro solo puede distribuir los fondos en custodia entre el contratante y el prestador registrados en el acuerdo.',
+        403
+      );
+    }
+    if (seenRecipients.has(addr)) {
+      throw new DomainRuleError(
+        'DUPLICATE_DISTRIBUTION_RECIPIENT',
+        'No se permiten destinatarios duplicados en la distribución de disputa.',
+        400
+      );
+    }
+    seenRecipients.add(addr);
+
+    const shareStroops = parseUsdcToStroops(item.amountUsdc);
+    if (addr === cleanClient) {
+      clientGrossStroops += shareStroops;
+    } else {
+      providerGrossStroops += shareStroops;
+    }
+  }
+
+  const sumStroops = clientGrossStroops + providerGrossStroops;
+  if (sumStroops !== milestoneStroops) {
+    throw new DomainRuleError(
+      'DISTRIBUTION_SUM_MISMATCH',
+      `La suma de los montos distribuidos (${formatStroopsToUsdc(sumStroops)} USDC) debe coincidir exactamente con el monto protegido del hito en disputa (${formatStroopsToUsdc(milestoneStroops)} USDC).`,
+      400
+    );
+  }
+
+  const denom = BigInt(BPS_DENOMINATOR);
+  const twBps = BigInt(TW_PROTOCOL_FEE_BPS);
+  const platBps = BigInt(params.platformFeeBps);
+
+  const clientTwFee = (clientGrossStroops * twBps) / denom;
+  const clientPlatFee = (clientGrossStroops * platBps) / denom;
+  const clientNetStroops = clientGrossStroops - clientTwFee - clientPlatFee;
+
+  const providerTwFee = (providerGrossStroops * twBps) / denom;
+  const providerPlatFee = (providerGrossStroops * platBps) / denom;
+  const providerNetStroops =
+    providerGrossStroops - providerTwFee - providerPlatFee;
+
+  const totalTwFee = clientTwFee + providerTwFee;
+  const totalPlatFee = clientPlatFee + providerPlatFee;
+
+  const canonicalDistributions: Array<{
+    recipientAddress: string;
+    amountUsdc: string;
+  }> = [];
+  if (clientGrossStroops > 0n) {
+    canonicalDistributions.push({
+      recipientAddress: cleanClient,
+      amountUsdc: formatExactStroopsToUsdc(clientGrossStroops),
+    });
+  }
+  if (providerGrossStroops > 0n) {
+    canonicalDistributions.push({
+      recipientAddress: cleanProvider,
+      amountUsdc: formatExactStroopsToUsdc(providerGrossStroops),
+    });
+  }
+
+  return {
+    milestoneGrossUsdc: formatExactStroopsToUsdc(milestoneStroops),
+    milestoneGrossStroops: milestoneStroops,
+    clientGrossUsdc: formatExactStroopsToUsdc(clientGrossStroops),
+    clientGrossStroops,
+    clientProtocolFeeUsdc: formatExactStroopsToUsdc(clientTwFee),
+    clientPlatformFeeUsdc: formatExactStroopsToUsdc(clientPlatFee),
+    clientNetUsdc: formatExactStroopsToUsdc(clientNetStroops),
+    clientNetStroops,
+    providerGrossUsdc: formatExactStroopsToUsdc(providerGrossStroops),
+    providerGrossStroops,
+    providerProtocolFeeUsdc: formatExactStroopsToUsdc(providerTwFee),
+    providerPlatformFeeUsdc: formatExactStroopsToUsdc(providerPlatFee),
+    providerNetUsdc: formatExactStroopsToUsdc(providerNetStroops),
+    providerNetStroops,
+    totalProtocolFeeUsdc: formatExactStroopsToUsdc(totalTwFee),
+    totalProtocolFeeStroops: totalTwFee,
+    totalPlatformFeeUsdc: formatExactStroopsToUsdc(totalPlatFee),
+    totalPlatformFeeStroops: totalPlatFee,
+    canonicalDistributions,
+  };
 }
