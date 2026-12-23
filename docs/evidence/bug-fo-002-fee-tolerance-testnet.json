@@ -1,0 +1,45 @@
+{
+  "executedAt": "2026-12-23T21:02:45.226Z",
+  "targetUrl": "https://trama-full-orbit.vercel.app",
+  "eventPhotographyFlow": {
+    "agreementSlug": "encuentro-escenico-santiago-63d72adc9d233e1d",
+    "escrowContractId": "CCWNGCRGBM5ESXHY5A5YFS4IZWQ6WBQKSB3ADKYCITBAZPNDMGH23A76",
+    "clientAddress": "GD6NI5VQHHLHDMBJWWSKRNVT2OKR25I6V2ZXVSAQVY34F63WQIOY6ZUX",
+    "providerAddress": "GC6ICKGXP6Y4KNMKMX3KQXHDXOHL4GFEXLSLCJNCDBJGQV5MWQCPZ6WZ",
+    "arbitratorAddress": "GD4FLU2BAZ3FW22YBFINLPRHO4OTEA7FN2OC5IVCBIJZRQ4DIMM4PO5Y",
+    "deployTxHash": "77cb1171d6f8835773e8372cf51605b980fd7025f9774566e5562dfc401e8275",
+    "fundTxHash": "28aede4414bae2eed66675ae4f265d27c42d9fce906e4f12eb006b4084c2f63e",
+    "checkinTxHash": "0470e6947a32b554324ca91c8a9b9480092c1a45873a8691bf726631a19caf11",
+    "milestone1ReleaseTxHash": "4eb23253c64b173e4ff27f02c59a46426859a6305917b5d14774fa6a6782d9f6",
+    "milestone2EvidenceTxHash": "6898981f3685bcd750bbaee40b48c855f2c0186337640d2c3fd84a4ca9b7d698",
+    "milestone2DisputeTxHash": "24e5f3fabe259e2f7515216461c970429561c02bfafedc968fbbfd9862717566",
+    "milestone2ResolveTxHash": "8e93dbd9415d2a908251eba0e2477c12d3fab9bb36b1364153fa85814893a7fa",
+    "finalAgreementStatus": "dispute_resolved",
+    "finalEscrowBalanceStroops": "0"
+  },
+  "softwareDevelopment3MilestoneRegression": {
+    "agreementSlug": "booking-portal-v1-0-9e875b955a8b0693",
+    "escrowContractId": "CDZG2OZG35L3YBTJERSEREIGUOZO5BCU6BCITUPT3WZSTBT3ZQTJEOCT",
+    "deployTxHash": "59e979de610556aeeae1229dc966da5b999f442dad4f13ce9d4be6e61bbe9ebd",
+    "fundTxHash": "e6cdef84de11cdd591154224e7081492da670d12785af96b9a992cb8c1de9373",
+    "milestone1EvidenceTxHash": "d09e09b36681b654b36daa92618ba404d95db68709eec191ec6aeec95b6dd034",
+    "milestone1ReleaseTxHash": "5b0d8227adbc7e988cb8263aa103e935fa7eb4c72aeb134202fb062ee6a113c1",
+    "milestone2EvidenceTxHash": "94358f7eaaae4f08fffa63ed68d587874a7f3d14d1028e787452c417f457df94",
+    "milestone2DisputeTxHash": "650258d1b39b290cceafa6ad49d4ead03fcc7b4f157889af10da1af39056bf4c",
+    "milestone2ResolveTxHash": "5cc4a970f039635ea4a6c0155e2acab9c3e99952e69ef0e831d7da7bdd5465a3",
+    "postMilestone2AgreementStatus": "milestone_1_released",
+    "milestone3EvidenceTxHash": "a00683e170a0de033b0937b8ff696839d6a34c91f5fe3e1c1c7e1ee310602e19",
+    "milestone3ReleaseTxHash": "cc5267d0d7a5acb0b635b219f3e1dc5d1970e7842651e6a00dda1637752de634",
+    "finalAgreementStatus": "completed",
+    "finalEscrowBalanceStroops": "0"
+  },
+  "userAgreementPreservedReadyToResume": {
+    "slug": "encuentro-escenico-santiago-1ed22c2f686cda7c",
+    "status": "accepted_awaiting_funding",
+    "totalAmountUsdc": "2.50",
+    "escrowContractId": null,
+    "clientAddress": "GBXW3WDKBPIJ7Q2JYQKL2ALXT3UANZQB5C32RH377LLOFFHOMOWTLFSC",
+    "providerAddress": "GBR26W6HOEH2ISTMZTEMQZMXHXA7U7ZEZGRWV4GCFGNJDJNNLUD2UZ23",
+    "arbiterAddress": "GBOZS6PXMLXEKAECDVIEKWY7COHVSULSYDNJNEFFZEZEONGEPXNCAXT3"
+  }
+}
