@@ -43,9 +43,12 @@ async function api(method, path, body, headers = {}) {
     try {
       json = JSON.parse(text);
     } catch {}
-    if (res.status === 429 && attempt < 4) {
-      const wait = Number(res.headers.get('retry-after') || '12');
-      log(`Rate-limited on ${path}, waiting ${wait}s...`);
+    if ((res.status === 429 || res.status === 502 || res.status === 503) && attempt < 4) {
+      const wait =
+        res.status === 429
+          ? Number(res.headers.get('retry-after') || '12')
+          : 2 * (attempt + 1);
+      log(`Transient ${res.status} on ${path}, waiting ${wait}s...`);
       await new Promise((r) => setTimeout(r, (wait + 1) * 1000));
       continue;
     }

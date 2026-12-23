@@ -1,0 +1,62 @@
+{
+  "executedAt": "2026-12-23T19:57:40.597Z",
+  "targetUrl": "https://trama-full-orbit.vercel.app",
+  "session1SoftwareDevPartialSplitAndContinuity": {
+    "slug": "booking-portal-v1-0-649a98a8ee17fefa",
+    "escrowContractId": "CCDTIM76ITTT7HBDEO5YCESQX6MSG6MZFXQYK2AJUZC7H63MQ7VP55OS",
+    "clientAddress": "GDV364MFMKIFJGBNMZGIUBIKTO7GM5ZDDEGINYYHCUPNNV7QFZKQ2CWX",
+    "providerAddress": "GCUAQBKPEC4M6DJQKM7QAYG6I7MD6C4H2YHTU4YRDMKIXQ4PXVM7NJNB",
+    "isolatedArbitratorAddress": "GDX7CQIIZC4Q75G6DBV7Q52OGP4ZTBEUKMCZ7PF2V7YQKHE7CMJIFKTG",
+    "milestone2GrossUsdc": "1.00",
+    "optionCPartialSplit": {
+      "clientGrossUsdc": "0.60",
+      "clientNetStroopsReceivedOnChain": "5982000",
+      "providerGrossUsdc": "0.40",
+      "providerNetStroopsReceivedOnChain": "3988000"
+    },
+    "securityChecks": {
+      "unauthorizedClientResolveStatus": 403,
+      "thirdPartyDiversionStatus": 403,
+      "invalidSumStatus": 400
+    },
+    "finalStatusAfterMilestone3": "completed",
+    "finalOnChainEscrowStroops": "0",
+    "txs": {
+      "fund": "ceea1bde42d07e4cee70f2a66f98e18f1e2c10ff50116510c58e1430c5702526",
+      "evidence1": "05ce1d38551b54d06e09ed62bb6d8e32562b76f08632fc802a7b8f476be9ba36",
+      "release1": "5ba96bc5a544ab436f9828366ab7f240760992e67f36037bd6710d0f19d07b54",
+      "evidence2": "244fe721b96397034633f989ea7508ecad69fbbbbb44ed38b450cf420ea65ed1",
+      "providerDispute2": "1e21af30204057de30afd53ebed7ceb4580ab63fb476dad282881c4229ee26fb",
+      "arbitratorPartialResolve2": "90736d7c32cb7295f75b8eaca17d5bb90b5032bb0fff4373f60fd0bfecc0e27f",
+      "evidence3": "8314f6bc1239fdaf7b61f610c7c434869b5953cb69e6dde4798a5765da88732d",
+      "release3": "a6b6303a843d94bed3ce78041553c188d93a7ce4857fbf565161bc80d0d3be5d"
+    }
+  },
+  "session2TechnicalServicesFullRefundAndFullPayout": {
+    "slug": "climatizacion-oficina-402-fef9d79d13c5268f",
+    "escrowContractId": "CBKZR3V6CQMAUHQ27IHSHMRWR3CX5ECSRWM52GGOU2VOMEKBHPCR6ZJP",
+    "clientAddress": "GA52L7WPDWTZSOIMNI4MJAAIYGYOUG5W67USGPMJPGPKLBLPURG7ONIZ",
+    "providerAddress": "GCM377HZJABSQLXULJZE2YL5UXBGNAG4MO65WCTRWKVQBQYD23L33VA3",
+    "isolatedArbitratorAddress": "GBWVIQFCNLLL2TI5NQOUTXKA2A4XKCVQN5O32IKOJGRMATC72CX244RI",
+    "crossSessionAttackBlockedStatus": 403,
+    "optionAFullClientRefund": {
+      "milestone1GrossUsdc": "0.63",
+      "clientNetStroopsRefundedOnChain": "6281100",
+      "disputeTxHash": "9b23839b02983c0921d39beb31de7992d800e94eb41d57d39117c2190d5f5a66",
+      "resolveTxHash": "c9e82d2ee7b526b23300568b34e508558cbeacd985e45fc2ba829794b6b6dae9"
+    },
+    "optionBFullProviderPayout": {
+      "milestone2GrossUsdc": "1.25",
+      "providerNetStroopsPaidOnChain": "12462500",
+      "evidenceTxHash": "d63da58e1557aa49656e68820ba736a34763dd423cdbf7bc8f945322daca2e59",
+      "disputeTxHash": "58cb30e41694e0c80b5a7ca3f741400b63a86eb6a05dc7a2b621070cc5091a85",
+      "resolveTxHash": "eee4bd8b06c83650b9ea6be47b9ba1f30babb37dcd5a0af10e83a8c0d6a4139a"
+    },
+    "milestone3Completion": {
+      "evidenceTxHash": "928b2ce04fb594687637291ee2de9e2174daf4f783eebe30e1f7eb057491831d",
+      "releaseTxHash": "57101cb863b91b2da356f15519606ad97914c0d56b5c29b6023befb9b1bd6aa2",
+      "finalStatus": "completed",
+      "finalOnChainEscrowStroops": "0"
+    }
+  }
+}
