@@ -79,6 +79,7 @@ import { getAvailablePoolCSponsorBalanceStroops } from '@/adapters/stellar/oz-re
 import {
   grantEgressVouchersOnSettlement,
   recordSponsoredOperationMetric,
+  releaseUnfundedPoolCReservation,
   reservePoolCForAgreement,
 } from '@/adapters/stellar/soroban-economics-guard';
 import {
@@ -292,6 +293,24 @@ function buildOffChainWebAuthnChallengeBase64Url(params: {
     .update(domainPayload, 'utf8')
     .digest();
   return toBase64Url(digest);
+}
+
+const fundingPreparationLocks = new Map<string, Promise<unknown>>();
+
+async function withSerializedFundingPreparation<T>(
+  slug: string,
+  fn: () => Promise<T>
+): Promise<T> {
+  const prev = fundingPreparationLocks.get(slug) ?? Promise.resolve();
+  const next = prev.catch(() => {}).then(fn);
+  fundingPreparationLocks.set(slug, next);
+  try {
+    return await next;
+  } finally {
+    if (fundingPreparationLocks.get(slug) === next) {
+      fundingPreparationLocks.delete(slug);
+    }
+  }
 }
 
 export class AgreementService {
@@ -1562,6 +1581,19 @@ export class AgreementService {
       clientIp?: string | null;
     }
   ) {
+    return withSerializedFundingPreparation(slug, async () =>
+      this.prepareFundingTransactionLocked(slug, actorAddress, options)
+    );
+  }
+
+  private async prepareFundingTransactionLocked(
+    slug: string,
+    actorAddress: string,
+    options?: {
+      pendingDeployPayload?: PendingSmartAccountDeployPayload | null;
+      clientIp?: string | null;
+    }
+  ) {
     const [agreement] = await db
       .select()
       .from(agreements)
@@ -1593,83 +1625,163 @@ export class AgreementService {
       );
     }
 
-    if (this.enforceLiveNetworkPrechecks) {
-      // 1. Zero Circular Dependency + V3 Anti-Griefing Check:
-      // Verify `USDC` balance BEFORE deploying `C_client`, reserving `Pool C`, or deploying the escrow!
-      // `inspectTestnetAccount` reads `USDC_SAC.balance(C...)` directly even when `C_client` is still undeployed.
-      const requiredFundingStroops = parseUsdcToStroops(agreement.totalAmountUsdc);
-      const clientReadiness = await inspectTestnetAccount(actorAddress);
-      const availableClientUsdcNum = Number(clientReadiness.usdcBalance);
-      const availableClientUsdcStroops =
-        availableClientUsdcNum > 0 ? parseUsdcToStroops(availableClientUsdcNum) : 0n;
-      if (
-        !clientReadiness.hasUsdcTrustline ||
-        availableClientUsdcStroops < requiredFundingStroops
-      ) {
-        throw new DomainRuleError(
-          'INSUFFICIENT_USDC_BALANCE',
-          `Saldo USDC insuficiente en la cuenta contratante (${clientReadiness.usdcBalance} USDC disponibles; se requieren ${agreement.totalAmountUsdc} USDC) antes de activar la custodia.`,
-          422
+    const requiredFundingStroops = parseUsdcToStroops(agreement.totalAmountUsdc);
+
+    // Prevent double-funding if a previous fund_escrow already landed on-chain right before a client timeout
+    if (this.enforceLiveNetworkPrechecks && agreement.escrowContractId) {
+      try {
+        const liveState = await this.escrowPort.getOnChainEscrowState(
+          agreement.escrowContractId
         );
-      }
-
-      // 2. Pool C Protection (*Never-Strand-Funded-Escrow*):
-      // Reserve conservative exit/dispute/release gas capacity in Pool C BEFORE funding!
-      const availablePoolCStroops = await getAvailablePoolCSponsorBalanceStroops();
-      await reservePoolCForAgreement({
-        agreementId: agreement.id,
-        slug: agreement.slug,
-        pendingMilestonesCount: milestoneRows.length,
-        availablePoolCSponsorBalanceStroops: availablePoolCStroops,
-      });
-
-      // 3. Safe Lazy Deploy JIT (`Pool A`):
-      // Deploy `C_client` (and ensure `C_provider` is deployed) only now that real USDC backing & Pool C reserve are confirmed!
-      if (isSmartAccountContractAddress(actorAddress)) {
-        await ensureSmartAccountDeployedOnChain({
-          contractId: actorAddress,
-          pendingDeployPayload: options?.pendingDeployPayload ?? null,
-          clientIp: options?.clientIp,
-          hasVerifiedAgreementContext: true,
-        });
-      }
-      if (isSmartAccountContractAddress(agreement.providerAddress)) {
-        let providerDeployPayload: PendingSmartAccountDeployPayload | null = null;
-        if (agreement.pendingInitiatorDeployEncrypted) {
-          const decrypted = decryptPendingDeployAtRest(
-            agreement.pendingInitiatorDeployEncrypted
+        const liveStroops =
+          Number(liveState.balanceUsdc || '0') > 0
+            ? parseUsdcToStroops(liveState.balanceUsdc)
+            : 0n;
+        if (liveStroops >= requiredFundingStroops) {
+          throw new DomainRuleError(
+            'ESCROW_ALREADY_FUNDED_ONCHAIN',
+            'Este contrato de custodia ya registra los fondos completos en Stellar Testnet. Actualiza la vista del acuerdo para continuar sin duplicar el depósito.',
+            409,
+            {
+              retryable: false,
+              fundsSafeVerified: true,
+            }
           );
-          if (decrypted) {
-            providerDeployPayload = JSON.parse(
-              decrypted
-            ) as PendingSmartAccountDeployPayload;
-          }
         }
-        await ensureSmartAccountDeployedOnChain({
-          contractId: agreement.providerAddress,
-          pendingDeployPayload: providerDeployPayload,
-          clientIp: options?.clientIp,
-          hasVerifiedAgreementContext: true,
-        });
+      } catch (err) {
+        if (err instanceof DomainRuleError && err.code === 'ESCROW_ALREADY_FUNDED_ONCHAIN') {
+          throw err;
+        }
       }
     }
 
+    let reservedPoolCThisCall = false;
     let contractId = agreement.escrowContractId;
-
     let activeIntegrationMode = agreement.escrowIntegrationMode;
 
-    if (!contractId) {
-      // Primary path: Official @trustless-work/escrow-js atomic 1-tx Factory deploy
-      // signed by the Contracting Client when no custom arbiter override or C... Smart Account requires direct Soroban deploy
-      const providerReceiver = agreement.providerAddress;
-      if (
-        this.escrowPort.isOfficialSdkConfigured() &&
-        this.escrowPort.prepareDeployEscrow &&
-        !agreement.arbiterAddress &&
-        isValidClassicStellarAddress(agreement.clientAddress) &&
-        isValidClassicStellarAddress(providerReceiver)
-      ) {
-        const preparedDeploy = await this.escrowPort.prepareDeployEscrow({
+    try {
+      if (this.enforceLiveNetworkPrechecks) {
+        // 1. Zero Circular Dependency + V3 Anti-Griefing Check:
+        // Verify `USDC` balance BEFORE deploying `C_client`, reserving `Pool C`, or deploying the escrow!
+        const clientReadiness = await inspectTestnetAccount(actorAddress);
+        const availableClientUsdcNum = Number(clientReadiness.usdcBalance);
+        const availableClientUsdcStroops =
+          availableClientUsdcNum > 0 ? parseUsdcToStroops(availableClientUsdcNum) : 0n;
+        if (
+          !clientReadiness.hasUsdcTrustline ||
+          availableClientUsdcStroops < requiredFundingStroops
+        ) {
+          throw new DomainRuleError(
+            'INSUFFICIENT_USDC_BALANCE',
+            `Saldo USDC insuficiente en la cuenta contratante (${clientReadiness.usdcBalance} USDC disponibles; se requieren ${agreement.totalAmountUsdc} USDC) antes de activar la custodia.`,
+            422
+          );
+        }
+
+        // 2. Pool C Protection (*Never-Strand-Funded-Escrow*):
+        // Reserve conservative exit/dispute/release gas capacity in Pool C BEFORE funding!
+        const availablePoolCStroops = await getAvailablePoolCSponsorBalanceStroops();
+        await reservePoolCForAgreement({
+          agreementId: agreement.id,
+          slug: agreement.slug,
+          pendingMilestonesCount: milestoneRows.length,
+          availablePoolCSponsorBalanceStroops: availablePoolCStroops,
+        });
+        reservedPoolCThisCall = true;
+
+        // 3. Safe Lazy Deploy JIT (`Pool A`):
+        // Deploy `C_client` (and ensure `C_provider` is deployed) only now that real USDC backing & Pool C reserve are confirmed!
+        if (isSmartAccountContractAddress(actorAddress)) {
+          await ensureSmartAccountDeployedOnChain({
+            contractId: actorAddress,
+            pendingDeployPayload: options?.pendingDeployPayload ?? null,
+            clientIp: options?.clientIp,
+            hasVerifiedAgreementContext: true,
+          });
+        }
+        if (isSmartAccountContractAddress(agreement.providerAddress)) {
+          let providerDeployPayload: PendingSmartAccountDeployPayload | null = null;
+          if (agreement.pendingInitiatorDeployEncrypted) {
+            const decrypted = decryptPendingDeployAtRest(
+              agreement.pendingInitiatorDeployEncrypted
+            );
+            if (decrypted) {
+              providerDeployPayload = JSON.parse(
+                decrypted
+              ) as PendingSmartAccountDeployPayload;
+            }
+          }
+          await ensureSmartAccountDeployedOnChain({
+            contractId: agreement.providerAddress,
+            pendingDeployPayload: providerDeployPayload,
+            clientIp: options?.clientIp,
+            hasVerifiedAgreementContext: true,
+          });
+        }
+      }
+
+      if (!contractId) {
+        // Re-read DB row under serialized lock to guarantee zero duplicate Factory deployment across concurrent retries
+        const [freshAg] = await db
+          .select({
+            escrowContractId: agreements.escrowContractId,
+            escrowIntegrationMode: agreements.escrowIntegrationMode,
+          })
+          .from(agreements)
+          .where(eq(agreements.id, agreement.id))
+          .limit(1);
+
+        if (freshAg?.escrowContractId) {
+          contractId = freshAg.escrowContractId;
+          activeIntegrationMode =
+            freshAg.escrowIntegrationMode || activeIntegrationMode;
+        }
+      }
+
+      if (!contractId) {
+        const providerReceiver = agreement.providerAddress;
+        if (
+          this.escrowPort.isOfficialSdkConfigured() &&
+          this.escrowPort.prepareDeployEscrow &&
+          !agreement.arbiterAddress &&
+          isValidClassicStellarAddress(agreement.clientAddress) &&
+          isValidClassicStellarAddress(providerReceiver)
+        ) {
+          const preparedDeploy = await this.escrowPort.prepareDeployEscrow({
+            engagementId: agreement.engagementId,
+            slug: agreement.slug,
+            title: agreement.title,
+            agreementCommitmentHash: agreement.agreementCommitmentHash,
+            clientAddress: agreement.clientAddress,
+            providerAddress: providerReceiver,
+            arbiterAddress: agreement.arbiterAddress,
+            platformFeeBps: agreement.platformFeeBps,
+            milestones: milestoneRows.map((m) => ({
+              index: m.index,
+              description: m.title,
+              amountUsdc: m.amountUsdc,
+              receiverAddress: providerReceiver,
+            })),
+          });
+          return {
+            ...preparedDeploy,
+            prepareToken: createPrepareOperationToken({
+              slug: agreement.slug,
+              actorAddress,
+              operationType: preparedDeploy.operationType,
+              contractId: preparedDeploy.contractId,
+              invocationTargetContractId:
+                preparedDeploy.invocationTargetContractId ||
+                preparedDeploy.contractId,
+              milestoneIndex: null,
+              evidenceCommitment: null,
+            }),
+          };
+        }
+
+        // Secondary path: 1-tx Official Trustless Work V2 Factory (`tw_new_multi_release_escrow`)
+        // via Soroban RPC direct (supports Smart Accounts C..., mixed G+C, and custom arbiterAddress!)
+        const provisioned = await this.escrowPort.ensureEscrowDeployed({
           engagementId: agreement.engagementId,
           slug: agreement.slug,
           title: agreement.title,
@@ -1685,143 +1797,117 @@ export class AgreementService {
             receiverAddress: providerReceiver,
           })),
         });
-        return {
-          ...preparedDeploy,
-          prepareToken: createPrepareOperationToken({
-            slug: agreement.slug,
-            actorAddress,
-            operationType: preparedDeploy.operationType,
-            contractId: preparedDeploy.contractId,
-            invocationTargetContractId:
-              preparedDeploy.invocationTargetContractId ||
-              preparedDeploy.contractId,
-            milestoneIndex: null,
-            evidenceCommitment: null,
-          }),
-        };
-      }
 
-      // Secondary path: 1-tx Official Trustless Work V2 Factory (`tw_new_multi_release_escrow`)
-      // via Soroban RPC direct (supports Smart Accounts C..., mixed G+C, and custom arbiterAddress!)
-      const provisioned = await this.escrowPort.ensureEscrowDeployed({
-        engagementId: agreement.engagementId,
-        slug: agreement.slug,
-        title: agreement.title,
-        agreementCommitmentHash: agreement.agreementCommitmentHash,
-        clientAddress: agreement.clientAddress,
-        providerAddress: providerReceiver,
-        arbiterAddress: agreement.arbiterAddress,
-        platformFeeBps: agreement.platformFeeBps,
-        milestones: milestoneRows.map((m) => ({
-          index: m.index,
-          description: m.title,
-          amountUsdc: m.amountUsdc,
-          receiverAddress: providerReceiver,
-        })),
-      });
+        contractId = provisioned.contractId;
+        activeIntegrationMode = provisioned.routeUsed;
 
-      contractId = provisioned.contractId;
-      activeIntegrationMode = provisioned.routeUsed;
-
-      if (provisioned.deployFeeChargedStroops) {
-        await recordSponsoredOperationMetric({
-          txHash: provisioned.deployTxHash,
-          operationKind: 'deploy_escrow_factory',
-          agreementId: agreement.id,
-          actorAddress: provisioned.adminAddress,
-          clientIp: options?.clientIp,
-          providerUsed: 'trama-admin-tw-v2-factory',
-          declaredMaxFeeStroops:
-            provisioned.deployMaxFeeStroops || provisioned.deployFeeChargedStroops,
-          inFlightRequiredStroops:
-            provisioned.deployMaxFeeStroops || provisioned.deployFeeChargedStroops,
-          actualNetFeeStroops: provisioned.deployFeeChargedStroops,
-        }).catch(() => {});
-      }
-
-      await db.transaction(async (tx) => {
-        await tx
-          .update(agreements)
-          .set({
-            escrowContractId: provisioned.contractId,
-            escrowIntegrationMode: provisioned.routeUsed,
-            escrowAdminAddress: provisioned.adminAddress,
-            escrowResolverAddress: provisioned.resolverAddress,
-            escrowProtocolFeeAddress: provisioned.protocolFeeAddress,
-            pendingInitiatorDeployEncrypted: null,
-            sponsoredOpsCount: sql`${agreements.sponsoredOpsCount} + 1`,
-            updatedAt: new Date(),
-          })
-          .where(eq(agreements.id, agreement.id));
-
-        await tx
-          .insert(escrowTransactions)
-          .values({
-            agreementId: agreement.id,
-            contractId: provisioned.contractId,
+        if (provisioned.deployFeeChargedStroops) {
+          await recordSponsoredOperationMetric({
             txHash: provisioned.deployTxHash,
-            ledger: provisioned.deployLedger,
-            operationType: 'deploy_escrow',
-            signerAddress: provisioned.adminAddress,
-            amountUsdc: null,
-            feeSponsored: true,
-            receiptSummaryJson: JSON.stringify({
-              step: 'deploy_escrow_factory_v2',
-              routeUsed: provisioned.routeUsed,
-              wasm: 'Trustless Work Multi-Release V2 (Official Factory 1-tx)',
-              feeChargedStroops: provisioned.deployFeeChargedStroops ?? null,
-              maxFeeBidStroops: provisioned.deployMaxFeeStroops ?? null,
-              poolUsed: 'B',
-              providerUsed: 'trama-admin-tw-v2-factory',
-            }),
-          })
-          .onConflictDoNothing();
+            operationKind: 'deploy_escrow_factory',
+            agreementId: agreement.id,
+            actorAddress: provisioned.adminAddress,
+            clientIp: options?.clientIp,
+            providerUsed: 'trama-admin-tw-v2-factory',
+            declaredMaxFeeStroops:
+              provisioned.deployMaxFeeStroops || provisioned.deployFeeChargedStroops,
+            inFlightRequiredStroops:
+              provisioned.deployMaxFeeStroops || provisioned.deployFeeChargedStroops,
+            actualNetFeeStroops: provisioned.deployFeeChargedStroops,
+          }).catch(() => {});
+        }
 
-        if (provisioned.initTxHash && provisioned.initLedger) {
+        await db.transaction(async (tx) => {
+          await tx
+            .update(agreements)
+            .set({
+              escrowContractId: provisioned.contractId,
+              escrowIntegrationMode: provisioned.routeUsed,
+              escrowAdminAddress: provisioned.adminAddress,
+              escrowResolverAddress: provisioned.resolverAddress,
+              escrowProtocolFeeAddress: provisioned.protocolFeeAddress,
+              pendingInitiatorDeployEncrypted: null,
+              sponsoredOpsCount: sql`${agreements.sponsoredOpsCount} + 1`,
+              updatedAt: new Date(),
+            })
+            .where(eq(agreements.id, agreement.id));
+
           await tx
             .insert(escrowTransactions)
             .values({
               agreementId: agreement.id,
               contractId: provisioned.contractId,
-              txHash: provisioned.initTxHash,
-              ledger: provisioned.initLedger,
-              operationType: 'initialize_escrow',
+              txHash: provisioned.deployTxHash,
+              ledger: provisioned.deployLedger,
+              operationType: 'deploy_escrow',
               signerAddress: provisioned.adminAddress,
-              amountUsdc: agreement.totalAmountUsdc,
+              amountUsdc: null,
               feeSponsored: true,
               receiptSummaryJson: JSON.stringify({
-                step: 'initialize_escrow',
+                step: 'deploy_escrow_factory_v2',
                 routeUsed: provisioned.routeUsed,
-                engagementId: agreement.engagementId,
+                wasm: 'Trustless Work Multi-Release V2 (Official Factory 1-tx)',
+                feeChargedStroops: provisioned.deployFeeChargedStroops ?? null,
+                maxFeeBidStroops: provisioned.deployMaxFeeStroops ?? null,
+                poolUsed: 'B',
+                providerUsed: 'trama-admin-tw-v2-factory',
               }),
             })
             .onConflictDoNothing();
-        }
-      });
-    }
 
-    const preparedFund = await this.escrowPort.prepareFundEscrow({
-      contractId,
-      signerAddress: actorAddress,
-      amountUsdc: agreement.totalAmountUsdc,
-      forceDirectSoroban: requiresDirectSorobanRoute({
-        ...agreement,
-        escrowIntegrationMode: activeIntegrationMode,
-      }),
-    });
-    return {
-      ...preparedFund,
-      prepareToken: createPrepareOperationToken({
-        slug: agreement.slug,
-        actorAddress,
-        operationType: preparedFund.operationType,
-        contractId: preparedFund.contractId,
-        invocationTargetContractId:
-          preparedFund.invocationTargetContractId || preparedFund.contractId,
-        milestoneIndex: null,
-        evidenceCommitment: null,
-      }),
-    };
+          if (provisioned.initTxHash && provisioned.initLedger) {
+            await tx
+              .insert(escrowTransactions)
+              .values({
+                agreementId: agreement.id,
+                contractId: provisioned.contractId,
+                txHash: provisioned.initTxHash,
+                ledger: provisioned.initLedger,
+                operationType: 'initialize_escrow',
+                signerAddress: provisioned.adminAddress,
+                amountUsdc: agreement.totalAmountUsdc,
+                feeSponsored: true,
+                receiptSummaryJson: JSON.stringify({
+                  step: 'initialize_escrow',
+                  routeUsed: provisioned.routeUsed,
+                  engagementId: agreement.engagementId,
+                }),
+              })
+              .onConflictDoNothing();
+          }
+        });
+      }
+
+      const preparedFund = await this.escrowPort.prepareFundEscrow({
+        contractId,
+        signerAddress: actorAddress,
+        amountUsdc: agreement.totalAmountUsdc,
+        forceDirectSoroban: requiresDirectSorobanRoute({
+          ...agreement,
+          escrowIntegrationMode: activeIntegrationMode,
+        }),
+      });
+      return {
+        ...preparedFund,
+        prepareToken: createPrepareOperationToken({
+          slug: agreement.slug,
+          actorAddress,
+          operationType: preparedFund.operationType,
+          contractId: preparedFund.contractId,
+          invocationTargetContractId:
+            preparedFund.invocationTargetContractId || preparedFund.contractId,
+          milestoneIndex: null,
+          evidenceCommitment: null,
+        }),
+      };
+    } catch (err) {
+      // If pre-funding failed BEFORE any escrow contract was deployed, release the uncommitted Pool C reservation
+      // so failed unfunded attempts never starve Pool C capacity (re-activated atomically on next retry).
+      if (reservedPoolCThisCall && !contractId) {
+        await releaseUnfundedPoolCReservation(agreement.id).catch(() => {});
+      }
+      throw err;
+    }
   }
 
   async prepareCheckinTransaction(params: {

@@ -7,15 +7,33 @@ import type {
 
 export const PENDING_CLIENT_PLACEHOLDER = 'PENDING_CLIENT';
 
+export interface DomainErrorDetails {
+  retryable?: boolean;
+  fundsSafeVerified?: boolean;
+  diagnosticRef?: string;
+  technicalDetail?: string;
+  feeTier?:
+    | 'LEVEL_1_NORMAL'
+    | 'LEVEL_2_ACCEPTABLE_VARIANCE'
+    | 'LEVEL_3_ECONOMIC_RISK';
+}
+
 export class DomainRuleError extends Error {
   public readonly code: string;
   public readonly httpStatus: number;
+  public readonly details?: DomainErrorDetails;
 
-  constructor(code: string, message: string, httpStatus = 400) {
+  constructor(
+    code: string,
+    message: string,
+    httpStatus = 400,
+    details?: DomainErrorDetails
+  ) {
     super(message);
     this.name = 'DomainRuleError';
     this.code = code;
     this.httpStatus = httpStatus;
+    this.details = details;
   }
 }
 

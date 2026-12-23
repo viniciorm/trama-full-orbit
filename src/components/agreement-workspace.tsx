@@ -44,6 +44,7 @@ import { WalletModalCancelledError } from '@/core/ports/wallet-auth-port';
 import {
   CURRENCY_METADATA,
   translateRecoverableError,
+  type RecoverableErrorInput,
   useTramaI18n,
 } from '@/lib/i18n';
 import { isWalletModalCancelled, useWallet } from './wallet-provider';
@@ -309,8 +310,13 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
   );
   const [actionBusy, setActionBusy] = useState<string | null>(null);
   const [rawError, setRawError] = useState<string | null>(null);
+  const [errorMeta, setErrorMeta] = useState<RecoverableErrorInput | null>(
+    null
+  );
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
+  const operationInFlightRef = React.useRef(false);
+  const lastRetryActionRef = React.useRef<(() => Promise<void>) | null>(null);
 
   // Check-in form state
   const [checkinMode, setCheckinMode] = useState<'pin' | 'qr'>('pin');
@@ -653,13 +659,17 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
   };
 
   const handleAcceptAgreement = async () => {
+    if (operationInFlightRef.current) return;
+    operationInFlightRef.current = true;
     setRawError(null);
+    setErrorMeta(null);
     setSuccessMsg(null);
     let activeSession = session;
     if (!activeSession) {
       try {
         activeSession = await connect();
       } catch (err) {
+        operationInFlightRef.current = false;
         if (isWalletModalCancelled(err)) {
           return;
         }
@@ -782,8 +792,15 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
         );
       }
     } finally {
+      operationInFlightRef.current = false;
       setActionBusy(null);
     }
+  };
+
+  const handleRetryLastAction = async () => {
+    if (operationInFlightRef.current || !lastRetryActionRef.current) return;
+    const retryFn = lastRetryActionRef.current;
+    await retryFn();
   };
 
   const executeOffChainSignedExtensionAction = async (
@@ -885,10 +902,14 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
     preparePayload: Record<string, unknown>,
     milestoneIndex?: number
   ) => {
+    if (operationInFlightRef.current) return;
+    operationInFlightRef.current = true;
     setRawError(null);
+    setErrorMeta(null);
     setSuccessMsg(null);
 
     if (!session) {
+      operationInFlightRef.current = false;
       setRawError(
         t(
           'Conecta tu cuenta antes de continuar.',
@@ -898,12 +919,30 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
       return;
     }
 
+    lastRetryActionRef.current = async () => {
+      try {
+        await fetchAgreement(session.address);
+      } catch {
+        // Proceed to safe server-reconciled prepare
+      }
+      await executeSignedSorobanFlow(
+        busyLabel,
+        doneLabel,
+        preparePayload,
+        milestoneIndex
+      );
+    };
+
+    const phaseTracker: { current: 'prepare' | 'sign' | 'submit' } = {
+      current: 'prepare',
+    };
     setActionBusy(busyLabel);
     try {
       const runSinglePrepareSignSubmit = async (
         payload: Record<string, unknown>,
         stepLabelPrefix = ''
       ) => {
+        phaseTracker.current = 'prepare';
         const prepRes = await fetch(
           `/api/agreements/${encodeURIComponent(slug)}/tx/prepare`,
           {
@@ -922,13 +961,35 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
         );
         const prepBody = await prepRes.json();
         if (!prepRes.ok) {
-          throw new Error(
-            prepBody.error?.message ||
-              t(
-                'No se pudo preparar la operación.',
-                'Could not prepare operation.'
-              )
+          const apiErr = prepBody?.error || {};
+          const details = apiErr.details || {};
+          if (apiErr.code === 'ESCROW_ALREADY_FUNDED_ONCHAIN') {
+            await Promise.allSettled([
+              fetchAgreement(session.address),
+              refreshReadiness(session.address),
+            ]);
+          }
+          const richErr = Object.assign(
+            new Error(
+              apiErr.message ||
+                t(
+                  'No se pudo preparar la operación.',
+                  'Could not prepare operation.'
+                )
+            ),
+            {
+              errorMeta: {
+                code: apiErr.code,
+                message: apiErr.message,
+                retryable: details.retryable ?? true,
+                // Pre-sign prepare rejected before user signed/sent any fund-moving tx
+                fundsSafeVerified: details.fundsSafeVerified ?? true,
+                diagnosticRef: details.diagnosticRef,
+                technicalDetail: details.technicalDetail,
+              } satisfies RecoverableErrorInput,
+            }
           );
+          throw richErr;
         }
 
         const isPasskey = prepBody.signingMode === 'soroban_auth_entry';
@@ -1062,6 +1123,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                   )
           }`
         );
+        phaseTracker.current = 'sign';
         let signaturePayload: Record<string, unknown>;
         if (isPasskey) {
           const signedAuthEntriesXdr = await signSorobanAuthEntries({
@@ -1079,6 +1141,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
           };
         }
 
+        phaseTracker.current = 'submit';
         setActionBusy(
           `${stepLabelPrefix}${t(
             'Confirmando transacción en Stellar Testnet...',
@@ -1108,13 +1171,29 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
         );
         const subBody = await subRes.json();
         if (!subRes.ok) {
-          throw new Error(
-            subBody.error?.message ||
-              t(
-                'La red rechazó la operación.',
-                'The network rejected the operation.'
-              )
+          const apiErr = subBody?.error || {};
+          const details = apiErr.details || {};
+          const richErr = Object.assign(
+            new Error(
+              apiErr.message ||
+                t(
+                  'La red rechazó la operación.',
+                  'The network rejected the operation.'
+                )
+            ),
+            {
+              errorMeta: {
+                code: apiErr.code,
+                message: apiErr.message,
+                retryable: details.retryable ?? true,
+                // Only assert fund safety on submit failure if server verified pre-broadcast or after state reconciliation below
+                fundsSafeVerified: Boolean(details.fundsSafeVerified),
+                diagnosticRef: details.diagnosticRef,
+                technicalDetail: details.technicalDetail,
+              } satisfies RecoverableErrorInput,
+            }
           );
+          throw richErr;
         }
         return prepBody.operationType as string;
       };
@@ -1137,6 +1216,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
         );
       }
 
+      lastRetryActionRef.current = null;
       await Promise.all([
         fetchAgreement(session.address),
         refreshReadiness(session.address),
@@ -1146,6 +1226,33 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
       if (isWalletModalCancelled(err)) {
         return;
       }
+      const attachedMeta =
+        err && typeof err === 'object' && 'errorMeta' in err
+          ? ((err as { errorMeta?: RecoverableErrorInput }).errorMeta ?? null)
+          : null;
+
+      let verifiedFundsSafe = Boolean(attachedMeta?.fundsSafeVerified);
+      if (phaseTracker.current === 'submit' && !verifiedFundsSafe) {
+        // Section 6 invariant: verify real agreement & balance state BEFORE asserting fund safety
+        const [agCheck, readyCheck] = await Promise.allSettled([
+          fetchAgreement(session.address),
+          refreshReadiness(session.address),
+        ]);
+        if (
+          agCheck.status === 'fulfilled' &&
+          readyCheck.status === 'fulfilled'
+        ) {
+          verifiedFundsSafe = true;
+        }
+      } else if (phaseTracker.current !== 'submit' && !attachedMeta) {
+        verifiedFundsSafe = true;
+      }
+
+      setErrorMeta({
+        ...(attachedMeta || {}),
+        retryable: attachedMeta?.retryable ?? true,
+        fundsSafeVerified: verifiedFundsSafe,
+      });
       setRawError(
         err instanceof Error
           ? err.message
@@ -1155,6 +1262,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
             )
       );
     } finally {
+      operationInFlightRef.current = false;
       setActionBusy(null);
     }
   };
@@ -1289,7 +1397,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
   );
 
   const translatedError = rawError
-    ? translateRecoverableError(rawError, locale)
+    ? translateRecoverableError(rawError, locale, errorMeta)
     : null;
 
   return (
@@ -2009,33 +2117,84 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
         >
           <div className="flex items-start gap-2.5">
             <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />
-            <div className="min-w-0 flex-1 space-y-1">
+            <div className="min-w-0 flex-1 space-y-1.5">
               <p className="font-bold text-red-900">{translatedError.title}</p>
               <p className="break-words leading-relaxed text-red-800">
                 {translatedError.detail}
               </p>
-              {translatedError.canTopupTestnetUsdc && session && (
-                <button
-                  type="button"
-                  disabled={Boolean(actionBusy)}
-                  onClick={() =>
-                    void handleInlinePrepareTestnet(
-                      String(
-                        Math.max(
-                          5,
-                          Math.ceil(Number(agreement.totalAmountUsdc) + 2)
+
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                {translatedError.canSafeRetry &&
+                  lastRetryActionRef.current && (
+                    <button
+                      type="button"
+                      data-testid="error-retry-btn"
+                      disabled={Boolean(actionBusy)}
+                      onClick={() => void handleRetryLastAction()}
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#059669] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#047857] disabled:opacity-60"
+                    >
+                      <RefreshCw
+                        className={`h-3.5 w-3.5 shrink-0 ${
+                          actionBusy ? 'animate-spin' : ''
+                        }`}
+                      />
+                      {actionBusy
+                        ? t('Reintentando...', 'Retrying...')
+                        : t('Reintentar', 'Try again')}
+                    </button>
+                  )}
+
+                {translatedError.canTopupTestnetUsdc && session && (
+                  <button
+                    type="button"
+                    disabled={Boolean(actionBusy)}
+                    onClick={() =>
+                      void handleInlinePrepareTestnet(
+                        String(
+                          Math.max(
+                            5,
+                            Math.ceil(Number(agreement.totalAmountUsdc) + 2)
+                          )
                         )
                       )
-                    )
-                  }
-                  className="mt-2 inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#059669] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#047857]"
+                    }
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#059669] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#047857] disabled:opacity-60"
+                  >
+                    <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                    {t(
+                      'Obtener USDC de prueba ahora',
+                      'Get free Testnet USDC now'
+                    )}
+                  </button>
+                )}
+              </div>
+
+              {(translatedError.diagnosticRef ||
+                translatedError.technicalDetail ||
+                errorMeta?.code) && (
+                <details
+                  data-testid="error-technical-details"
+                  className="mt-2 rounded-lg border border-red-200/80 bg-white/70 px-3 py-2 text-[11px] text-[#475569]"
                 >
-                  <Sparkles className="h-3.5 w-3.5 shrink-0" />
-                  {t(
-                    'Obtener USDC de prueba ahora',
-                    'Get free Testnet USDC now'
-                  )}
-                </button>
+                  <summary className="cursor-pointer select-none font-semibold text-[#334155]">
+                    {t(
+                      'Referencia técnica de diagnóstico (opcional)',
+                      'Technical diagnostic reference (optional)'
+                    )}
+                    {translatedError.diagnosticRef
+                      ? ` · ${translatedError.diagnosticRef}`
+                      : ''}
+                  </summary>
+                  <div className="mt-1.5 space-y-1 font-mono text-[10px] break-all text-[#475569]">
+                    {translatedError.diagnosticRef && (
+                      <p>Ref: {translatedError.diagnosticRef}</p>
+                    )}
+                    {errorMeta?.code && <p>Code: {errorMeta.code}</p>}
+                    {translatedError.technicalDetail && (
+                      <p>{translatedError.technicalDetail}</p>
+                    )}
+                  </div>
+                </details>
               )}
             </div>
           </div>

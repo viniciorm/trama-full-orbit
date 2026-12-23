@@ -20,6 +20,7 @@ import {
   consumeEgressVoucherForUsdcTransfer,
   enforcePoolAOnboardingGuard,
   estimateOperationFeeStroops,
+  evaluateSponsoredFeeTolerance,
   getLiveSorobanCostRegime,
   incrementSponsoredAccountMutation,
   recordSponsoredOperationMetric,
@@ -727,17 +728,17 @@ async function submitViaTestnetChannelPoolFallback(params: {
   authEntries: StellarSdk.xdr.SorobanAuthorizationEntry[];
   economicKind: EconomicOperationKind;
   pool: SponsorshipPoolId;
+  matchedAgreementId?: string | null;
   failoverTriggered?: boolean;
 }): Promise<RelayerSubmissionReceipt> {
-  const regime = await getLiveSorobanCostRegime();
-  const est = estimateOperationFeeStroops(params.economicKind, regime);
+  const initialRegime = await getLiveSorobanCostRegime();
   const envOverrideCap =
     params.economicKind === 'smart_account_deploy'
       ? process.env.TRAMA_RELAYER_MAX_DEPLOY_FEE_STROOPS?.trim()
       : process.env.TRAMA_RELAYER_MAX_INVOKE_FEE_STROOPS?.trim();
-  const feeCap = envOverrideCap
+  const explicitOverrideStroops = envOverrideCap
     ? BigInt(envOverrideCap)
-    : est.dynamicCeilingStroops;
+    : null;
 
   const poolWorkers = await getOrInitTestnetChannelPool();
   let worker: ChannelWorker;
@@ -755,57 +756,87 @@ async function submitViaTestnetChannelPoolFallback(params: {
     .catch(() => {})
     .then(async (): Promise<RelayerSubmissionReceipt> => {
       const rpc = new StellarSdk.rpc.Server(RPC_URL);
-      const channelAcc = await rpc.getAccount(worker.keypair.publicKey());
 
-      const inclusionBaseBid =
-        regime.recommendedInclusionBaseFeeStroops.toString();
+      const simulateChannelTxOnce = async (
+        targetRegime: Awaited<ReturnType<typeof getLiveSorobanCostRegime>>
+      ) => {
+        const channelAcc = await rpc.getAccount(worker.keypair.publicKey());
+        const inclusionBaseBid =
+          targetRegime.recommendedInclusionBaseFeeStroops.toString();
 
-      const rawTx = new StellarSdk.TransactionBuilder(channelAcc, {
-        fee: inclusionBaseBid,
-        networkPassphrase: NETWORK_PASSPHRASE,
-      })
-        .addOperation(
-          StellarSdk.Operation.invokeHostFunction({
-            func: params.hostFunc,
-            auth: params.authEntries,
-          })
-        )
-        .setTimeout(120)
-        .build();
+        const candidateRawTx = new StellarSdk.TransactionBuilder(channelAcc, {
+          fee: inclusionBaseBid,
+          networkPassphrase: NETWORK_PASSPHRASE,
+        })
+          .addOperation(
+            StellarSdk.Operation.invokeHostFunction({
+              func: params.hostFunc,
+              auth: params.authEntries,
+            })
+          )
+          .setTimeout(120)
+          .build();
 
-      let sim: StellarSdk.rpc.Api.SimulateTransactionResponse | null = null;
-      for (let attempt = 0; attempt < 4; attempt++) {
-        try {
-          sim = await rpc.simulateTransaction(rawTx);
-          break;
-        } catch (err) {
-          if (attempt === 3) throw err;
-          await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
+        let simRes: StellarSdk.rpc.Api.SimulateTransactionResponse | null =
+          null;
+        for (let attempt = 0; attempt < 4; attempt++) {
+          try {
+            simRes = await rpc.simulateTransaction(candidateRawTx);
+            break;
+          } catch (err) {
+            if (attempt === 3) throw err;
+            await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)));
+          }
         }
+
+        if (!simRes || StellarSdk.rpc.Api.isSimulationError(simRes)) {
+          throw new DomainRuleError(
+            'RELAYER_SIMULATION_FAILED',
+            `Simulación Soroban rechazada antes de patrocinar: ${
+              simRes && 'error' in simRes ? simRes.error : 'sin respuesta'
+            }`,
+            422
+          );
+        }
+
+        const candidateAssembled = StellarSdk.rpc
+          .assembleTransaction(candidateRawTx, simRes)
+          .build();
+        return { sim: simRes, assembled: candidateAssembled };
+      };
+
+      const firstSim = await simulateChannelTxOnce(initialRegime);
+      let sim = firstSim.sim;
+      let assembled = firstSim.assembled;
+
+      const tolerance = await evaluateSponsoredFeeTolerance({
+        operationKind: params.economicKind,
+        declaredMaxFeeStroops: BigInt(assembled.fee),
+        regime: initialRegime,
+        agreementId: params.matchedAgreementId,
+        simLatestLedger: sim.latestLedger,
+        fundsSafeVerified: true,
+        explicitMaxCapOverrideStroops: explicitOverrideStroops,
+        resimulateOnceFn: async (freshRegime) => {
+          const rerun = await simulateChannelTxOnce(freshRegime);
+          return {
+            declaredMaxFeeStroops: BigInt(rerun.assembled.fee),
+            simLatestLedger: rerun.sim.latestLedger,
+            preparedArtifact: rerun,
+          };
+        },
+      });
+
+      if (tolerance.preparedArtifact) {
+        sim = tolerance.preparedArtifact.sim;
+        assembled = tolerance.preparedArtifact.assembled;
       }
 
-      if (!sim || StellarSdk.rpc.Api.isSimulationError(sim)) {
-        throw new DomainRuleError(
-          'RELAYER_SIMULATION_FAILED',
-          `Simulación Soroban rechazada antes de patrocinar: ${
-            sim && 'error' in sim ? sim.error : 'sin respuesta'
-          }`,
-          422
-        );
-      }
-
-      const assembled = StellarSdk.rpc.assembleTransaction(rawTx, sim).build();
-      if (BigInt(assembled.fee) > feeCap) {
-        throw new DomainRuleError(
-          'RELAYER_FEE_CAP_EXCEEDED',
-          `La comisión total Soroban (${assembled.fee} stroops) excede el techo dinámico permitido para ${params.economicKind} (${feeCap} stroops).`,
-          422
-        );
-      }
-
+      const activeRegime = tolerance.regime;
+      const est = tolerance.estimate;
       const declaredResourceFee = BigInt(sim.minResourceFee || '0');
       const initialValidatorCollect =
-        regime.sorobanInclusionP90Stroops + declaredResourceFee;
+        activeRegime.sorobanInclusionP90Stroops + declaredResourceFee;
 
       assembled.sign(worker.keypair);
 
@@ -1008,6 +1039,7 @@ export class OpenZeppelinRelayerService {
           authEntries: validated.authEntries,
           economicKind: validated.economicKind,
           pool: est.pool,
+          matchedAgreementId: validated.matchedAgreementId,
           failoverTriggered,
         });
       }

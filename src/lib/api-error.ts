@@ -28,6 +28,7 @@ export function handleApiError(error: unknown) {
         error: {
           code: error.code,
           message: error.message,
+          ...(error.details ? { details: error.details } : {}),
         },
       },
       { status: error.httpStatus }

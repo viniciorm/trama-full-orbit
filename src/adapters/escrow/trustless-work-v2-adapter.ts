@@ -12,6 +12,7 @@ import { compactOnChainLabel } from '@/core/domain/hashing';
 import {
   buildOptimalFeeBumpTransaction,
   estimateOperationFeeStroops,
+  evaluateSponsoredFeeTolerance,
   getLiveSorobanCostRegime,
   recordSponsoredOperationMetric,
   type EconomicOperationKind,
@@ -1004,52 +1005,73 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
 
     const escrowWasmBytes = Buffer.from(factoryWasmHex, 'hex');
     const factoryContract = new StellarSdk.Contract(factoryContractId);
-    const inclusionBid = regime.recommendedInclusionBaseFeeStroops.toString();
 
-    const factoryCallTx = new StellarSdk.TransactionBuilder(adminAcc, {
-      fee: inclusionBid,
-      networkPassphrase: NETWORK_PASSPHRASE,
-    })
-      .addOperation(
-        factoryContract.call(
-          'tw_new_multi_release_escrow',
-          new StellarSdk.Address(adminKp.publicKey()).toScVal(),
-          StellarSdk.xdr.ScVal.scvBytes(escrowWasmBytes),
-          StellarSdk.xdr.ScVal.scvBytes(crypto.randomBytes(32)),
-          StellarSdk.xdr.ScVal.scvSymbol('initialize_escrow'),
-          StellarSdk.xdr.ScVal.scvVec(initArgs),
-          StellarSdk.xdr.ScVal.scvVec([
+    const simulateFactoryDeployOnce = async (
+      targetRegime: Awaited<ReturnType<typeof getLiveSorobanCostRegime>>
+    ) => {
+      const freshAdminAcc = await this.rpc.getAccount(adminKp.publicKey());
+      const inclusionBid =
+        targetRegime.recommendedInclusionBaseFeeStroops.toString();
+      const candidateCallTx = new StellarSdk.TransactionBuilder(freshAdminAcc, {
+        fee: inclusionBid,
+        networkPassphrase: NETWORK_PASSPHRASE,
+      })
+        .addOperation(
+          factoryContract.call(
+            'tw_new_multi_release_escrow',
             new StellarSdk.Address(adminKp.publicKey()).toScVal(),
             StellarSdk.xdr.ScVal.scvBytes(escrowWasmBytes),
-          ])
+            StellarSdk.xdr.ScVal.scvBytes(crypto.randomBytes(32)),
+            StellarSdk.xdr.ScVal.scvSymbol('initialize_escrow'),
+            StellarSdk.xdr.ScVal.scvVec(initArgs),
+            StellarSdk.xdr.ScVal.scvVec([
+              new StellarSdk.Address(adminKp.publicKey()).toScVal(),
+              StellarSdk.xdr.ScVal.scvBytes(escrowWasmBytes),
+            ])
+          )
         )
-      )
-      .setTimeout(90)
-      .build();
+        .setTimeout(90)
+        .build();
 
-    const simFactory = await simulateWithRpcRetry(this.rpc, factoryCallTx);
-    if (StellarSdk.rpc.Api.isSimulationError(simFactory)) {
-      throw new DomainRuleError(
-        'FACTORY_DEPLOY_SIMULATION_FAILED',
-        `La Factory oficial de Trustless Work V2 rechazó la inicialización atómica: ${simFactory.error}`,
-        422
-      );
-    }
+      const simRes = await simulateWithRpcRetry(this.rpc, candidateCallTx);
+      if (StellarSdk.rpc.Api.isSimulationError(simRes)) {
+        throw new DomainRuleError(
+          'FACTORY_DEPLOY_SIMULATION_FAILED',
+          `La Factory oficial de Trustless Work V2 rechazó la inicialización atómica: ${simRes.error}`,
+          422
+        );
+      }
 
-    const preparedFactoryTx = StellarSdk.rpc
-      .assembleTransaction(factoryCallTx, simFactory)
-      .build();
+      const assembledTx = StellarSdk.rpc
+        .assembleTransaction(candidateCallTx, simRes)
+        .build();
+      return { simFactory: simRes, preparedFactoryTx: assembledTx };
+    };
 
-    const factoryEst = estimateOperationFeeStroops(
-      'deploy_escrow_factory',
-      regime
-    );
-    if (BigInt(preparedFactoryTx.fee) > factoryEst.dynamicCeilingStroops) {
-      throw new DomainRuleError(
-        'FACTORY_DEPLOY_FEE_CAP_EXCEEDED',
-        `La tarifa de despliegue Factory (${preparedFactoryTx.fee} stroops) excede el techo dinámico de seguridad (${factoryEst.dynamicCeilingStroops} stroops).`,
-        422
-      );
+    const initialSim = await simulateFactoryDeployOnce(regime);
+    let simFactory = initialSim.simFactory;
+    let preparedFactoryTx = initialSim.preparedFactoryTx;
+
+    const feeDecision = await evaluateSponsoredFeeTolerance({
+      operationKind: 'deploy_escrow_factory',
+      declaredMaxFeeStroops: BigInt(preparedFactoryTx.fee),
+      regime,
+      milestoneCount: input.milestones.length,
+      simLatestLedger: simFactory.latestLedger,
+      fundsSafeVerified: true,
+      resimulateOnceFn: async (freshRegime) => {
+        const rerun = await simulateFactoryDeployOnce(freshRegime);
+        return {
+          declaredMaxFeeStroops: BigInt(rerun.preparedFactoryTx.fee),
+          simLatestLedger: rerun.simFactory.latestLedger,
+          preparedArtifact: rerun,
+        };
+      },
+    });
+
+    if (feeDecision.preparedArtifact) {
+      simFactory = feeDecision.preparedArtifact.simFactory;
+      preparedFactoryTx = feeDecision.preparedArtifact.preparedFactoryTx;
     }
 
     preparedFactoryTx.sign(adminKp);
@@ -1085,7 +1107,7 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
       inFlightRequiredStroops: preparedFactoryTx.fee,
       actualNetFeeStroops:
         factoryReceipt.feeChargedStroops || simFactory.minResourceFee || '0',
-      regime,
+      regime: feeDecision.regime,
     }).catch(() => {});
 
     let knownProtocolFeeAddress: string | null = null;
@@ -1581,18 +1603,51 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
       !(verified.parsed instanceof StellarSdk.FeeBumpTransaction) &&
       (await this.shouldSponsorGasForSigner(params.expectedSigner))
     ) {
-      const [infra, regime] = await Promise.all([
+      const [infra, initialRegime] = await Promise.all([
         getOrBootstrapTramaRoleInfra(),
         getLiveSorobanCostRegime(),
       ]);
       const sponsorKp = StellarSdk.Keypair.fromSecret(infra.adminSecret);
-      const optimalBump = buildOptimalFeeBumpTransaction({
-        sponsorKeypair: sponsorKp,
-        innerTx: verified.innerTx,
-        networkPassphrase: NETWORK_PASSPHRASE,
-        operationKind: mappedEconOp,
-        regime,
-      });
+      let optimalBump: ReturnType<typeof buildOptimalFeeBumpTransaction>;
+      try {
+        optimalBump = buildOptimalFeeBumpTransaction({
+          sponsorKeypair: sponsorKp,
+          innerTx: verified.innerTx,
+          networkPassphrase: NETWORK_PASSPHRASE,
+          operationKind: mappedEconOp,
+          regime: initialRegime,
+        });
+      } catch (err) {
+        if (
+          err instanceof DomainRuleError &&
+          err.code === 'FEE_BUMP_CEILING_EXCEEDED'
+        ) {
+          // Level-2 evaluation on fee rise between simulation and broadcast (no tx sent yet!)
+          const innerOpsCount = BigInt(
+            Math.max(1, verified.innerTx.operations.length)
+          );
+          const candidateRequired =
+            initialRegime.recommendedInclusionBaseFeeStroops *
+              (innerOpsCount + 1n) +
+            BigInt(verified.innerTx.fee);
+          const l2 = await evaluateSponsoredFeeTolerance({
+            operationKind: mappedEconOp,
+            declaredMaxFeeStroops: candidateRequired,
+            regime: initialRegime,
+            fundsSafeVerified: true,
+          });
+          optimalBump = buildOptimalFeeBumpTransaction({
+            sponsorKeypair: sponsorKp,
+            innerTx: verified.innerTx,
+            networkPassphrase: NETWORK_PASSPHRASE,
+            operationKind: mappedEconOp,
+            regime: l2.regime,
+            allowLevel2Variance: true,
+          });
+        } else {
+          throw err;
+        }
+      }
       txToSend = optimalBump.feeBumpTx;
       feeSponsored = true;
       declaredMaxFeeStroops = optimalBump.declaredMaxFeeStroops;

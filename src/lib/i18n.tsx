@@ -111,21 +111,98 @@ export function formatReferenceCurrencyAmount(
   return `≈ ${meta.symbol}${formatted} ${currency} ${refWord}`;
 }
 
+export interface RecoverableErrorInput {
+  code?: string;
+  message?: string;
+  retryable?: boolean;
+  fundsSafeVerified?: boolean;
+  diagnosticRef?: string;
+  technicalDetail?: string;
+}
+
+export interface TranslatedRecoverableError {
+  title: string;
+  detail: string;
+  canTopupTestnetUsdc?: boolean;
+  canSafeRetry?: boolean;
+  diagnosticRef?: string;
+  technicalDetail?: string;
+}
+
 /**
  * Translates technical, wallet, Passkey, relayer, and domain errors into clear,
  * human-understandable recovery instructions in Spanish or English.
+ * Never exposes internal stroops/Factory/XDR jargon in the primary message,
+ * and asserts fund safety ONLY when `fundsSafeVerified === true`.
  */
 export function translateRecoverableError(
   rawError: unknown,
-  locale: TramaLocale
-): { title: string; detail: string; canTopupTestnetUsdc?: boolean } {
+  locale: TramaLocale,
+  meta?: RecoverableErrorInput | null
+): TranslatedRecoverableError {
   const rawMsg =
-    rawError instanceof Error
+    meta?.message ||
+    (rawError instanceof Error
       ? rawError.message
       : typeof rawError === 'string'
         ? rawError
-        : '';
-  const upper = rawMsg.toUpperCase();
+        : '');
+  const codeUpper = (meta?.code || '').toUpperCase();
+  const upper = `${codeUpper} ${rawMsg}`.toUpperCase();
+  const fundsSafeVerified = Boolean(meta?.fundsSafeVerified);
+  const diagRef = meta?.diagnosticRef;
+  const techDetail = meta?.technicalDetail;
+
+  if (
+    codeUpper === 'NETWORK_FEE_TEMPORARILY_HIGH' ||
+    codeUpper === 'FEE_BUMP_CEILING_EXCEEDED' ||
+    codeUpper === 'FACTORY_DEPLOY_FEE_CAP_EXCEEDED' ||
+    codeUpper === 'RELAYER_FEE_CAP_EXCEEDED' ||
+    upper.includes('TECHO DINÁMICO DE SEGURIDAD') ||
+    upper.includes('TARIFA DE DESPLIEGUE FACTORY') ||
+    upper.includes('FEE_CAP_EXCEEDED')
+  ) {
+    if (locale === 'en') {
+      return {
+        title: 'Network processing costs temporarily elevated',
+        detail: fundsSafeVerified
+          ? 'Network processing costs are temporarily higher than expected. Your funds are safe, and you can try again.'
+          : 'Network processing costs are temporarily higher than expected. Verify the current agreement status above and try again.',
+        canSafeRetry: meta?.retryable !== false,
+        diagnosticRef: diagRef,
+        technicalDetail: techDetail,
+      };
+    }
+    return {
+      title: 'Costo de procesamiento temporalmente elevado',
+      detail: fundsSafeVerified
+        ? 'El costo de procesamiento de la red ha aumentado temporalmente. Tus fondos están seguros y puedes volver a intentarlo.'
+        : 'El costo de procesamiento de la red ha aumentado temporalmente. Verifica el estado actual del acuerdo arriba y vuelve a intentarlo.',
+      canSafeRetry: meta?.retryable !== false,
+      diagnosticRef: diagRef,
+      technicalDetail: techDetail,
+    };
+  }
+
+  if (codeUpper === 'ESCROW_ALREADY_FUNDED_ONCHAIN') {
+    return locale === 'en'
+      ? {
+          title: 'Escrow deposit already confirmed on Stellar Testnet',
+          detail:
+            'The protected escrow contract already holds the full agreed USDC amount. Refreshing the agreement workspace so you can continue without duplicating the deposit.',
+          canSafeRetry: false,
+          diagnosticRef: diagRef,
+          technicalDetail: techDetail,
+        }
+      : {
+          title: 'El depósito en custodia ya está confirmado en Stellar Testnet',
+          detail:
+            'El contrato de custodia protegida ya registra el monto completo en USDC. Actualiza el acuerdo para continuar con el siguiente paso sin duplicar el depósito.',
+          canSafeRetry: false,
+          diagnosticRef: diagRef,
+          technicalDetail: techDetail,
+        };
+  }
 
   if (
     upper.includes('INSUFFICIENT_USDC_BALANCE') ||
@@ -236,13 +313,21 @@ export function translateRecoverableError(
     return locale === 'en'
       ? {
           title: 'Sponsorship protection limit temporarily active',
-          detail:
-            'TRAMA paused new sponsored operations briefly to protect active escrows. Funded agreements remain protected and can settle normally; wait a moment before retrying.',
+          detail: fundsSafeVerified
+            ? 'TRAMA paused new sponsored operations briefly to protect active escrows. Your funds are safe, and you can try again in a moment.'
+            : 'TRAMA paused new sponsored operations briefly to protect active escrows. Funded agreements remain protected and can settle normally; wait a moment before retrying.',
+          canSafeRetry: meta?.retryable !== false,
+          diagnosticRef: diagRef,
+          technicalDetail: techDetail,
         }
       : {
           title: 'Protección temporal de patrocinio activa',
-          detail:
-            'TRAMA pausó momentáneamente nuevas solicitudes para proteger los acuerdos activos. Los fondos en custodia siguen 100% resguardados; espera unos segundos y reintenta.',
+          detail: fundsSafeVerified
+            ? 'TRAMA pausó momentáneamente nuevas solicitudes para proteger los acuerdos activos. Tus fondos están seguros y puedes volver a intentarlo en unos segundos.'
+            : 'TRAMA pausó momentáneamente nuevas solicitudes para proteger los acuerdos activos. Los acuerdos financiados siguen resguardados; espera unos segundos y reintenta.',
+          canSafeRetry: meta?.retryable !== false,
+          diagnosticRef: diagRef,
+          technicalDetail: techDetail,
         };
   }
 
@@ -266,18 +351,29 @@ export function translateRecoverableError(
   if (
     upper.includes('FETCH') ||
     upper.includes('NETWORK') ||
-    upper.includes('TIMEOUT')
+    upper.includes('TIMEOUT') ||
+    upper.includes('502') ||
+    upper.includes('503') ||
+    upper.includes('504')
   ) {
     return locale === 'en'
       ? {
           title: 'Temporary network delay contacting Stellar Testnet',
-          detail:
-            'Check your internet connection and refresh the agreement status before retrying so no action is repeated unnecessarily.',
+          detail: fundsSafeVerified
+            ? 'A temporary network delay occurred before sending any transaction. Your funds are safe, and you can try again.'
+            : 'Check your connection and retry safely — TRAMA will reconcile the current agreement state first so no operation is duplicated.',
+          canSafeRetry: true,
+          diagnosticRef: diagRef,
+          technicalDetail: techDetail,
         }
       : {
           title: 'Demora temporal de conexión con Stellar Testnet',
-          detail:
-            'Revisa tu conexión y actualiza el estado del acuerdo antes de reintentar para confirmar si la operación anterior llegó a registrarse.',
+          detail: fundsSafeVerified
+            ? 'Ocurrió una demora temporal de red antes de enviar la operación. Tus fondos están seguros y puedes volver a intentarlo.'
+            : 'Revisa tu conexión y pulsa Reintentar — TRAMA verificará primero el estado actual del acuerdo para no duplicar ninguna operación.',
+          canSafeRetry: true,
+          diagnosticRef: diagRef,
+          technicalDetail: techDetail,
         };
   }
 
@@ -287,12 +383,18 @@ export function translateRecoverableError(
         detail:
           rawMsg ||
           'Please verify your active role and account connection, then try again.',
+        canSafeRetry: Boolean(meta?.retryable),
+        diagnosticRef: diagRef,
+        technicalDetail: techDetail,
       }
     : {
         title: 'No pudimos completar este paso',
         detail:
           rawMsg ||
           'Verifica tu sesión activa y los datos ingresados e inténtalo nuevamente.',
+        canSafeRetry: Boolean(meta?.retryable),
+        diagnosticRef: diagRef,
+        technicalDetail: techDetail,
       };
 }
 
