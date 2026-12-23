@@ -1479,6 +1479,21 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
     }
   }
 
+  private async readUsdcBalancePostConfirm(
+    contractId: string,
+    operationType?: EscrowOperationType
+  ): Promise<bigint> {
+    let bal = await this.readUsdcContractBalanceStroops(contractId);
+    if (operationType === 'fund_escrow' && bal === 0n) {
+      // Guard against load-balanced Soroban RPC replicas lagging by 1 ledger right after pollTransaction(SUCCESS)
+      for (let retry = 0; retry < 5 && bal === 0n; retry++) {
+        await new Promise((r) => setTimeout(r, 800 * (retry + 1)));
+        bal = await this.readUsdcContractBalanceStroops(contractId);
+      }
+    }
+    return bal;
+  }
+
   async submitSignedTransaction(params: {
     signedXdr?: string;
     funcXdr?: string;
@@ -1534,8 +1549,9 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
         expectedActorAddress: params.expectedSigner,
       });
 
-      const balanceStroops = await this.readUsdcContractBalanceStroops(
-        params.contractId
+      const balanceStroops = await this.readUsdcBalancePostConfirm(
+        params.contractId,
+        params.operationType
       );
 
       return {
@@ -1675,8 +1691,9 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
       }).catch(() => {});
     }
 
-    const balanceStroops = await this.readUsdcContractBalanceStroops(
-      params.contractId
+    const balanceStroops = await this.readUsdcBalancePostConfirm(
+      params.contractId,
+      params.operationType
     );
 
     return {

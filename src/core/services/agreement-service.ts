@@ -1627,17 +1627,27 @@ export class AgreementService {
 
     const requiredFundingStroops = parseUsdcToStroops(agreement.totalAmountUsdc);
 
-    // Prevent double-funding if a previous fund_escrow already landed on-chain right before a client timeout
+    // Prevent double-funding & self-heal DB state if a previous fund_escrow already landed on-chain before a client/RPC timeout
     if (this.enforceLiveNetworkPrechecks && agreement.escrowContractId) {
       try {
         const liveState = await this.escrowPort.getOnChainEscrowState(
           agreement.escrowContractId
         );
+        const liveNum = Number(liveState.balanceUsdc || '0');
         const liveStroops =
-          Number(liveState.balanceUsdc || '0') > 0
-            ? parseUsdcToStroops(liveState.balanceUsdc)
-            : 0n;
+          liveNum > 0 ? parseUsdcToStroops(liveState.balanceUsdc) : 0n;
         if (liveStroops >= requiredFundingStroops) {
+          if (agreement.status === 'accepted_awaiting_funding') {
+            await db
+              .update(agreements)
+              .set({ status: 'funded_active', updatedAt: new Date() })
+              .where(
+                and(
+                  eq(agreements.id, agreement.id),
+                  eq(agreements.status, 'accepted_awaiting_funding')
+                )
+              );
+          }
           throw new DomainRuleError(
             'ESCROW_ALREADY_FUNDED_ONCHAIN',
             'Este contrato de custodia ya registra los fondos completos en Stellar Testnet. Actualiza la vista del acuerdo para continuar sin duplicar el depósito.',
@@ -2901,8 +2911,30 @@ export class AgreementService {
     });
 
     if (params.operationType === 'fund_escrow') {
-      const observedStroops = parseUsdcToStroops(receipt.onChainBalanceUsdc);
       const requiredStroops = parseUsdcToStroops(agreement.totalAmountUsdc);
+      let observedNum = Number(receipt.onChainBalanceUsdc || '0');
+      let observedStroops =
+        observedNum > 0 ? parseUsdcToStroops(receipt.onChainBalanceUsdc) : 0n;
+
+      // Extra replica-lag reconciliation if submit adapter returned 0.00 right at ledger boundary
+      if (observedStroops < requiredStroops && this.enforceLiveNetworkPrechecks) {
+        for (let retry = 0; retry < 3 && observedStroops < requiredStroops; retry++) {
+          await new Promise((r) => setTimeout(r, 900 * (retry + 1)));
+          try {
+            const liveState = await this.escrowPort.getOnChainEscrowState(
+              agreement.escrowContractId
+            );
+            observedNum = Number(liveState.balanceUsdc || '0');
+            observedStroops =
+              observedNum > 0
+                ? parseUsdcToStroops(liveState.balanceUsdc)
+                : 0n;
+          } catch {
+            // Keep last observedStroops
+          }
+        }
+      }
+
       if (observedStroops <= 0n) {
         throw new DomainRuleError(
           'ONCHAIN_FUNDING_BALANCE_ZERO',
@@ -2914,7 +2946,7 @@ export class AgreementService {
       if (observedStroops < requiredStroops) {
         throw new DomainRuleError(
           'ONCHAIN_FUNDING_AMOUNT_INSUFFICIENT',
-          `Consistencia bloqueada: el saldo depositado on-chain (${receipt.onChainBalanceUsdc} USDC) es menor al monto total comprometido del acuerdo (${agreement.totalAmountUsdc} USDC).`,
+          `Consistencia bloqueada: el saldo depositado on-chain (${formatStroopsToUsdc(observedStroops)} USDC) es menor al monto total comprometido del acuerdo (${agreement.totalAmountUsdc} USDC).`,
           422
         );
       }
