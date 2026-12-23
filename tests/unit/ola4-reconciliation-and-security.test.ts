@@ -90,34 +90,42 @@ describe('Ola 4A — Financial Reconciliation (0.987 vs 0.997 USDC) & Pre-Public
     }
   });
 
-  it('enforces cross-session Guided Demo isolation and releases Pool C reservations ONLY on expired/reset sandbox sessions', async () => {
+  it('enforces cross-session Guided Demo isolation, NEVER prematurely releases Pool C on funded unsettled demo escrows, preserves HKDF session seed, and settles Pool C only after escrow liquidation', async () => {
     const suffix = `${Date.now()}-${Math.floor(Math.random() * 9999)}`;
-    const clientA = StellarSdk.Keypair.random().publicKey();
-    const providerA = StellarSdk.Keypair.random().publicKey();
+    const clientUnfunded = StellarSdk.Keypair.random().publicKey();
+    const providerUnfunded = StellarSdk.Keypair.random().publicKey();
+    const clientFunded = StellarSdk.Keypair.random().publicKey();
+    const providerFunded = StellarSdk.Keypair.random().publicKey();
     const clientReal = StellarSdk.Keypair.random().publicKey();
     const providerReal = StellarSdk.Keypair.random().publicKey();
 
-    const tokenA = `tok-a-${suffix}`;
-    const tokenHashA = crypto
+    const tokenUnfunded = `tok-unfunded-${suffix}`;
+    const tokenHashUnfunded = crypto
       .createHash('sha256')
-      .update(tokenA, 'utf8')
+      .update(tokenUnfunded, 'utf8')
       .digest('hex');
 
-    // Insert 1 sandbox agreement + 1 real user agreement, each with an active Pool C reservation
-    const [sandboxAg] = await db
+    const tokenFunded = `tok-funded-${suffix}`;
+    const tokenHashFunded = crypto
+      .createHash('sha256')
+      .update(tokenFunded, 'utf8')
+      .digest('hex');
+
+    // 1. Unfunded sandbox agreement (aborted pre-funding Pool C reservation -> safe to release)
+    const [unfundedSandboxAg] = await db
       .insert(agreements)
       .values({
-        slug: `ola4-sbx-${suffix}`,
-        engagementId: `SBX-${suffix}`,
-        title: 'Sandbox Isolation Test',
+        slug: `ola4-sbx-unfunded-${suffix}`,
+        engagementId: `SBXU-${suffix}`,
+        title: 'Sandbox Unfunded Draft',
         eventName: 'Sandbox Event',
         eventDate: '2026-12-28',
         eventLocation: 'Santiago',
-        serviceScope: 'Sandbox isolation test scope',
+        serviceScope: 'Unfunded sandbox draft scope',
         clientLabel: 'Demo Client',
         providerLabel: 'Demo Provider',
-        clientAddress: clientA,
-        providerAddress: providerA,
+        clientAddress: clientUnfunded,
+        providerAddress: providerUnfunded,
         totalAmountUsdc: '2.50',
         agreementCommitmentHash:
           's256:AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA',
@@ -126,12 +134,41 @@ describe('Ola 4A — Financial Reconciliation (0.987 vs 0.997 USDC) & Pre-Public
         checkinPinHash: '0'.repeat(64),
         checkinPinSalt: '0'.repeat(32),
         isSandbox: true,
+        status: 'accepted_awaiting_funding',
+        escrowContractId: null,
+      })
+      .returning();
+
+    // 2. Funded & unsettled sandbox agreement (MUST keep Pool C 'active' and session unpruned until settled!)
+    const [fundedSandboxAg] = await db
+      .insert(agreements)
+      .values({
+        slug: `ola4-sbx-funded-${suffix}`,
+        engagementId: `SBXF-${suffix}`,
+        title: 'Sandbox Funded Unsettled Escrow',
+        eventName: 'Sandbox Funded Event',
+        eventDate: '2026-12-28',
+        eventLocation: 'Santiago',
+        serviceScope: 'Funded sandbox escrow that must NOT lose Pool C reserve prematurely',
+        clientLabel: 'Demo Client',
+        providerLabel: 'Demo Provider',
+        clientAddress: clientFunded,
+        providerAddress: providerFunded,
+        totalAmountUsdc: '2.50',
+        agreementCommitmentHash:
+          's256:CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC',
+        agreementSalt: '2'.repeat(64),
+        checkinPinEncrypted: 'enc:v2:test',
+        checkinPinHash: '2'.repeat(64),
+        checkinPinSalt: '2'.repeat(32),
+        isSandbox: true,
         status: 'funded_active',
         escrowContractId:
           'CABTI4NUKJNLCRLVSXT5LBCJ7MVWCBK56BZN2JH7XTHTDDW7HNQDG22A',
       })
       .returning();
 
+    // 3. Real user funded agreement (`isSandbox: false` -> NEVER touched by sandbox cleanup)
     const [realAg] = await db
       .insert(agreements)
       .values({
@@ -160,74 +197,160 @@ describe('Ola 4A — Financial Reconciliation (0.987 vs 0.997 USDC) & Pre-Public
       })
       .returning();
 
-    await db.insert(sponsorshipReservations).values([
-      {
-        agreementId: sandboxAg.id,
-        slug: sandboxAg.slug,
-        pendingMilestonesCount: 2,
-        reservedStroops: '2500000',
-        rentRateSnapshotStroops: '100',
-        status: 'active',
-      },
-      {
-        agreementId: realAg.id,
-        slug: realAg.slug,
-        pendingMilestonesCount: 2,
-        reservedStroops: '2500000',
-        rentRateSnapshotStroops: '100',
-        status: 'active',
-      },
-    ]);
+    const sessionIdUnfunded = crypto.randomUUID();
+    const sessionIdFunded = crypto.randomUUID();
 
-    const sessionIdA = crypto.randomUUID();
-    await db.insert(demoSandboxSessions).values({
-      id: sessionIdA,
-      tokenHash: tokenHashA,
-      templateId: 'event_photography',
-      clientAddress: clientA,
-      providerAddress: providerA,
-      agreementSlug: sandboxAg.slug,
-      opsExecuted: 2,
-      expiresAt: new Date(Date.now() + 3600_000),
-    });
+    try {
+      await db.insert(sponsorshipReservations).values([
+        {
+          agreementId: unfundedSandboxAg.id,
+          slug: unfundedSandboxAg.slug,
+          pendingMilestonesCount: 2,
+          reservedStroops: '2500000',
+          rentRateSnapshotStroops: '100',
+          status: 'active',
+        },
+        {
+          agreementId: fundedSandboxAg.id,
+          slug: fundedSandboxAg.slug,
+          pendingMilestonesCount: 2,
+          reservedStroops: '2500000',
+          rentRateSnapshotStroops: '100',
+          status: 'active',
+        },
+        {
+          agreementId: realAg.id,
+          slug: realAg.slug,
+          pendingMilestonesCount: 2,
+          reservedStroops: '2500000',
+          rentRateSnapshotStroops: '100',
+          status: 'active',
+        },
+      ]);
 
-    // Cross-session token rejection: wrong token cannot sign on Session A
-    await expect(
-      signGuidedDemoTestnetTx({
-        sandboxSessionId: sessionIdA,
-        sandboxToken: 'wrong-attacker-token',
-        role: 'client',
-        unsignedXdr: 'AAAA',
-      })
-    ).rejects.toThrowError(/inválida/);
+      // Funded session expired 48 hours ago (> 24h prune cutoff) to verify it is NOT pruned while unsettled!
+      await db.insert(demoSandboxSessions).values([
+        {
+          id: sessionIdUnfunded,
+          tokenHash: tokenHashUnfunded,
+          templateId: 'event_photography',
+          clientAddress: clientUnfunded,
+          providerAddress: providerUnfunded,
+          agreementSlug: unfundedSandboxAg.slug,
+          opsExecuted: 1,
+          expiresAt: new Date(Date.now() + 3600_000),
+        },
+        {
+          id: sessionIdFunded,
+          tokenHash: tokenHashFunded,
+          templateId: 'event_photography',
+          clientAddress: clientFunded,
+          providerAddress: providerFunded,
+          agreementSlug: fundedSandboxAg.slug,
+          opsExecuted: 3,
+          expiresAt: new Date(Date.now() - 48 * 3600_000),
+        },
+      ]);
 
-    // Resetting Session A with valid token expires Session A and releases ONLY sandboxAg's Pool C reserve
-    const cleanupRes = await cleanupExpiredOrResetSandboxSessions({
-      previousSandboxSessionId: sessionIdA,
-      previousSandboxToken: tokenA,
-    });
-    expect(cleanupRes.releasedSandboxReservations).toBeGreaterThanOrEqual(1);
+      // Cross-session token rejection: wrong token cannot sign on Session
+      await expect(
+        signGuidedDemoTestnetTx({
+          sandboxSessionId: sessionIdUnfunded,
+          sandboxToken: 'wrong-attacker-token',
+          role: 'client',
+          unsignedXdr: 'AAAA',
+        })
+      ).rejects.toThrowError(/inválida/);
 
-    const [sbxResAfter] = await db
-      .select()
-      .from(sponsorshipReservations)
-      .where(eq(sponsorshipReservations.agreementId, sandboxAg.id));
-    const [realResAfter] = await db
-      .select()
-      .from(sponsorshipReservations)
-      .where(eq(sponsorshipReservations.agreementId, realAg.id));
+      // Pass 1: On-chain settlement of funded escrow not yet executed (e.g. RPC offline / deferred)
+      const pass1 = await cleanupExpiredOrResetSandboxSessions({
+        previousSandboxSessionId: sessionIdUnfunded,
+        previousSandboxToken: tokenUnfunded,
+        settlementExecutor: async () => false,
+      });
 
-    expect(sbxResAfter.status).toBe('released');
-    expect(realResAfter.status).toBe('active'); // Real funded agreement remains 100% protected!
+      expect(pass1.releasedSandboxReservations).toBeGreaterThanOrEqual(1);
+      expect(pass1.pendingFundedSandboxEscrows).toBeGreaterThanOrEqual(1);
 
-    // Subsequent sign attempt on reset/expired session fails closed with SANDBOX_SESSION_EXPIRED
-    await expect(
-      signGuidedDemoTestnetTx({
-        sandboxSessionId: sessionIdA,
-        sandboxToken: tokenA,
-        role: 'client',
-        unsignedXdr: 'AAAA',
-      })
-    ).rejects.toThrowError(/expiró/);
+      const [unfundedResPass1] = await db
+        .select()
+        .from(sponsorshipReservations)
+        .where(eq(sponsorshipReservations.agreementId, unfundedSandboxAg.id));
+      const [fundedResPass1] = await db
+        .select()
+        .from(sponsorshipReservations)
+        .where(eq(sponsorshipReservations.agreementId, fundedSandboxAg.id));
+      const [realResPass1] = await db
+        .select()
+        .from(sponsorshipReservations)
+        .where(eq(sponsorshipReservations.agreementId, realAg.id));
+      const [fundedSessionStillExists] = await db
+        .select()
+        .from(demoSandboxSessions)
+        .where(eq(demoSandboxSessions.id, sessionIdFunded));
+
+      expect(unfundedResPass1.status).toBe('released');
+      // CRITICAL: Funded unsettled sandbox agreement MUST retain its Pool C reservation & HKDF session seed!
+      expect(fundedResPass1.status).toBe('active');
+      expect(fundedSessionStillExists?.id).toBe(sessionIdFunded);
+      expect(realResPass1.status).toBe('active');
+
+      // Pass 2: Funded sandbox escrow settles via official TW V2 unwind (`dispute_resolved` + Pool C `'settled'`)
+      const pass2 = await cleanupExpiredOrResetSandboxSessions({
+        maxFundedAutoSettlements: 5,
+        settlementExecutor: async ({ agreementSlug }) => {
+          await db
+            .update(agreements)
+            .set({ status: 'dispute_resolved' })
+            .where(eq(agreements.slug, agreementSlug));
+          await db
+            .update(sponsorshipReservations)
+            .set({ status: 'settled' })
+            .where(eq(sponsorshipReservations.slug, agreementSlug));
+          return true;
+        },
+      });
+
+      expect(pass2.fundedSandboxEscrowsSettled).toBeGreaterThanOrEqual(1);
+
+      const [fundedResPass2] = await db
+        .select()
+        .from(sponsorshipReservations)
+        .where(eq(sponsorshipReservations.agreementId, fundedSandboxAg.id));
+      const [fundedSessionPrunedAfterSettle] = await db
+        .select()
+        .from(demoSandboxSessions)
+        .where(eq(demoSandboxSessions.id, sessionIdFunded));
+      const [realResPass2] = await db
+        .select()
+        .from(sponsorshipReservations)
+        .where(eq(sponsorshipReservations.agreementId, realAg.id));
+
+      expect(fundedResPass2.status).toBe('settled');
+      expect(fundedSessionPrunedAfterSettle).toBeUndefined(); // Safe to prune >24h session AFTER escrow settled!
+      expect(realResPass2.status).toBe('active');
+
+      // Subsequent sign attempt on reset/expired session fails closed with SANDBOX_SESSION_EXPIRED
+      await expect(
+        signGuidedDemoTestnetTx({
+          sandboxSessionId: sessionIdUnfunded,
+          sandboxToken: tokenUnfunded,
+          role: 'client',
+          unsignedXdr: 'AAAA',
+        })
+      ).rejects.toThrowError(/expiró/);
+    } finally {
+      await db
+        .delete(demoSandboxSessions)
+        .where(eq(demoSandboxSessions.id, sessionIdUnfunded));
+      await db
+        .delete(demoSandboxSessions)
+        .where(eq(demoSandboxSessions.id, sessionIdFunded));
+      await db
+        .delete(agreements)
+        .where(eq(agreements.id, unfundedSandboxAg.id));
+      await db.delete(agreements).where(eq(agreements.id, fundedSandboxAg.id));
+      await db.delete(agreements).where(eq(agreements.id, realAg.id));
+    }
   });
 });

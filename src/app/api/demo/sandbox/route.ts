@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import {
+  cleanupExpiredOrResetSandboxSessions,
   signGuidedDemoTestnetTx,
   startOrResetGuidedDemoSession,
 } from '@/adapters/stellar/demo-sandbox-service';
@@ -9,6 +10,7 @@ import {
 } from '@/core/domain/smart-brief-templates';
 import { DomainRuleError } from '@/core/domain/state-machine';
 import { handleApiError } from '@/lib/api-error';
+import { verifyDiagnosticsAuthorization } from '@/lib/diagnostics-auth';
 import {
   assertMaxPayloadBytes,
   enforcePersistentRateLimit,
@@ -21,7 +23,7 @@ export async function POST(request: NextRequest) {
     const rawBody = await request.text();
     assertMaxPayloadBytes(rawBody, 49_152);
     const body = JSON.parse(rawBody) as {
-      action: 'start' | 'reset' | 'sign_testnet_tx';
+      action: 'start' | 'reset' | 'sign_testnet_tx' | 'reconcile_expired';
       initialRole?: 'client' | 'provider';
       templateId?: string;
       locale?: 'es' | 'en';
@@ -31,7 +33,20 @@ export async function POST(request: NextRequest) {
       sandboxToken?: string;
       role?: 'client' | 'provider';
       unsignedXdr?: string;
+      maxFundedAutoSettlements?: number;
     };
+
+    if (body.action === 'reconcile_expired') {
+      verifyDiagnosticsAuthorization(request.headers);
+      const maxBatch = Math.min(
+        Math.max(Number(body.maxFundedAutoSettlements ?? 5), 1),
+        15
+      );
+      const summary = await cleanupExpiredOrResetSandboxSessions({
+        maxFundedAutoSettlements: maxBatch,
+      });
+      return NextResponse.json(summary);
+    }
 
     if (body.action === 'start' || body.action === 'reset') {
       await enforcePersistentRateLimit({

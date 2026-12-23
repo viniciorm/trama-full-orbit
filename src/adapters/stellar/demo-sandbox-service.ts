@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import * as StellarSdk from '@stellar/stellar-sdk';
-import { and, eq, inArray, lt, sql } from 'drizzle-orm';
+import { and, asc, eq, inArray, lt, notInArray, sql } from 'drizzle-orm';
 import {
   HORIZON_URL,
   NETWORK_PASSPHRASE,
@@ -23,6 +23,7 @@ import { db, isDatabaseConfigured } from '@/db';
 import {
   agreements,
   demoSandboxSessions,
+  milestones,
   sponsorshipReservations,
 } from '@/db/schema';
 
@@ -141,33 +142,190 @@ export interface GuidedDemoSessionPayload {
   expiresAt: string;
 }
 
+const FUNDED_UNSETTLED_STATUSES = new Set([
+  'funded_active',
+  'milestone_1_released',
+  'disputed',
+]);
+
+export function isFundedUnsettledSandboxAgreement(agreement: {
+  isSandbox: boolean;
+  escrowContractId: string | null;
+  status: string;
+}): boolean {
+  return (
+    Boolean(agreement.isSandbox) &&
+    Boolean(agreement.escrowContractId) &&
+    FUNDED_UNSETTLED_STATUSES.has(agreement.status)
+  );
+}
+
 /**
- * Cleans up expired Guided Demo sandbox sessions and releases accounting Pool C
- * reservations ONLY for expired or explicitly reset `isSandbox: true` demo agreements,
- * preventing abandoned evaluator demos from starving Pool C while NEVER touching
- * real user agreements (`isSandbox === false`).
+ * Settles an abandoned/expired or explicitly reset funded Guided Demo (`isSandbox: true`)
+ * escrow on Stellar Testnet via official Trustless Work V2 operations (`dispute_milestone`
+ * signed by the session's isolated `clientKp` + `resolve_dispute` 100% refund signed by
+ * `TRAMA_TESTNET_RESOLVER_SECRET`).
+ *
+ * Pool C reservations are ONLY transitioned to `'settled'` by `AgreementService` AFTER
+ * all remaining unsettled milestones have been liquidated on-chain — never before!
+ */
+export async function settleAbandonedFundedSandboxEscrow(params: {
+  sandboxSessionId: string;
+  agreementSlug: string;
+}): Promise<boolean> {
+  assertTestnetOnlyEnvironment();
+
+  const resolverSecret = process.env.TRAMA_TESTNET_RESOLVER_SECRET?.trim();
+  if (!resolverSecret) {
+    return false;
+  }
+
+  const [agreement] = await db
+    .select()
+    .from(agreements)
+    .where(
+      and(
+        eq(agreements.slug, params.agreementSlug),
+        eq(agreements.isSandbox, true)
+      )
+    )
+    .limit(1);
+
+  if (!agreement || !isFundedUnsettledSandboxAgreement(agreement)) {
+    return true;
+  }
+
+  const resolverKp = StellarSdk.Keypair.fromSecret(resolverSecret);
+  const effectiveResolver =
+    agreement.arbiterAddress || agreement.escrowResolverAddress;
+  if (effectiveResolver && effectiveResolver !== resolverKp.publicKey()) {
+    return false;
+  }
+
+  const clientKp = deriveIsolatedSandboxKeypair(
+    params.sandboxSessionId,
+    'client'
+  );
+  if (clientKp.publicKey() !== agreement.clientAddress) {
+    return false;
+  }
+
+  const milestoneRows = await db
+    .select()
+    .from(milestones)
+    .where(eq(milestones.agreementId, agreement.id))
+    .orderBy(asc(milestones.index));
+
+  for (const m of milestoneRows) {
+    if (m.status === 'released' || m.status === 'resolved') {
+      continue;
+    }
+
+    if (m.status !== 'disputed') {
+      const prepDispute = await agreementService.prepareDisputeTransaction({
+        slug: agreement.slug,
+        actorAddress: agreement.clientAddress,
+        milestoneIndex: m.index,
+        reason:
+          'Liquidación automática de sesión Demo Guiada expirada/reiniciada (Testnet)',
+      });
+      if (!prepDispute.unsignedXdr) {
+        return false;
+      }
+      const disputeTx = StellarSdk.TransactionBuilder.fromXDR(
+        prepDispute.unsignedXdr,
+        NETWORK_PASSPHRASE
+      );
+      disputeTx.sign(clientKp);
+
+      await agreementService.confirmAndPersistSignedOperation({
+        slug: agreement.slug,
+        actorAddress: agreement.clientAddress,
+        signedXdr: disputeTx.toXDR(),
+        operationType: 'milestone_dispute',
+        prepareToken: prepDispute.prepareToken,
+        milestoneIndex: m.index,
+      });
+    }
+
+    const prepResolve = await agreementService.prepareResolveDisputeTransaction({
+      slug: agreement.slug,
+      actorAddress: resolverKp.publicKey(),
+      milestoneIndex: m.index,
+      distributions: [
+        {
+          recipientAddress: agreement.clientAddress,
+          amountUsdc: m.amountUsdc,
+        },
+      ],
+    });
+    if (!prepResolve.unsignedXdr) {
+      return false;
+    }
+    const resolveTx = StellarSdk.TransactionBuilder.fromXDR(
+      prepResolve.unsignedXdr,
+      NETWORK_PASSPHRASE
+    );
+    resolveTx.sign(resolverKp);
+
+    await agreementService.confirmAndPersistSignedOperation({
+      slug: agreement.slug,
+      actorAddress: resolverKp.publicKey(),
+      signedXdr: resolveTx.toXDR(),
+      operationType: 'dispute_resolve',
+      prepareToken: prepResolve.prepareToken,
+      milestoneIndex: m.index,
+    });
+  }
+
+  return true;
+}
+
+export interface SandboxCleanupSummary {
+  expiredSessionsCleaned: number;
+  releasedSandboxReservations: number;
+  fundedSandboxEscrowsSettled: number;
+  pendingFundedSandboxEscrows: number;
+}
+
+/**
+ * Cleans up expired or explicitly reset Guided Demo sandbox sessions safely:
+ *  - Unfunded or already-settled (`completed` / `dispute_resolved` / `cancelled`) sandbox
+ *    agreements release any leftover active Pool C reservation (`status = 'released'`) and
+ *    cancel abandoned unfunded drafts.
+ *  - Funded & unsettled (`funded_active` / `milestone_1_released` / `disputed`) sandbox
+ *    agreements NEVER release their Pool C reservation prematurely and NEVER have their
+ *    `demo_sandbox_sessions` HKDF seed row pruned until on-chain settlement completes!
+ *  - Real user agreements (`isSandbox === false`) are NEVER touched.
  */
 export async function cleanupExpiredOrResetSandboxSessions(options?: {
   previousSandboxSessionId?: string | null;
   previousSandboxToken?: string | null;
-}): Promise<{ expiredSessionsCleaned: number; releasedSandboxReservations: number }> {
+  maxFundedAutoSettlements?: number;
+  settlementExecutor?: (params: {
+    sandboxSessionId: string;
+    agreementSlug: string;
+  }) => Promise<boolean>;
+}): Promise<SandboxCleanupSummary> {
   if (!isDatabaseConfigured()) {
-    return { expiredSessionsCleaned: 0, releasedSandboxReservations: 0 };
+    return {
+      expiredSessionsCleaned: 0,
+      releasedSandboxReservations: 0,
+      fundedSandboxEscrowsSettled: 0,
+      pendingFundedSandboxEscrows: 0,
+    };
   }
 
   const now = new Date();
+  const explicitResetSessionId = options?.previousSandboxSessionId?.trim() || null;
+  let verifiedExplicitResetId: string | null = null;
 
   // 1. If caller explicitly resets their own authenticated sandbox session, expire it immediately
-  if (
-    options?.previousSandboxSessionId?.trim() &&
-    options?.previousSandboxToken?.trim()
-  ) {
+  if (explicitResetSessionId && options?.previousSandboxToken?.trim()) {
     const [prev] = await db
       .select()
       .from(demoSandboxSessions)
-      .where(
-        eq(demoSandboxSessions.id, options.previousSandboxSessionId.trim())
-      )
+      .where(eq(demoSandboxSessions.id, explicitResetSessionId))
       .limit(1);
 
     if (prev) {
@@ -180,6 +338,7 @@ export async function cleanupExpiredOrResetSandboxSessions(options?: {
         expected.length === provided.length &&
         crypto.timingSafeEqual(expected, provided)
       ) {
+        verifiedExplicitResetId = prev.id;
         await db
           .update(demoSandboxSessions)
           .set({ expiresAt: new Date(now.getTime() - 1000) })
@@ -188,11 +347,12 @@ export async function cleanupExpiredOrResetSandboxSessions(options?: {
     }
   }
 
-  // 2. Find all expired sandbox sessions and release active Pool C reservations strictly for `isSandbox: true` agreements
+  // 2. Inspect all expired sandbox sessions
   const expiredRows = await db
     .select({
       id: demoSandboxSessions.id,
       agreementSlug: demoSandboxSessions.agreementSlug,
+      expiresAt: demoSandboxSessions.expiresAt,
     })
     .from(demoSandboxSessions)
     .where(lt(demoSandboxSessions.expiresAt, now));
@@ -202,9 +362,19 @@ export async function cleanupExpiredOrResetSandboxSessions(options?: {
     .filter((s): s is string => Boolean(s));
 
   let releasedCount = 0;
+  let fundedSettledCount = 0;
+  let pendingFundedCount = 0;
+  const protectedUnsettledSessionIds = new Set<string>();
+
   if (expiredSlugs.length > 0) {
     const sandboxAgreements = await db
-      .select({ id: agreements.id })
+      .select({
+        id: agreements.id,
+        slug: agreements.slug,
+        isSandbox: agreements.isSandbox,
+        escrowContractId: agreements.escrowContractId,
+        status: agreements.status,
+      })
       .from(agreements)
       .where(
         and(
@@ -212,14 +382,85 @@ export async function cleanupExpiredOrResetSandboxSessions(options?: {
           eq(agreements.isSandbox, true)
         )
       );
-    const sandboxIds = sandboxAgreements.map((a) => a.id);
-    if (sandboxIds.length > 0) {
+
+    const agreementBySlug = new Map(sandboxAgreements.map((a) => [a.slug, a]));
+    const safeToReleaseReservationIds: string[] = [];
+    const unfundedDraftIdsToCancel: string[] = [];
+
+    // Prioritize the caller's explicitly reset session first if it was funded
+    const orderedSessions = [...expiredRows].sort((a, b) => {
+      if (a.id === verifiedExplicitResetId) return -1;
+      if (b.id === verifiedExplicitResetId) return 1;
+      return a.expiresAt.getTime() - b.expiresAt.getTime();
+    });
+
+    const maxAutoSettlements = options?.maxFundedAutoSettlements ?? 1;
+    const executor =
+      options?.settlementExecutor ?? settleAbandonedFundedSandboxEscrow;
+    let settlementAttempts = 0;
+
+    for (const sess of orderedSessions) {
+      if (!sess.agreementSlug) continue;
+      const ag = agreementBySlug.get(sess.agreementSlug);
+      if (!ag) continue;
+
+      if (isFundedUnsettledSandboxAgreement(ag)) {
+        // Attempt official on-chain settlement within batch cap; NEVER release Pool C prematurely!
+        let settledNow = false;
+        if (settlementAttempts < maxAutoSettlements) {
+          settlementAttempts += 1;
+          try {
+            settledNow = await executor({
+              sandboxSessionId: sess.id,
+              agreementSlug: ag.slug,
+            });
+          } catch {
+            settledNow = false;
+          }
+        }
+
+        if (settledNow) {
+          fundedSettledCount += 1;
+        } else {
+          pendingFundedCount += 1;
+          protectedUnsettledSessionIds.add(sess.id);
+        }
+      } else {
+        // Unfunded (`draft_created` / `accepted_awaiting_funding` / `!escrowContractId`)
+        // or already terminal (`completed` / `dispute_resolved` / `cancelled`) -> safe to release any leftover active Pool C reservation
+        safeToReleaseReservationIds.push(ag.id);
+        if (
+          !ag.escrowContractId &&
+          (ag.status === 'awaiting_acceptance' ||
+            ag.status === 'accepted_awaiting_funding')
+        ) {
+          unfundedDraftIdsToCancel.push(ag.id);
+        }
+      }
+    }
+
+    if (unfundedDraftIdsToCancel.length > 0) {
+      await db
+        .update(agreements)
+        .set({ status: 'cancelled', updatedAt: now })
+        .where(
+          and(
+            inArray(agreements.id, unfundedDraftIdsToCancel),
+            eq(agreements.isSandbox, true)
+          )
+        );
+    }
+
+    if (safeToReleaseReservationIds.length > 0) {
       const released = await db
         .update(sponsorshipReservations)
         .set({ status: 'released', updatedAt: now })
         .where(
           and(
-            inArray(sponsorshipReservations.agreementId, sandboxIds),
+            inArray(
+              sponsorshipReservations.agreementId,
+              safeToReleaseReservationIds
+            ),
             eq(sponsorshipReservations.status, 'active')
           )
         )
@@ -228,15 +469,29 @@ export async function cleanupExpiredOrResetSandboxSessions(options?: {
     }
   }
 
-  // 3. Prune expired sandbox session rows older than 24 hours
+  // 3. Prune expired sandbox session rows older than 24 hours ONLY when their escrow is NOT funded-unsettled!
   const pruneCutoff = new Date(now.getTime() - 24 * 3600_000);
-  await db
-    .delete(demoSandboxSessions)
-    .where(lt(demoSandboxSessions.expiresAt, pruneCutoff));
+  const protectedIds = [...protectedUnsettledSessionIds];
+  if (protectedIds.length > 0) {
+    await db
+      .delete(demoSandboxSessions)
+      .where(
+        and(
+          lt(demoSandboxSessions.expiresAt, pruneCutoff),
+          notInArray(demoSandboxSessions.id, protectedIds)
+        )
+      );
+  } else {
+    await db
+      .delete(demoSandboxSessions)
+      .where(lt(demoSandboxSessions.expiresAt, pruneCutoff));
+  }
 
   return {
     expiredSessionsCleaned: expiredRows.length,
     releasedSandboxReservations: releasedCount,
+    fundedSandboxEscrowsSettled: fundedSettledCount,
+    pendingFundedSandboxEscrows: pendingFundedCount,
   };
 }
 
