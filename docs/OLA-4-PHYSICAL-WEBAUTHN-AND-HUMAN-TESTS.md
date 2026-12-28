@@ -1,127 +1,68 @@
-# TRAMA Full Orbit — Ola 4: Validación Física WebAuthn y Protocolo de Pruebas Humanas
+# TRAMA Full Orbit — Taxonomía de Verificación, Validación Física WebAuthn y Protocolo de Pruebas Humanas (`v0.3.0-full-orbit`)
 
-Este documento prepara las instrucciones paso a paso y las plantillas de registro para las pruebas físicas y humanas de la **Ola 4B**, una vez publicado el despliegue independiente `https://trama-full-orbit.vercel.app/`.
-
-> **Transparencia metodológica obligatoria (Secciones 5 y 6):**
-> - Todas las pruebas completadas hasta la **Ola 4A** corresponden a **pruebas automatizadas sobre Stellar Testnet real utilizando autenticadores virtuales WebAuthn (`secp256r1` P-256)** y sesiones reales de navegador Chromium (`320px` a `1280px`).
-> - **Ningún dispositivo biométrico físico ni participante humano externo se reporta como validado antes de ejecutar las sesiones reales en la Ola 4B.** Los cuadros de resultados físicos y humanos permanecen explícitamente marcados como `PENDIENTE DE EJECUCIÓN EN OLA 4B`.
-
----
-
-## Parte 1 — Instrucciones Simples para Validación Física WebAuthn (Sección 5)
-
-Ejecutar sobre `https://trama-full-orbit.vercel.app/` (con `rpId = trama-full-orbit.vercel.app` y HTTPS activo). Tiempo total estimado: **12–15 minutos**.
-
-### Prueba F1 — Registro con Passkey desde Computador y Creación Diferida (Lazy Deploy)
-1. Abre `https://trama-full-orbit.vercel.app/` en tu computador (Chrome, Edge o Safari).
-2. Pulsa **"Conectar / Passkey"** → **"Crear cuenta con Passkey (Huella / Face ID / PIN)"** e ingresa un alias de prueba (ej. `Marco Desktop`).
-3. Confirma con el autenticador físico del equipo (**Windows Hello**, **Touch ID** o llave física FIDO2).
-4. **Qué verificar:**
-   - Se asigna instantáneamente una dirección determinística de Smart Account **`C...`** con saldo `0 XLM`.
-   - Verifica en Stellar Expert (`https://stellar.expert/explorer/testnet/contract/<TU_DIRECCION_C>`) que el contrato **todavía no fue desplegado on-chain** (`Lazy Deploy`: `0` transacciones consumidas al registrarse y explorar).
-5. Ve a `/nuevo`, redacta una propuesta y genera el enlace de invitación confirmando que tampoco exige XLM ni despliega contratos innecesariamente antes de operar financieramente.
-
-### Prueba F2 — Registro desde Android (Biometría / PIN del Dispositivo)
-1. Desde un teléfono **Android** (Chrome con Google Password Manager activo), abre el enlace de invitación creado en `F1`.
-2. Pulsa **"Aceptar propuesta"** → **"Crear cuenta con Passkey"** y autoriza con tu **huella digital / reconocimiento facial / PIN de bloqueo Android**.
-3. Firma la aceptación del acuerdo.
-4. **Qué verificar:**
-   - El navegador móvil solicita desbloqueo biométrico nativo sin pedir instalar Freighter, Lobstr ni extensiones.
-   - La cuenta `C...` móvil queda vinculada como contraparte del acuerdo.
-
-### Prueba F3 — Registro desde iOS / iPadOS (Si hay un dispositivo disponible)
-1. Si cuentas con un iPhone o iPad (Safari / Chrome iOS 16+ con iCloud Keychain activo), abre `https://trama-full-orbit.vercel.app/` y crea o accede con una Passkey mediante **Face ID / Touch ID**.
-2. *Si no hay un dispositivo iOS disponible durante la Ola 4B, dejar registrado explícitamente como `No probado (sin dispositivo físico iOS disponible)`.*
-
-### Prueba F4 — Despliegue On-Demand, Fondeo Testnet y Autorización Financiera Patrocinada (`0 XLM`)
-1. En la sesión del **Contratante**, pulsa **"Obtener USDC de prueba primero"** (`+5.00 USDC` Testnet).
-2. Pulsa **"Depositar ... USDC en custodia"**.
-3. **Qué verificar antes de tocar el sensor biométrico:**
-   - El modal de autorización financiera muestra con claridad el **monto bruto en USDC**, la **comisión del protocolo Trustless Work (`0.3%`)**, la **comisión TRAMA (`0%`)**, el **neto que recibirá el prestador** y la leyenda **"Comisión de red cubierta por TRAMA"**.
-4. Autoriza con tu Passkey física.
-5. **Qué verificar después de confirmar:**
-   - La Smart Account `C...` se despliega automáticamente bajo demanda (`Lazy Deploy` → activa en Soroban) y el escrow oficial Trustless Work V2 se despliega, inicializa y fondea con **`0 XLM` en la cuenta del usuario**.
-
-### Prueba F5 — Recuperación en un Segundo Dispositivo / Almacenamiento Local Vacío
-1. Abre una **ventana de incógnito** (almacenamiento `localStorage` vacío) o un **segundo dispositivo** sincronizado con la misma cuenta de Google Password Manager / iCloud Keychain (o escaneando el QR WebAuthn cross-device Bluetooth/caBLE).
-2. En `https://trama-full-orbit.vercel.app/`, pulsa **"Conectar / Passkey"** → **"Ya tengo una Passkey"**.
-3. Selecciona la Passkey creada en `F1` o `F2`.
-4. **Qué verificar:**
-   - TRAMA resuelve exactamente la misma dirección **`C...`** verificando la clave pública P-256 contra Soroban RPC y restaura el acceso completo a tus acuerdos sin intervención custodial de TRAMA.
-
-### Prueba F6 — Registro de Passkey de Respaldo (`ContextRule 1+`) y Revocación On-Chain
-1. Con tu cuenta `C...` desplegada y conectada, abre el panel de cuenta (`C...`) → **"Seguridad y Passkeys de respaldo"**.
-2. Pulsa **"Agregar Passkey de respaldo"** y registra un segundo autenticador (por ejemplo, otro dispositivo vía QR WebAuthn o un segundo perfil/llave).
-3. Verifica que aparece listada una nueva regla `ContextRule` activa en el contrato `C...`.
-4. Pulsa **"Revocar"** sobre la credencial secundaria y confirma con tu Passkey principal.
-5. **Qué verificar:**
-   - La revocación ejecuta una transacción real en Soroban Testnet eliminando el signer secundario, y cualquier intento posterior con la credencial revocada es rechazado on-chain.
-
-### Matriz de Registro de Pruebas Físicas WebAuthn (Completar en Ola 4B)
-
-| ID | Caso de prueba físico | Plataforma / OS / Navegador | Autenticador físico | Estado actual | Hash TX / Evidencia Testnet |
-| :--- | :--- | :--- | :--- | :--- | :--- |
-| **F1** | Registro Passkey Desktop + Lazy Deploy (`0` TXs al crear) | _Pendiente Ola 4B_ | _Windows Hello / Touch ID_ | **PENDIENTE OLA 4B** | _Completar tras prueba física_ |
-| **F2** | Registro y aceptación desde Android | _Pendiente Ola 4B_ | _Huella / Biometría Android_ | **PENDIENTE OLA 4B** | _Completar tras prueba física_ |
-| **F3** | Registro / firma desde iOS (si hay dispositivo disponible) | _Pendiente Ola 4B_ | _Face ID / Touch ID iOS_ | **PENDIENTE OLA 4B** | _Completar o declarar sin dispositivo_ |
-| **F4** | Autorización financiera con Passkey + patrocinio `0 XLM` | _Pendiente Ola 4B_ | _Biometría física_ | **PENDIENTE OLA 4B** | _Completar tras prueba física_ |
-| **F5** | Recuperación con `localStorage` vacío / 2º dispositivo | _Pendiente Ola 4B_ | _Passkey sincronizada / caBLE_ | **PENDIENTE OLA 4B** | _Completar tras prueba física_ |
-| **F6** | Alta de Passkey de respaldo + revocación on-chain | _Pendiente Ola 4B_ | _2 autenticadores físicos_ | **PENDIENTE OLA 4B** | _Completar tras prueba física_ |
-
-*(Referencia de validación automatizada previa con autenticador virtual `secp256r1` P-256: completada al 100% en Testnet en `docs/evidence/ola3-product-testnet-e2e.json`, contrato `CBES5UTQYH6DE3LVZJXKEFDX5OERSI43MSKSMFW6ZFATUWKUBXXTS6OS`).*
+> **Transparencia metodológica estricta (4 categorías separadas):**
+> Para evitar cualquier ambigüedad ante evaluadores, TRAMA clasifica toda evidencia de prueba en **cuatro categorías independientes** y jamás presenta recorridos automatizados o asistidos por IA como pruebas humanas o de hardware físico:
+> 1. **Categoría 1 — Pruebas Automatizadas y Autenticadores Virtuales P-256 (`EJECUTADAS Y VERIFICADAS`):** `15` suites Vitest (`64/64` tests) + scripts E2E sobre **Stellar Testnet real** con autenticadores virtuales WebAuthn `secp256r1` (`CD2GK44V...`, `CBES5UTQ...`, `CBEUYOZM...`, `CAESPXRI...`).
+> 2. **Categoría 2 — Recorridos en Navegador Público Asistidos por Agente de IA (`EJECUTADOS Y VERIFICADOS`):** Ejecución completa sobre `https://trama-full-orbit.vercel.app/` operada por un **agente de IA en navegador** (incluyendo el recorrido del **28-dic-2026** de Fotografía de Eventos por `2.50 USDC` con disputa y reparto arbitral `50/50`, contrato `CDKE2TPWO4VT5OBTBK537ZSBQQOR7KXBVEZHRC7KSTCGQMYDJ22BQVJE`, `7` recibos confirmados y saldo final `0.00 USDC`). **No constituye una sesión de participante humano independiente.**
+> 3. **Categoría 3 — Exploración y Pruebas Humanas (`DOCUMENTADAS CON PRECISIÓN`):**
+>    - *Exploración informal inicial (`v0.2.0-testnet`, Danilo — colaborador del ecosistema Stellar):* Comprendió inmediatamente la propuesta de valor en portada, pero no logró completar el flujo del fotógrafo cuando se exigía wallet Web3 previa.
+>    - *Validación funcional interna del desarrollador (`Ola 4B`, `https://trama-full-orbit.vercel.app/`):* Detectó en pruebas reales `BUG-FO-001` (necesidad del 3er rol Árbitro en Demo Guiada) y `BUG-FO-002` (techo de tarifa previo al piso `CAP-0062` en Testnet), ambos resueltos y verificados on-chain.
+>    - *Sesiones de usabilidad con participantes humanos externos independientes (`Recorrido B` / re-test con Danilo):* **Pendientes de ejecución post-sprint.**
+> 4. **Categoría 4 — Pruebas con Autenticadores Biométricos Físicos (`F1–F6` — `PENDIENTES DE EJECUCIÓN EN HARDWARE FÍSICO`):** Ningún dispositivo biométrico físico (Windows Hello, Touch ID, Android, iOS) se declara como validado hasta ejecutarse físicamente y registrar su `tx_hash` real en la matriz inferior.
 
 ---
 
-## Parte 2 — Protocolo y Fichas de Validación Humana del Producto (Sección 6)
+## Parte 1 — Registro Verificado del Recorrido Público Asistido por Agente de IA (Categoría 2 · 28-Dic-2026)
 
-Se basa en el protocolo operativo [`docs/OLA-3-USER-TEST-PROTOCOL.md`](./OLA-3-USER-TEST-PROTOCOL.md) sin enviar invitaciones externas por cuenta propia.
-
-### Recorrido A — Evaluador Internacional (Desde DoraHacks → Demo Guiada)
-
-**Objetivo:** Confirmar que un juez internacional comprende la propuesta de valor en `< 30 segundos` y completa un acuerdo real en Stellar Testnet sin instalar extensiones ni pedir ayuda.
-
-1. Abrir el enlace público desde la descripción de DoraHacks (`https://trama-full-orbit.vercel.app/`).
-2. Seleccionar idioma **`EN`** y moneda referencial (ej. `USD` o `EUR`).
-3. Iniciar **Guided Evaluator Demo** eligiendo una de las plantillas (`Event Photography`, `Software Development` o `Technical & Home Services`).
-4. Alternar en 1 clic entre **Client** y **Provider** para: aceptar → fondear escrow Testnet → revelar/validar PIN o evidencia → aprobar y liberar Hito 1 → sellar entrega `SHA-256` → aprobar y liberar pago final.
-5. Abrir **Receipts & transactions** y verificar el contrato en **Trustless Work Viewer** y **Stellar Expert**.
-
-#### Ficha de Registro — Recorrido A (Completar en Ola 4B)
-
-| Métrica obligatoria | Registro |
+| Campo auditado | Evidencia verificada en Soroban RPC, Horizon y Neon (`trama-full-orbit-db`) |
 | :--- | :--- |
-| **Participante / Perfil** | _Pendiente Ola 4B_ |
-| **Dispositivo y navegador** | _Pendiente Ola 4B_ |
-| **Tiempo total del recorrido (min:seg)** | _Pendiente Ola 4B_ |
-| **Errores encontrados** | _Pendiente Ola 4B_ |
-| **Bloqueos** | _Pendiente Ola 4B_ |
-| **Solicitudes de ayuda** | _Pendiente Ola 4B_ |
-| **Comprensión del flujo (1–5 y comentario)** | _Pendiente Ola 4B_ |
-| **Percepción de confianza (1–5 y comentario)** | _Pendiente Ola 4B_ |
-| **Comprensión de montos y comisiones (`0.3%` TW, `0%` TRAMA, red cubierta)** | _Pendiente Ola 4B_ |
-| **Contrato / TXs generados en Testnet** | _Pendiente Ola 4B_ |
+| **Tipo de ejecución** | **Agente de IA operando el navegador público** (no participante humano externo) |
+| **URL y acuerdo** | `https://trama-full-orbit.vercel.app/acuerdos/santiago-stage-summit-4ac1f43260a14e5a` (`TRAMA-MY7V47UI-DEEE`) |
+| **Plantilla y monto** | `Event Photography` (Demo Guiada de 3 roles: Contratante, Prestador y Árbitro) · **`2.50 USDC`** (`0%` comisión TRAMA, `0.3%` TW) |
+| **Ventana temporal** | `2026-12-28T22:42:17.661Z` → `2026-12-28T22:44:52.625Z` (`2 min 35 s` extremo a extremo) |
+| **Contrato oficial TW V2** | `CDKE2TPWO4VT5OBTBK537ZSBQQOR7KXBVEZHRC7KSTCGQMYDJ22BQVJE` (`WASM e0cfb835862c4bef48e4f308b08d2a4b2fcd163a4ceb6c6e692b9afa604a65bf`) |
+| **7 Recibos On-Chain (`617,637 stroops` totales)** | 1. `deploy_escrow` (L`6494820`): `525448b0e58a01787fae098c0f9bbbed5526398352a29add5abb58b160000384`<br>2. `fund_escrow` `2.50 USDC` (L`6494822`): `74450915ce865723f6492e4dc4010e51eddc7adf376cd88e7e15d0fe2a671427`<br>3. `milestone_checkin` PIN (L`6494827`): `761ea30deba916b5346aea0eea193ec4babfab265ddfdeaf82a943ff44db7e56`<br>4. `approve_and_release` H1 `0.997 USDC` netos (L`6494832`): `ad22210583b5fd0167e9835066efccc011b875c377a400bf95456c60acdc7b7d`<br>5. `milestone_evidence` H2 `SHA-256` (L`6494837`): `4e81f5b32f1ce9325ee4b6d331aca1c52c9075f0aaaa0879c3366fa470c81721`<br>6. `milestone_dispute` H2 (L`6494842`): `fd617d58f5da9418b1b7901957ed6fec6b956a836727d0a41bc0c8843c1f7da1`<br>7. `dispute_resolve` H2 `50/50` (L`6494846`): `952bc80d456131880cf414c12844de5d094ac5cd28f2b80d02c89d23b86b3405` |
+| **Cuadratura financiera final** | Prestador neto: **`1.7447500 USDC`** (`0.997 + 0.74775`) · Reembolso neto Cliente: **`0.7477500 USDC`** · Protocolo TW (`0.3%`): **`0.0075000 USDC`** · Saldo final contrato SAC: **`0.0000000 USDC`** · Reserva `Pool C`: **`settled`** |
 
 ---
 
-### Recorrido B — Usuario Real Testnet / Sesión con Danilo (Flujo del Fotógrafo)
+## Parte 2 — Instrucciones Breves para Pruebas Físicas WebAuthn (`F1`, `F2`, `F4` y Complementarias)
 
-**Contexto:** Danilo comprendió inmediatamente la propuesta de valor en `v0.2.0-testnet`, pero no logró completar el flujo del fotógrafo cuando se requería wallet Web3 previa. En esta sesión tú coordinas directamente la invitación con Danilo cuando el despliegue público esté activo.
+Ejecutar sobre **`https://trama-full-orbit.vercel.app/`** (`rpId = trama-full-orbit.vercel.app`, HTTPS activo). Tiempo estimado para `F1 + F2 + F4`: **8–10 minutos**.
 
-**Instrucción neutral para entregar al participante (sin guiarle los clics salvo bloqueo):**
-> *"Imagina que vas a cubrir un evento como fotógrafo por 1.00 USDC de prueba. Entra a `https://trama-full-orbit.vercel.app/`, crea tu propuesta para el cliente usando tu huella o PIN del dispositivo y envíame por chat el enlace de invitación para que yo lo acepte y financie como cliente. Luego completemos juntos el check-in presencial y la entrega final hasta que recibas el pago completo y veas tus comprobantes."*
+### Prueba F1 — Computador: Registro con Passkey Física y Lazy Deploy (`0` TXs al crear)
+1. Abre `https://trama-full-orbit.vercel.app/nuevo?role=provider` en tu computador (Chrome, Edge o Safari).
+2. Deja seleccionada la plantilla **Fotografía de Eventos**, pulsa **"Crear propuesta y enlace"** → **"Crear cuenta con Passkey (Huella / Face ID / PIN)"** y confirma con **Windows Hello / Touch ID**.
+3. **Qué verificar:** Se asigna de inmediato una Smart Account determinística **`C...`** con `0 XLM`, se genera el enlace de invitación sin desplegar aún el contrato en Soroban (`Lazy Deploy`: `0` transacciones al registrarse). Copia el enlace de invitación.
 
-#### Ficha de Registro — Recorrido B (Completar en Ola 4B)
+### Prueba F2 — Teléfono (Android / Móvil): Registro con Biometría y Aceptación del Acuerdo
+1. Abre en tu teléfono el enlace de invitación copiado en `F1`.
+2. Pulsa **"Aceptar propuesta"** → **"Crear cuenta con Passkey"** y confirma con tu **huella digital / reconocimiento facial / PIN del teléfono** (sin instalar extensiones).
+3. **Qué verificar:** Tu cuenta `C...` móvil queda registrada como contratante del acuerdo y el estado avanza a `Pendiente de depositar custodia`.
 
-| Métrica obligatoria | Registro Participante 1 (ej. Danilo / Usuario externo) |
-| :--- | :--- |
-| **Perfil (¿experiencia previa en blockchain?)** | _Pendiente Ola 4B_ |
-| **Dispositivo / OS / Navegador** | _Pendiente Ola 4B_ |
-| **Tiempo total del recorrido (min:seg)** | _Pendiente Ola 4B_ |
-| **¿Completó los 14 pasos del flujo del fotógrafo?** | _Pendiente Ola 4B_ |
-| **Errores técnicos observados** | _Pendiente Ola 4B_ |
-| **Bloqueos de usabilidad (dónde dudó > 15s)** | _Pendiente Ola 4B_ |
-| **Solicitudes de ayuda realizadas** | _Pendiente Ola 4B_ |
-| **Comprensión del flujo y siguiente acción (1–5 y cita textual)** | _Pendiente Ola 4B_ |
-| **Percepción de confianza y protección del dinero (1–5 y cita textual)** | _Pendiente Ola 4B_ |
-| **Comprensión de montos, neto (`0.997 USDC`) y comisiones (`0.3%` TW + red cubierta)** | _Pendiente Ola 4B_ |
-| **Contrato Soroban y hashes de liberación verificados** | _Pendiente Ola 4B_ |
+### Prueba F4 — Autorización Financiera Patrocinada (`0 XLM`), Liberación y Comprobante Digital
+1. En el teléfono (Contratante), pulsa **"Obtener USDC de prueba primero"** (`+5.00 USDC` Testnet) y luego **"Depositar ... USDC en custodia"**.
+2. **Qué verificar antes de firmar:** El modal muestra monto bruto, comisión `0.3%` Trustless Work, `0%` TRAMA, neto al prestador y **"Comisión de red cubierta por TRAMA"**.
+3. Autoriza con tu Passkey física: TRAMA despliega `C...` bajo demanda (`Lazy Deploy`), despliega el contrato oficial Trustless Work V2 vía Factory y fondea con **`0 XLM` en la cuenta del usuario**.
+4. Revela el **PIN de 6 dígitos** en el teléfono, ingrésalo desde el computador (Prestador) para el **Check-in (Hito 1)**, libera el Hito 1 en **1 sola firma** desde el teléfono y abre **"Comprobante digital (PDF / JSON)"**.
+
+*(Pruebas complementarias opcionales: **F3** en iOS/Safari si hay iPhone/iPad disponible; **F5** recuperación en ventana incógnito / 2º dispositivo con `"Ya tengo una Passkey"`; **F6** alta y revocación on-chain de Passkey de respaldo en el panel de seguridad de la cuenta `C...`).*
+
+### Matriz de Estado de Pruebas Físicas WebAuthn (Categoría 4)
+
+| ID | Caso de prueba físico | Plataforma / Autenticador | Estado actual | Evidencia automatizada equivalente (Cat. 1 — Virtual P-256) |
+| :--- | :--- | :--- | :--- | :--- |
+| **F1** | Registro Passkey Desktop + Lazy Deploy (`0` TXs al crear) | Windows Hello / Touch ID | **PENDIENTE PRUEBA FÍSICA** | Verificado con autenticador virtual P-256 (`CD2GK44V...`) |
+| **F2** | Registro biométrico móvil y aceptación desde teléfono | Biometría / PIN Android | **PENDIENTE PRUEBA FÍSICA** | Verificado en viewport móvil `320px–390px` + virtual P-256 |
+| **F3** | Registro / firma desde iOS (si hay dispositivo disponible) | Face ID / Touch ID iOS | **PENDIENTE / SUJETO A DISPOSITIVO** | No reclamado sin hardware físico iOS |
+| **F4** | Autorización financiera Passkey + patrocinio `0 XLM` + Certificado | Biometría física | **PENDIENTE PRUEBA FÍSICA** | Verificado on-chain en `CD2GK44V...` y `CBES5UTQ...` |
+| **F5** | Recuperación con `localStorage` vacío / 2º dispositivo | Passkey sincronizada / caBLE | **PENDIENTE PRUEBA FÍSICA** | Verificado contra `getLedgerEntries` Soroban RPC |
+| **F6** | Alta de Passkey de respaldo (`ContextRule 1+`) + revocación on-chain | 2 autenticadores físicos | **PENDIENTE PRUEBA FÍSICA** | Verificado on-chain en `docs/evidence/OLA-2-USER-FIRST-E2E.md` |
+
+---
+
+## Parte 3 — Protocolo para Futuras Sesiones Humanas Independientes (Categoría 3)
+
+Se rige por [`docs/OLA-3-USER-TEST-PROTOCOL.md`](./OLA-3-USER-TEST-PROTOCOL.md):
+- **Recorrido A (Evaluador humano externo en Demo Guiada de 3 roles):** Pendiente de registro con participante externo (el recorrido del 28-dic-2026 en `CDKE2TPW...` queda registrado en la Parte 1 bajo **Categoría 2: Agente de IA**).
+- **Recorrido B (Usuario humano externo sin experiencia blockchain / re-test con Danilo):** Pendiente de coordinación post-entrega para contrastar empíricamente la eliminación de la barrera Web3 detectada en `v0.2.0-testnet`.

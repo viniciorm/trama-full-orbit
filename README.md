@@ -10,16 +10,17 @@
 <p align="center"><strong>Built on Stellar. Designed for everyone.</strong></p>
 
 <p align="center">
+  <a href="https://trama-full-orbit.vercel.app/"><img alt="Live Demo: trama-full-orbit.vercel.app" src="https://img.shields.io/badge/Live%20Demo-trama--full--orbit.vercel.app-059669.svg"></a>
   <a href="./LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-10b981.svg"></a>
   <a href="https://stellar.expert/explorer/testnet"><img alt="Network: Stellar Testnet" src="https://img.shields.io/badge/Stellar-Testnet-0f172a.svg"></a>
   <a href="./docs/EVALUATION-GUIDE-3-MIN.md"><img alt="Release: v0.3.0-full-orbit" src="https://img.shields.io/badge/Release-v0.3.0--full--orbit-6d4aff.svg"></a>
-  <a href="./docs/evidence/TRAMA-SOROBAN-COST-AUDIT.md"><img alt="Tags: Account Abstraction · Security · Infra/API · Wallet" src="https://img.shields.io/badge/Full%20Orbit-User%20First%20Passkeys%20%2B%20TW%20V2-0284c7.svg"></a>
 </p>
 
 <p align="center">
+  <a href="https://trama-full-orbit.vercel.app/"><strong>Live Public App</strong></a> ·
   <a href="./docs/EVALUATION-GUIDE-3-MIN.md"><strong>3-Minute Evaluator Guide</strong></a> ·
   <a href="./docs/evidence/TRAMA-SOROBAN-COST-AUDIT.md"><strong>Soroban Economic Audit</strong></a> ·
-  <a href="./docs/evidence/TW-V2-COMPATIBILITY-MATRIX.md"><strong>Trustless Work V2 Matrix</strong></a> ·
+  <a href="./docs/architecture/TRUSTLESS-WORK-V2-COMPATIBILITY-MATRIX.md"><strong>Trustless Work V2 Matrix</strong></a> ·
   <a href="./docs/evidence/README.md"><strong>On-Chain Evidence Dossier</strong></a>
 </p>
 
@@ -29,92 +30,92 @@
 
 > **Transparent Baseline & Evolution Declaration (English / Español)**
 >
-> **TRAMA Full Orbit (`v0.3.0-full-orbit`)** is an independent architectural and product evolution of our earlier open-source regional MVP **[`viniciorm/trama-stellar`](https://github.com/viniciorm/trama-stellar)**, whose frozen submission to *Build Your Bridge — Stellar Chile* remains **100% preserved and untouched**:
-> - **Original Frozen Repository & Deployment:** [`viniciorm/trama-stellar`](https://github.com/viniciorm/trama-stellar) · https://trama-stellar.vercel.app/
-> - **Frozen Baseline Tag:** `v0.2.0-testnet`
-> - **Frozen Baseline Commit:** `2fd3b0c36858a22abc80e44d21d60acb4938aeec`
+> **TRAMA Full Orbit (`v0.3.0-full-orbit`)** is an independent architectural and product evolution of our own earlier open-source regional MVP **[`viniciorm/trama-stellar`](https://github.com/viniciorm/trama-stellar)**, whose frozen submission to *Build Your Bridge — Stellar Chile* remains **100% preserved and untouched** (separate repository, separate Vercel deployment, separate Neon PostgreSQL database, and unaltered historical evidence):
+> - **Original Frozen Baseline Repository & Deployment:** [`viniciorm/trama-stellar`](https://github.com/viniciorm/trama-stellar) · https://trama-stellar.vercel.app/
+> - **Frozen Baseline Tag & Commit:** `v0.2.0-testnet` · `2fd3b0c36858a22abc80e44d21d60acb4938aeec`
+> - **Full Orbit Independent Repository & Live App:** [`viniciorm/trama-full-orbit`](https://github.com/viniciorm/trama-full-orbit) · https://trama-full-orbit.vercel.app/
 >
 > **What Existed in Baseline `v0.2.0-testnet`:**
 > - Classic `G...` browser wallets only (`Stellar Wallets Kit v2`), requiring extension installation and manual `XLM`.
-> - Fixed 2-milestone event form in Spanish only (`CLP` reference only), client-originated only, REST-only escrow flow.
+> - Fixed 2-milestone event form in Spanish only (`CLP` reference only), client-originated only, REST-only escrow flow (`1%` technical test fee parameter).
 >
 > **What Was Engineered Specifically During *Stellar Hacks: Full Orbit* (`v0.2.0-testnet` → `v0.3.0-full-orbit`):**
-> 1. **WebAuthn Passkeys & OpenZeppelin Smart Accounts (`C...`):** `PasskeySmartAccountAdapter` (`smart-account-kit@0.11.1`, OpenZeppelin `stellar-accounts` v0.8.0 `secp256r1`), **Safe Lazy Deploy** (`0` on-chain txs at signup), Soroban RPC `getLedgerEntries` provenance & live `ContextRule` verification, multi-device recovery, backup Passkey registration, and on-chain credential revocation.
-> 2. **Sponsored Gas (`0 XLM` UX) & `Pool A/B/C` Economic Protection:** Non-custodial `/api/relayer` firewall integrated with **OpenZeppelin Relayer Channels** + automatic `FeeBump` failover, dynamic fee estimation, and `Pool C` *Never-Strand-Funded-Escrow* exit-gas reservations.
-> 3. **Official Trustless Work V2 1-Tx Factory & Full `G↔C` Interoperability:** Atomic 1-transaction escrow deployment via the official TW V2 Factory (`deploy_multi_release_escrow`), direct Soroban RPC `CAP-0071-02` `C-address` authorizations (`C↔C`, `C↔G`, `G↔C`, `G↔G`), 1-signature `approve_and_release_milestones`, milestone disputes (`dispute_milestone`), and non-custodial external arbiter resolution (`resolve_dispute`).
-> 4. **Multi-Sector Product Engine & International UX:** Bidirectional agreement origination (provider or client), **1-Click Guided Evaluator Demo** (isolated dual-role Testnet sandbox), **6 Smart Brief Templates** on a generalized `2..5` milestone engine, full **English & Spanish (`ES/EN`)** localization, **8 live Reflector (`SEP-40`) reference currencies**, bilateral off-chain deadline extensions, `0%` TRAMA default fee reconciliation, `SEC-01..SEC-05` security closure, and decoupled **`KoyweRampAdapter` (`RampPort`)** architecture.
+> 1. **WebAuthn Passkeys & OpenZeppelin Smart Accounts (`C...`):** `PasskeySmartAccountAdapter` (`smart-account-kit@0.11.1`, OpenZeppelin `stellar-accounts` v0.8.0 `secp256r1` `CAP-0051`), **Safe Lazy Deploy** (`0` on-chain txs at signup), direct Soroban RPC `getLedgerEntries` provenance & live `ContextRule` verification, multi-device recovery, backup Passkey registration, and on-chain credential revocation.
+> 2. **Sponsored Gas (`0 XLM` UX), Dynamic 3-Level Fee Tolerance & `Pool A/B/C` Protection:** Non-custodial `/api/relayer` firewall integrated with **OpenZeppelin Relayer Channels** + deterministic `FeeBump` failover, Protocol 30 (`CAP-0062`) dynamic rent-floor calibration, and `Pool C` *Never-Strand-Funded-Escrow* exit-gas reservations.
+> 3. **Official Trustless Work V2 1-Tx Factory, Full `G↔C` Interoperability & Arbitral Resolution:** Atomic 1-transaction escrow deployment via the official TW V2 Factory (`tw_new_multi_release_escrow`), direct Soroban RPC `CAP-0071-02` `C-address` authorizations (`C↔C`, `C↔G`, `G↔C`, `G↔G`), 1-signature `approve_and_release_milestones`, milestone disputes (`dispute_milestone`), and non-custodial arbiter resolution (`resolve_dispute`: 100% refund, 100% payout, or stroop-exact partial split).
+> 4. **Multi-Sector Product Engine, 3-Role Guided Demo & Verifiable Settlement Certificates:** Bidirectional origination (provider or client), **1-Click Guided Evaluator Demo with 3 isolated per-session roles (`Client`, `Provider`, `Arbitrator`)**, **6 Smart Brief Templates** on a single `2..5` milestone engine, full **English & Spanish (`ES/EN`)** localization, **8 live Reflector (`SEP-40`) reference currencies**, bilateral off-chain deadline extensions, `0%` TRAMA default fee reconciliation, **printable (`PDF`) & downloadable (`JSON`) Zero-PII Fulfillment & Settlement Certificates**, and decoupled **`KoyweRampAdapter` (`RampPort`)** architecture.
 
-*(Resumen en español: TRAMA es una plataforma no custodial y User-First sobre Stellar para formalizar acuerdos de servicios, verificar cumplimiento en terreno o digital sin exponer datos personales on-chain, y liberar pagos protegidos por hitos en `USDC` firmando con la huella o Face ID del dispositivo mediante Passkeys y Smart Accounts sin exigir extensiones ni `XLM`).*
+*(Resumen en español: TRAMA es una plataforma no custodial y User-First sobre Stellar para formalizar acuerdos de servicios, verificar cumplimiento presencial o digital sin exponer datos personales on-chain, liberar pagos protegidos por hitos en `USDC` firmando con Passkeys sin exigir extensiones ni `XLM`, y emitir comprobantes digitales verificables de liquidación).*
 
 ---
 
 ## Table of Contents
 
-1. [The Problem](#1-the-problem)
-2. [Value Proposition & Target Users](#2-value-proposition--target-users)
-3. [Supported Use Cases & Smart Brief Templates](#3-supported-use-cases--smart-brief-templates)
-4. [System Architecture](#4-system-architecture)
-5. [Why Stellar & Why Trustless Work](#5-why-stellar--why-trustless-work)
-6. [User-First Account Abstraction: Smart Accounts, Passkeys & Safe Lazy Deploy](#6-user-first-account-abstraction-smart-accounts-passkeys--safe-lazy-deploy)
-7. [Gas Sponsorship, Official V2 Factory & Account Interoperability](#7-gas-sponsorship-official-v2-factory--account-interoperability)
-8. [Verifiable Zero-PII Evidences (`PIN/QR` & Compact `SHA-256`)](#8-verifiable-zero-pii-evidences-pinqr--compact-sha-256)
-9. [Internationalization (`ES/EN`), Reflector (`SEP-40`) & Koywe (`RampPort`)](#9-internationalization-esen-reflector-sep-40--koywe-rampport)
-10. [Economic Sustainability (Measured Testnet vs. Modeled Mainnet)](#10-economic-sustainability-measured-testnet-vs-modeled-mainnet)
-11. [Current Limitations & Honest Disclosures](#11-current-limitations--honest-disclosures)
-12. [3-Minute Evaluation Guide & Verifiable Testnet Links](#12-3-minute-evaluation-guide--verifiable-testnet-links)
-13. [Local Installation & Verification Suite](#13-local-installation--verification-suite)
+1. [The Problem & Market Fit](#1-the-problem--market-fit)
+2. [Supported Use Cases & Smart Brief Templates](#2-supported-use-cases--smart-brief-templates)
+3. [System Architecture](#3-system-architecture)
+4. [Why Stellar & Why Trustless Work](#4-why-stellar--why-trustless-work)
+5. [User-First Account Abstraction: Smart Accounts, Passkeys & Safe Lazy Deploy](#5-user-first-account-abstraction-smart-accounts-passkeys--safe-lazy-deploy)
+6. [Gas Sponsorship, Official V2 Factory & `G↔C` Interoperability](#6-gas-sponsorship-official-v2-factory--gc-interoperability)
+7. [Verifiable Zero-PII Evidences & Digital Settlement Certificates](#7-verifiable-zero-pii-evidences--digital-settlement-certificates)
+8. [Internationalization (`ES/EN`), Reflector (`SEP-40`) & Koywe (`RampPort`)](#8-internationalization-esen-reflector-sep-40--koywe-rampport)
+9. [Economic Sustainability (Measured Testnet vs. Modeled Mainnet)](#9-economic-sustainability-measured-testnet-vs-modeled-mainnet)
+10. [Verification Taxonomy & Honest Limitations](#10-verification-taxonomy--honest-limitations)
+11. [3-Minute Evaluation Guide & Verifiable Testnet Artifacts](#11-3-minute-evaluation-guide--verifiable-testnet-artifacts)
+12. [Local Installation (Clean Clone) & Quality Suite](#12-local-installation-clean-clone--quality-suite)
 
 ---
 
-## 1. The Problem
+## 1. The Problem & Market Fit
 
-Independent service contracting—whether hiring an event photographer, a freelance software engineer, an audiovisual crew, or an on-site HVAC technician—suffers from a structural bilateral trust failure:
+### The Bilateral Trust Gap in Independent Services
+Independent professionals, creative crews, and cultural producers across Latin America and global markets lose deals and income every day to an asymmetric trust gap:
+- **Clients** hesitate to wire 50% upfront over informal WhatsApp/email threads with no guarantee of attendance or delivery.
+- **Service Providers** routinely endure 30–90 day payment delays, informal scope disputes, or non-payment after delivering their work.
 
-- **Clients** risk losing 50% upfront bank transfers agreed over informal chat threads with no enforceable delivery proof.
-- **Service Providers** routinely endure 30–90 day payment delays, unilateral scope changes, or non-payment after delivering completed work.
-- **Existing Web3 Escrows** fail everyday users at onboarding: asking a photographer or small business owner to install a browser extension, store a 24-word mnemonic, pass an exchange KYC just to buy `XLM` for gas, and decipher XDR payloads turns cryptographic custody into an insurmountable UX barrier.
+### Why Current Alternatives Fall Short
+| Alternative | Where It Fails |
+| :--- | :--- |
+| **Chat + Bank Wire** | Zero escrow protection against no-shows or ghosting; unstructured delivery proof; high cross-border friction. |
+| **Closed Marketplaces (Upwork / Fiverr / Deel)** | Charge `10%–20%` fees or heavy enterprise overhead; misaligned when the professional already brings their own client (*Bring-Your-Own-Counterparty*). |
+| **Traditional Web3 Escrows** | Require browser wallet extensions, 24-word seed phrases, exchange KYC just to buy `XLM` gas, and raw cryptographic prompts—blocking non-crypto users at step one. |
+
+### Initial Target Segments (*Beachhead*) & Differentiation
+1. **Primary Beachhead — Event Photography, Audiovisual Production & Cultural Services:** Independent photographers, videographers, live sound/lighting engineers, boutique agencies, festivals, and cultural venues contracting services between `\$100` and `\$2,500 USD`.
+2. **Independent Professionals & Technical Contractors:** Freelance software developers, designers, on-site technical specialists, and custom workshops using the same milestone engine.
+3. **Potential Future Ecosystem Integrations (Roadmap Use Case):** Headless milestone contracting and verifiable payout infrastructure for third-party cultural and ticketing platforms such as **CulturaGO** *(potential future integration case—not an active operational integration today)*.
+
+**TRAMA's Differentiation:** Shareable direct agreement links in 60 seconds (*no cold-start marketplace required*) + biometric **Passkey onboarding (`0 XLM`, Safe Lazy Deploy)** + hybrid field/digital verification (**encrypted PIN/QR + `SHA-256` with zero PII on-chain**) + non-custodial **`USDC`** settlement on official **Trustless Work Multi-Release V2** contracts + instant **PDF/JSON Digital Settlement Certificates**.
+
+### 90-Day Pilot Strategy & Commercial Model *(Explicit Hypotheses Pending Validation)*
+> **Transparency Note:** In `v0.3.0-full-orbit`, TRAMA operates strictly on **Stellar Testnet** with **`0%` TRAMA platform fee** (only the official `0.3%` Trustless Work protocol fee applies). Both the pilot design and commercial take-rate below are **working hypotheses pending real-world market and legal validation**:
+- **90-Day Pilot Hypothesis:** Closed validation cohort with **15–25 event producers, audiovisual studios, and independent photographers** in Chile/LatAm once Trustless Work V2 (or V1 Mainnet adapter), Koywe fiat corridors, and pre-accepted third-party dispute mediation terms are production-ready.
+- **Economic Model Hypothesis:** A future transactional fee of **`0.75% – 1.50%`** per settled agreement (or B2B multi-crew SaaS tier for production houses). Because modeled Mainnet Soroban gas costs `~\$0.0041–\$0.0056 USD` per 2-milestone Passkey agreement ([`TRAMA-SOROBAN-COST-AUDIT.md`](./docs/evidence/TRAMA-SOROBAN-COST-AUDIT.md)), sponsoring user network gas represents **`< 1.5%` of gross platform revenue** even on a small `\$50 USD` agreement—keeping Koywe fiat conversion spreads and future Mainnet relayer SaaS plans explicitly separate.
 
 ---
 
-## 2. Value Proposition & Target Users
+## 2. Supported Use Cases & Smart Brief Templates
 
-**TRAMA makes Stellar invisible at the surface and verifiable at the core:**
+All workflows run on **one unified, non-duplicated `2..5` milestone agreement engine** ([`src/core/domain/smart-brief-templates.ts`](./src/core/domain/smart-brief-templates.ts)):
 
-- **Zero Web3 Friction:** Sign up and authorize milestone payments using native device biometrics (**Passkeys / WebAuthn**) with **`0 XLM`** in your wallet.
-- **Bidirectional Proposals:** Either a client hiring a service or a professional pitching a quote (`/nuevo?role=provider`) can originate a shareable Smart Brief link in under 60 seconds.
-- **Non-Custodial `USDC` Protection:** Funds never sit in a TRAMA bank account or custodial wallet; they lock directly inside an official **Trustless Work Multi-Release V2** smart contract on Soroban.
-- **Radical Fee Transparency:** Before every signature, TRAMA displays exact gross `USDC`, the official **`0.3%` Trustless Work protocol fee**, **`0%` TRAMA platform fee**, net provider payout (`0.997 USDC` per `1.00 USDC`), and *"Network fee covered by TRAMA"*.
-
-**Target Users:**
-1. **Creative & Live Event Professionals:** Event photographers, videographers, sound/lighting engineers, producers, and cultural venues.
-2. **Digital Freelancers & Agencies:** Software developers, UI/UX designers, and cross-border remote contractors.
-3. **Field & Custom Fabrication Contractors:** Technical/home repair specialists, installers, carpenters, and custom workshops.
-4. **Web3-Native Organizations:** DAOs, NGOs, and Stellar users operating classic `G...` wallets who want seamless `G↔C` milestone contracting with non-crypto providers.
-
----
-
-## 3. Supported Use Cases & Smart Brief Templates
-
-All vertical workflows run on **one unified, non-duplicated `2..5` milestone agreement engine** (`src/core/domain/smart-brief-templates.ts` + `AgreementService`):
-
-| Template | Priority | Default Milestone Structure | Verification Mechanics |
+| Template | Priority | Default Milestone Structure (`100%` Exact Sum) | Verification Mechanics |
 | :--- | :---: | :--- | :--- |
 | **Event Photography** | **P0 / P1** | M1 (`40%`): On-site arrival · M2 (`60%`): Edited high-res gallery | Encrypted 6-digit **PIN / QR check-in** + salted **`SHA-256`** delivery seal |
-| **Software Development** | **P1** | M1 (`25%`): Prototype/spec · M2 (`45%`): Core build · M3 (`30%`): Handover | Salted **`SHA-256`** repo/deployment commitments across 3 releases |
-| **Technical & Home Services** | **P1** | M1 (`20%`): Diagnostic visit · M2 (`50%`): Execution · M3 (`30%`): Reception | On-site **PIN / QR check-in** + **`SHA-256`** work & reception proofs |
-| **Audiovisual Production** | Extended | Pre-production (`30%`) · Shoot check-in (`30%`) · Final master (`40%`) | Hybrid `SHA-256` + on-site PIN/QR + `SHA-256` |
-| **Custom Manufacturing** | Extended | Design & materials (`35%`) · Assembly (`35%`) · Dispatch (`30%`) | Multi-stage `SHA-256` progress & delivery commitments |
-| **Open / Custom Scope** | Extended | Configurable `2..5` milestones summing strictly to `100%` | Per-milestone selectable PIN/QR or `SHA-256` deliverable verification |
+| **Software Development** | **P1** | M1 (`30%`): Prototype & architecture · M2 (`40%`): Core MVP · M3 (`30%`): Handover | Salted **`SHA-256`** repo/deployment commitments across 3 releases |
+| **Technical & Home Services** | **P1** | M1 (`25%`): Diagnostic visit · M2 (`50%`): Execution · M3 (`25%`): Client sign-off | On-site **PIN / QR check-in** + **`SHA-256`** work report + **PIN / QR** sign-off |
+| **Audiovisual Production** | Extended | M1 (`35%`): On-location filming · M2 (`35%`): Rough cut · M3 (`30%`): Final 4K master | On-site **PIN / QR check-in** + two-stage **`SHA-256`** cut & master seals |
+| **Custom Manufacturing** | Extended | M1 (`40%`): Sample/CAD · M2 (`35%`): Batch build · M3 (`25%`): Delivery sign-off | Two-stage **`SHA-256`** fabrication proofs + **PIN / QR** physical handover |
+| **Custom / Open Agreement** | Extended | Configurable `2..5` milestones summing strictly to `100%` | Per-milestone selectable **PIN / QR** or **`SHA-256`** verification |
 
 ---
 
-## 4. System Architecture
+## 3. System Architecture
 
-TRAMA enforces a clean **Hexagonal (Ports & Adapters)** architecture in Next.js 15 + TypeScript + Drizzle/PostgreSQL, keeping domain rules isolated from external protocols:
+TRAMA enforces a clean **Hexagonal (Ports & Adapters)** architecture in Next.js 15 + TypeScript + Drizzle/PostgreSQL:
 
 ```mermaid
 flowchart TD
-  UI["Mobile-First Next.js 15 UI (ES/EN + 8 Currencies)\nGuided Demo · Smart Briefs · Pre-Sign Financial Modal"]
+  UI["Mobile-First Next.js 15 UI (ES/EN + 8 Currencies)\n3-Role Guided Demo · Smart Briefs · Pre-Sign Modal · PDF/JSON Certificate"]
   Core["Core Domain & AgreementService\nState Machine · Fee Reconciliation (0.3% TW / 0% TRAMA) · Zero-PII Hashing"]
 
   UI --> Core
@@ -125,13 +126,13 @@ flowchart TD
 
   WPort --> Passkey["PasskeySmartAccountAdapter\nsmart-account-kit v0.11.1 · OZ stellar-accounts v0.8.0 (C...)"]
   WPort --> SWK["StellarWalletsKitV2Adapter\nClassic Wallets (G...)"]
-  WPort --> Sbx["TestnetSandboxWalletAdapter\nIsolated Ephemeral Guided Demo"]
+  WPort --> Sbx["TestnetSandboxWalletAdapter\nIsolated 3-Role Guided Demo (Client/Provider/Arbitrator)"]
 
   EPort --> Hybrid["HybridTrustlessWorkV2Adapter"]
   Hybrid --> TWSdk["@trustless-work/escrow-js REST V2\n(Pure G... fast-path)"]
   Hybrid --> DirectRPC["Direct Soroban RPC + Relayer Firewall\nOfficial TW Factory V2 & Multi-Release WASM"]
 
-  DirectRPC --> Relayer["OpenZeppelin Relayer Channels\n+ Pool A/B/C Guard & FeeBump Failover"]
+  DirectRPC --> Relayer["OpenZeppelin Relayer Channels\n+ Pool A/B/C Guard & Dynamic FeeBump Failover"]
   FPort --> Reflector["Reflector SEP-40 Oracle\n8 Live FX Pairs on Soroban"]
   RPort --> Koywe["KoyweRampAdapter\nLatAm Fiat Rails (Decoupled)"]
 ```
@@ -140,30 +141,30 @@ flowchart TD
 
 ---
 
-## 5. Why Stellar & Why Trustless Work
+## 4. Why Stellar & Why Trustless Work
 
-- **Why Stellar & Soroban:** Native `secp256r1` (WebAuthn P-256) signature verification (`Protocol 21+`), deterministic sub-cent Mainnet execution fees, 5-second finality, first-class **`USDC` (`SAC SEP-41`)** liquidity, native `CAP-0071-02` contract-address authorization (`C...` accounts acting as first-class signers and token holders), and on-chain **`SEP-40` (Reflector)** FX feeds.
-- **Why Official Trustless Work Multi-Release V2:** Instead of writing an unverified custom escrow contract in Rust, TRAMA builds on the audited ecosystem primitive (**Trustless Work Multi-Release V2**, official Testnet WASM `3d9241655390f03c80536a2ef29dc350fb6c50f4d29dec380c366ab7ec24263c`), inheriting standardized milestone custody, `0.3%` (`30 bps`) protocol fee routing (`GDDL743M3SOW6GN4HOAKU5ACA7QN36ERFBXNHY5BS7HOR2DPOSGMRCYF`), public auditability on **Trustless Work Escrow Viewer**, and native `approve_and_release_milestones` support.
-
----
-
-## 6. User-First Account Abstraction: Smart Accounts, Passkeys & Safe Lazy Deploy
-
-1. **Native WebAuthn (`secp256r1`) Smart Accounts (`C...`):** Powered by `smart-account-kit@0.11.1` and OpenZeppelin `stellar-accounts` v0.8.0 (`WASM c514d35e5c78223fb16c3e30210df90ac0ff22ba620ccfc99ad1ef26811d3a88`). Every financial transition requires an explicit Soroban `SorobanAuthorizationEntry` signed by the user's hardware-backed Passkey—never a mere session cookie.
-2. **Safe Lazy Deploy (`autoSubmit: false`):** Registering a Passkey, exploring TRAMA, drafting proposals, and sharing invite links execute **`0` on-chain transactions**. The deterministic `C...` address is derived from the credential's cryptographic salt and public key, preventing front-running or hijacking, and is deployed automatically right before the user's first funded or on-chain action.
-3. **Multi-Device Recovery, Backup Passkeys & Revocation:** Users can log in on a second device via synced Passkeys (iCloud Keychain / Google Password Manager / caBLE QR), add a backup hardware/device Passkey (`ContextRule 1+`), and revoke compromised credentials on-chain—verified directly via Soroban RPC `getLedgerEntries` without Mercury indexer single-points-of-failure.
+- **Why Stellar & Soroban:** Native `secp256r1` (WebAuthn P-256) signature verification (`CAP-0051`), deterministic sub-cent Mainnet execution fees, ~5-second finality, first-class **`USDC` (`SAC SEP-41`)** liquidity, native `CAP-0071-02` contract-address authorization (`C...` accounts acting as first-class signers and `USDC` holders without classic trustlines), and on-chain **`SEP-40` (Reflector)** FX feeds.
+- **Why Official Trustless Work Multi-Release V2:** Rather than writing a custom unverified escrow contract, TRAMA builds on the official **Trustless Work Multi-Release V2** smart contract on Stellar Testnet (official Factory `CCDDHX3DIEMW7LPXYSJ5QDNCRDGH7POPWT5FTKJY65KUMT5IYJUKNG4W`; official V2 WASMs `e0cfb835862c4bef48e4f308b08d2a4b2fcd163a4ceb6c6e692b9afa604a65bf` and `3d9241655390f03c80536a2ef29dc350fb6c50f4d29dec380c366ab7ec24263c`), inheriting `0.3%` (`30 bps`) protocol fee routing (`GDDL743M3SOW6GN4HOAKU5ACA7QN36ERFBXNHY5BS7HOR2DPOSGMRCYF`), native `approve_and_release_milestones`, `dispute_milestone` / `resolve_dispute`, and external auditability on **Trustless Work Escrow Viewer**.
 
 ---
 
-## 7. Gas Sponsorship, Official V2 Factory & Account Interoperability
+## 5. User-First Account Abstraction: Smart Accounts, Passkeys & Safe Lazy Deploy
 
-- **1-Transaction Official TW V2 Factory Deployment:** Escrows deploy and initialize atomically via the official Trustless Work V2 Factory (`deploy_multi_release_escrow`), eliminating orphan uninitialized contracts and saving an entire transaction round-trip.
-- **1-Signature Approve & Release (`approve_and_release_milestones`):** Clients approve verified evidence and release milestone funds in a single signature (while preserving separate approve/release support when roles differ).
-- **Non-Custodial Gas Sponsorship (`/api/relayer` + `Pool A/B/C`):**
-  - Primary submission via **OpenZeppelin Relayer Channels** (`{ func, auth }`), with automatic idempotent failover to a dynamic **`FeeBumpTransaction`** sponsor upon `HTTP 429` or `FEE_LIMIT_EXCEEDED`.
-  - Strict firewall allowlists only official TW V2, Factory, `USDC SAC`, and verified Smart Account contracts, rejecting `sorobanCredentialsSourceAccount` escalation.
-  - **`Pool A / B / C` Budget Isolation:** Separates onboarding (`Pool A`), routine operations (`Pool B`), and a protected settlement/dispute reserve (**`Pool C` — *Never-Strand-Funded-Escrow***), locking exit-gas capacity before any escrow is funded.
-- **Universal `G...` ↔ `C...` Interoperability Matrix (Verified on Stellar Testnet):**
+1. **Native WebAuthn (`secp256r1`) Smart Accounts (`C...`):** Powered by `smart-account-kit@0.11.1`, OpenZeppelin `stellar-accounts` v0.8.0 (`WASM c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1`), and the official Testnet WebAuthn Verifier (`CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F`). Every financial transition requires an explicit `SorobanAuthorizationEntry` signed by the user's Passkey—never a mere session cookie.
+2. **Safe Lazy Deploy (`autoSubmit: false`):** Registering a Passkey, exploring TRAMA, drafting proposals, and sharing invite links execute **`0` on-chain transactions**. The deterministic `C...` address is cryptographically bound (`salt == SHA-256(credentialId)`), preventing front-running or hijacking, and is deployed Just-In-Time only after real `USDC` backing and `Pool C` reserves are verified.
+3. **Multi-Device Recovery, Backup Passkeys & Revocation:** Users can sign in on a second device via synced Passkeys, register a backup Passkey (`ContextRule 1+`), and revoke credentials on-chain—verified via `2` lightweight `getLedgerEntries` RPC reads (`0` redundant WASM simulations).
+
+---
+
+## 6. Gas Sponsorship, Official V2 Factory & `G↔C` Interoperability
+
+- **1-Transaction Official TW V2 Factory Deployment (`tw_new_multi_release_escrow`):** Deploys and initializes the escrow atomically in a single transaction, preventing uninitialized orphan contracts.
+- **1-Signature Approve & Release (`approve_and_release_milestones`):** Approves verified evidence and releases milestone funds in a single signature (with explicit Pre-Sign modal disclosure that funds move immediately).
+- **Non-Custodial Gas Sponsorship (`/api/relayer` + `Pool A/B/C` + 3-Level Dynamic Fee Tolerance):**
+  - Primary submission via **OpenZeppelin Relayer Channels** (`{ func, auth }`), with idempotent failover to TRAMA's pool-isolated **`FeeBumpTransaction`** channels upon `HTTP 429` or `FEE_LIMIT_EXCEEDED`.
+  - Strict XDR firewall allowlists only official TW V2, Factory, `USDC SAC`, and verified Smart Account contracts, blocking `sorobanCredentialsSourceAccount`.
+  - **`Pool A / B / C` Budget Isolation & Bounded 3-Level Fee Tolerance (`BUG-FO-002`):** Separates onboarding (`Pool A`), routine ops (`Pool B`), and a protected exit/dispute settlement vault (**`Pool C` — *Never-Strand-Funded-Escrow***), calibrated to Protocol 30 (`CAP-0062`) ledger rent floors.
+- **Universal `G...` ↔ `C...` Interoperability Matrix:**
 
 | Client Account | Provider Account | Execution Route | Verified Status |
 | :--- | :--- | :--- | :---: |
@@ -172,85 +173,98 @@ flowchart TD
 | **Passkey Smart Account (`C...`)** | **Classic Wallet (`G...`)** | Hybrid Direct Soroban RPC + Sponsored `C...` steps | **Verified on Testnet** |
 | **Classic Wallet (`G...`)** | **Classic Wallet (`G...`)** | `@trustless-work/escrow-js` REST V2 / Direct RPC | **Verified on Testnet** |
 
-*(Full operation-by-operation matrix in [`docs/evidence/TW-V2-COMPATIBILITY-MATRIX.md`](./docs/evidence/TW-V2-COMPATIBILITY-MATRIX.md)).*
+*(Full operation-by-operation matrix in [`docs/architecture/TRUSTLESS-WORK-V2-COMPATIBILITY-MATRIX.md`](./docs/architecture/TRUSTLESS-WORK-V2-COMPATIBILITY-MATRIX.md)).*
 
 ---
 
-## 8. Verifiable Zero-PII Evidences (`PIN/QR` & Compact `SHA-256`)
+## 7. Verifiable Zero-PII Evidences & Digital Settlement Certificates
 
-TRAMA enforces a strict **Zero-PII & Zero-Binary On-Chain Policy**:
-- **Milestone Check-In (`PIN / QR`):** The 6-digit organizer code is stored off-chain encrypted with `AES-256-GCM` (`TRAMA_PIN_ENCRYPTION_SECRET`) and salted `SHA-256`. Revealing the PIN requires cryptographic proof of client wallet ownership (`SEC-01`: `SEP-10` for `G...` or live P-256 WebAuthn verification against on-chain `ContextRule` for `C...`).
-- **Compact Deliverable Commitments (`s256:<base64url>`):** Photos, repositories, PDFs, and personal names stay off-chain. On-chain milestones store compact 48-byte salted commitments (`s256:` + 43-char `base64url` SHA-256 digest), reducing Soroban XDR ledger-write rent while remaining 100% verifiable and compatible with Trustless Work Viewer.
-
----
-
-## 9. Internationalization (`ES/EN`), Reflector (`SEP-40`) & Koywe (`RampPort`)
-
-- **Complete `ES / EN` Localization:** Automatic browser language detection with persistent user toggle across landing, templates, Passkey modals, financial summaries, Guided Demo, receipts, and recovery prompts.
-- **Independent Multi-Currency Reference via Reflector (`SEP-40`):** Users choose their display currency independently of UI language. TRAMA queries live on-chain FX rates from **Reflector** (`CBKGPWGKSKZF52CFHMTRR23TBWTPMRDIYZ4O2P5VS65BMHYH4DXMCJZC`) for **8 verified currencies**: **`CLP`, `USD`, `EUR`, `ARS`, `BRL`, `MXN`, `COP`, `PEN`**—clearly labeled as *indicative read-only references* alongside the binding `USDC` settlement amount.
-- **Koywe Crypto API (`RampPort` Status):** `KoyweRampAdapter` is implemented and decoupled behind `RampPort` for Latin American fiat corridors (`CLP, ARS, BRL, MXN, COP, PEN ↔ USDC Stellar`). Live quote/order execution remains honestly disabled pending Koywe Sandbox credentials and `C-address` deposit reconciliation validation—never simulating fake bank transfers.
+- **Zero-PII On-Chain Policy:** Personal names, IDs, emails, photos, PDFs, private gallery URLs, and dispute narratives never touch Soroban.
+- **Encrypted Check-In (`PIN / QR`) & Compact `SHA-256` Seals (`s256:<base64url>`):** 6-digit organizer PINs are encrypted at rest with `AES-256-GCM` and revealed only after cryptographic wallet/Passkey challenge proof (`SEC-01`). Deliverables anchor compact 48-byte salted `SHA-256` commitments on-chain.
+- **Printable (`PDF`) & Downloadable (`JSON`) Digital Fulfillment & Settlement Certificate:** Available for partial payouts, 100% completed agreements, and arbitrated resolutions (`resolve_dispute`). Exports a zero-PII verifiable record containing `engagementId`, `s256:...` commitments, stroop-exact net provider payouts and client refunds, `SHA-256` certificate integrity digest, and direct clickable links to **Stellar Expert** and **Trustless Work Viewer**.
 
 ---
 
-## 10. Economic Sustainability (Measured Testnet vs. Modeled Mainnet)
+## 8. Internationalization (`ES/EN`), Reflector (`SEP-40`) & Koywe (`RampPort`)
 
-During Wave 2.5, we conducted a forensic XDR `TransactionMetaV3` audit ([`docs/evidence/TRAMA-SOROBAN-COST-AUDIT.md`](./docs/evidence/TRAMA-SOROBAN-COST-AUDIT.md)) reconciling declared maximum fees vs. post-refund net `feeCharged` stroops:
+- **Complete `ES / EN` Localization:** Automatic browser locale detection with independent persistent language and currency selectors.
+- **8 Live Reference Currencies via Reflector (`SEP-40`):** Queries live on-chain FX quotes from **Reflector** (`CBKGPWGKSKZF52CFHMTRR23TBWTPMRDIYZ4O2P5VS65BMHYH4DXMCJZC`) for **`CLP`, `USD`, `EUR`, `ARS`, `BRL`, `MXN`, `COP`, `PEN`**—displayed strictly as read-only informational references without altering fixed `USDC` escrow amounts.
+- **Koywe Crypto API (`RampPort` Status):** `KoyweRampAdapter` is implemented behind `RampPort` for LatAm corridors (`CLP, ARS, BRL, MXN, COP, PEN ↔ USDC Stellar`). Executable fiat order creation remains honestly disabled pending partner Sandbox credentials and `C-address` deposit memo bridge reconciliation.
 
-- **Why Early Pre-Refund Estimates Looked High on Testnet:** Testnet periodically operates under ~`5,000x` write-fee surge pricing (`~2.46M stroops/1KB` vs. Mainnet's `~1,000–5,000 stroops/1KB` normal regime), and pre-Wave-2.5 transactions declared conservative max buffers (`98.12 XLM` declared, of which `>99%` was refunded by Soroban).
-- **Wave 2.5 Optimization Impact (`~42%` net reduction):** Combining Safe Lazy Deploy, 1-tx Official TW V2 Factory, 1-signature `approve_and_release_milestones`, compact `base64url` evidence hashes, and tight `FeeBump` inclusion bids reduced full-cycle sponsored costs dramatically:
+---
 
-| Metric (2-Milestone Photographer Agreement, `C↔C` Passkeys) | **Measured Stellar Testnet** *(Effective Net Post-Refund)* | **Modeled Stellar Mainnet** *(Estimated Normal Regime, Not Live Mainnet Tx)* |
+## 9. Economic Sustainability (Measured Testnet vs. Modeled Mainnet)
+
+Full XDR `TransactionMeta` forensic audit and projections live in [`docs/evidence/TRAMA-SOROBAN-COST-AUDIT.md`](./docs/evidence/TRAMA-SOROBAN-COST-AUDIT.md) and [`docs/evidence/OLA-25-ECONOMICS-BENCHMARK.md`](./docs/evidence/OLA-25-ECONOMICS-BENCHMARK.md):
+
+| Metric (2-Milestone Photographer Agreement) | **Measured Stellar Testnet** *(Effective Net `feeCharged` Post-Refund)* | **Modeled Stellar Mainnet** *(Analytical Estimate, `0` Mainnet TXs)* |
 | :--- | ---: | ---: |
-| **Recurring Users (`0` new Smart Account deploys)** | **`0.1384 XLM`** (5 txs total) | **`~0.0468 XLM`** (`~$0.0056 USD` @ `$0.12/XLM`) |
-| **2 Brand-New Users (+2 on-demand Smart Account deploys)** | **`0.3156 XLM`** (7 txs total) | **`~0.1142 XLM`** (`~$0.0137 USD` @ `$0.12/XLM`) |
-| **Modeled Monthly Network Sponsorship (`1,000` agreements/mo, 40% new users)** | *Testnet free via Friendbot* | **`~75–120 XLM / month`** (`~$9–$15 USD/mo` expected; `~$48 USD/mo` adverse 3x surge) |
-| **User Settlement Deduction (`100.00 USDC` agreement)** | `0.30 USDC` (`0.3%` TW) · `0.00 USDC` (`0%` TRAMA) → **`99.70 USDC` net** | Same protocol fee (`0.3%` TW); TRAMA commercial fee TBD |
-
-> **Important Distinction:** Testnet figures above are **measured on-chain net `feeCharged` values** on Stellar Testnet. Mainnet figures are **analytical models** derived from current Mainnet network config ledger parameters and measured Soroban CPU/read/write footprints—no real-money Mainnet transactions have been executed, and third-party commercial SaaS tiers (OpenZeppelin Channels Mainnet plan, Koywe merchant fees) remain separate from pure Stellar network gas.
-
----
-
-## 11. Current Limitations & Honest Disclosures
-
-1. **Stellar Testnet Only:** `v0.3.0-full-orbit` operates exclusively on **Stellar Testnet** using test `USDC` with zero monetary value (`assertTestnetOnlyEnvironment()` blocks Mainnet passphrases).
-2. **Post-Funding Refunds Require Dispute Resolution (`dispute_resolver` Dependency):** By design of the official Trustless Work Multi-Release V2 contract, `withdraw_remaining_funds` cannot unilaterally pull funds assigned to unresolved milestones. Returning locked funds to a client after funding requires `dispute_milestone` followed by `resolve_dispute` signed by the contract's designated non-custodial `dispute_resolver`. TRAMA holds **no administrative backdoor** and does not guarantee automatic fund recovery if an external arbiter becomes unavailable.
-3. **Physical WebAuthn vs. Virtual Authenticator Validation:** Automated E2E suites validate real P-256 WebAuthn signatures using virtual authenticators against Soroban Testnet; physical device matrix results (Desktop/Android/iOS) and external human test observations are tracked separately in [`docs/OLA-4-PHYSICAL-WEBAUTHN-AND-HUMAN-TESTS.md`](./docs/OLA-4-PHYSICAL-WEBAUTHN-AND-HUMAN-TESTS.md).
-4. **Koywe Fiat On/Off-Ramp:** Architectural adapter (`KoyweRampAdapter`) and corridor mappings are complete behind `RampPort`, awaiting Sandbox API credentials before enabling executable fiat orders.
-5. **Long-Lived Soroban State TTL:** Long-duration commercial agreements (>30–90 days on Mainnet) will require automated Soroban archival/TTL extension maintenance budgeted in `Pool C`.
+| **Recurring `C↔C` Passkey Cycle (5 txs, `0` new deploys)** | **`0.1381 XLM`** (elevated Testnet write-rent regime) | **`~0.0135 XLM`** (`~\$0.0041 USD` @ `\$0.30/XLM`, `R=1` floor) |
+| **New-User `C↔C` Passkey Cycle (7 txs, +2 Lazy Deploys)** | **`0.1884 XLM`** (post-Wave-2.5 `-42%` optimization) | **`~0.0186 XLM`** (`~\$0.0056 USD` @ `\$0.30/XLM`, `R=1` floor) |
+| **3-Role Guided Demo w/ 50/50 Arbitration (`CDKE2TPW...`, 7 txs)** | **`0.0618 XLM`** (`617,637 stroops` total across 7 ledgers) | **`~0.0150 XLM`** (`~\$0.0045 USD` @ `\$0.30/XLM`) |
+| **1,000 Monthly Agreements Network Budget** | *Testnet funded via Friendbot* | **`~18.5 XLM/mo`** (`~\$5.56 USD` floor) · **`~729 XLM/mo`** (`~\$219 USD` conservative stress) |
+| **Escrow Settlement Deduction (`2.50 USDC` example)** | `0.0075 USDC` (`0.3%` TW) · `0.00 USDC` (`0%` TRAMA) → **`2.4925 USDC` net** | `0.3%` TW protocol fee; TRAMA commercial fee is a future hypothesis |
 
 ---
 
-## 12. 3-Minute Evaluation Guide & Verifiable Testnet Links
+## 10. Verification Taxonomy & Honest Limitations
 
-Start with **[`docs/EVALUATION-GUIDE-3-MIN.md`](./docs/EVALUATION-GUIDE-3-MIN.md)** for a step-by-step walkthrough:
+To ensure rigorous transparency for evaluators, TRAMA strictly separates **four verification categories** (never conflating virtual or AI-assisted tests with independent human or physical hardware tests):
 
-- **Option A — 1-Click Guided Evaluator Demo (No Wallet / No Passkey Setup):** Launch an isolated live Testnet agreement from the home page and toggle between **Client** and **Provider** in English or Spanish.
-- **Option B — Real Passkey-to-Passkey Flow:** Open two browser sessions, authenticate via device Passkey (`0 XLM`), claim 1-click Testnet `USDC`, and complete a full milestone escrow.
-- **Option C — Direct On-Chain Audit (Live Stellar Testnet Contracts):**
-  - **Passkey-to-Passkey Photographer E2E (`C↔C`):** [`CBES5UTQYH6DE3LVZJXKEFDX5OERSI43MSKSMFW6ZFATUWKUBXXTS6OS`](https://viewer.trustlesswork.com/testnet/v2/CBES5UTQYH6DE3LVZJXKEFDX5OERSI43MSKSMFW6ZFATUWKUBXXTS6OS) ([Stellar Expert](https://stellar.expert/explorer/testnet/contract/CBES5UTQYH6DE3LVZJXKEFDX5OERSI43MSKSMFW6ZFATUWKUBXXTS6OS))
-  - **3-Milestone Software Dev + Deadline Extension:** [`CBEUYOZMYHEVH232VSRU4VORFUCO4NAAUPVCZJPMSFAFYGVRMQNARGWM`](https://viewer.trustlesswork.com/testnet/v2/CBEUYOZMYHEVH232VSRU4VORFUCO4NAAUPVCZJPMSFAFYGVRMQNARGWM)
-  - **3-Milestone Technical Services + Dispute/Arbiter Refund:** [`CAESPXRIIEOBIJRPVA3M74ZZL4KEYJEQQY3OVEBCVCLR7UQ5YM3EZMVM`](https://viewer.trustlesswork.com/testnet/v2/CAESPXRIIEOBIJRPVA3M74ZZL4KEYJEQQY3OVEBCVCLR7UQ5YM3EZMVM)
-  - **Guided Evaluator Demo Escrow:** [`CABTI4NUKJNLCRLVSXT5LBCJ7MVWCBK56BZN2JH7XTHTDDW7HNQDG22A`](https://viewer.trustlesswork.com/testnet/v2/CABTI4NUKJNLCRLVSXT5LBCJ7MVWCBK56BZN2JH7XTHTDDW7HNQDG22A)
+1. **Automated Suites & Virtual P-256 Authenticator On-Chain E2E (`VERIFIED`):** `15` Vitest suites (`64/64` tests) + live Stellar Testnet scripts validating `C↔C`, `C↔G`, `G↔C`, and `G↔G` agreements, Safe Lazy Deploy, backup Passkeys, on-chain revocation, `Pool A/B/C` guards, and `0%` fee stroop reconciliation ([`docs/evidence/ola4a-zero-fee-reconciliation.json`](./docs/evidence/ola4a-zero-fee-reconciliation.json)).
+2. **AI-Agent-Assisted Public Browser Walkthroughs (`VERIFIED ON LIVE DEPLOYMENT`):** Full browser execution on `https://trama-full-orbit.vercel.app/` operated by an AI browser agent—including the Dec 28, 2026 `2.50 USDC` Event Photography walkthrough with PIN check-in, 1-sig payout, `SHA-256` delivery, Milestone 2 dispute, **3rd-role Arbitrator 50/50 split**, `0.00 USDC` final escrow balance, and `7` confirmed Testnet receipts (`CDKE2TPWO4VT5OBTBK537ZSBQQOR7KXBVEZHRC7KSTCGQMYDJ22BQVJE`).
+3. **Human Exploration & Product Observations (`PARTIAL / DOCUMENTED HONESTLY`):**
+   - *Baseline `v0.2.0-testnet` signal (Danilo, Stellar ecosystem contributor):* Understood TRAMA's value proposition immediately on the landing page, but could not complete the photographer flow when mandatory Web3 wallet setup was required—motivating the Wave 2–3 User-First Passkey & Guided Demo redesign.
+   - *Internal developer browser validation (`Ola 4B`):* Surfaced and verified fixes for `BUG-FO-001` (3rd-role Arbitrator in Guided Demo) and `BUG-FO-002` (Protocol 30 Testnet dynamic rent-floor tolerance).
+   - *External independent non-Web3 human usability sessions (`Recorrido B` / Danilo re-test):* **Pending post-sprint execution.**
+4. **Physical Biometric Hardware Passkey Matrix (`F1–F6` — `PENDING PHYSICAL EXECUTION`):** Desktop Windows Hello/Touch ID, Android fingerprint, and iOS Face ID hardware checklists are prepared in [`docs/OLA-4-PHYSICAL-WEBAUTHN-AND-HUMAN-TESTS.md`](./docs/OLA-4-PHYSICAL-WEBAUTHN-AND-HUMAN-TESTS.md) and are not claimed as physically completed until run on physical devices.
+
+**Additional Protocol & Environment Disclosures:**
+- **Stellar Testnet Only:** `assertTestnetOnlyEnvironment()` blocks Mainnet passphrases; all `USDC` balances are Testnet tokens with zero real monetary value.
+- **Trustless Work Multi-Release V2 Beta Status:** Trustless Work V2 is currently an **official Beta deployed on Stellar Testnet** (while Trustless Work V1 is the active Mainnet release).
+- **Non-Custodial Arbitration Governance:** Post-funding refunds require `dispute_milestone` + `resolve_dispute` signed by the contract's designated `dispute_resolver`. In the Guided Demo, switching to the `Arbitrator` role is strictly an isolated sandbox evaluation feature; commercial production governance options are detailed in [`docs/ROADMAP.md`](./docs/ROADMAP.md).
 
 ---
 
-## 13. Local Installation & Verification Suite
+## 11. 3-Minute Evaluation Guide & Verifiable Testnet Artifacts
+
+Follow **[`docs/EVALUATION-GUIDE-3-MIN.md`](./docs/EVALUATION-GUIDE-3-MIN.md)** to test TRAMA in 3 minutes on https://trama-full-orbit.vercel.app/:
+
+| Verified Full Orbit Testnet Artifact (`v0.3.0-full-orbit`) | Verification Type | Official TW V2 Contract | External Explorers |
+| :--- | :--- | :--- | :--- |
+| **3-Role Event Photography + 50/50 Arbitrator Split (`2.50 USDC` → `0.00 USDC`, 7 TXs)** | AI-Agent Public Browser E2E (`28-Dec-2026`) | `CDKE2TPWO4VT5OBTBK537ZSBQQOR7KXBVEZHRC7KSTCGQMYDJ22BQVJE` | [TW Viewer](https://viewer.trustlesswork.com/testnet/v2/CDKE2TPWO4VT5OBTBK537ZSBQQOR7KXBVEZHRC7KSTCGQMYDJ22BQVJE) · [Stellar Expert](https://stellar.expert/explorer/testnet/contract/CDKE2TPWO4VT5OBTBK537ZSBQQOR7KXBVEZHRC7KSTCGQMYDJ22BQVJE) · [Funding TX](https://stellar.expert/explorer/testnet/tx/74450915ce865723f6492e4dc4010e51eddc7adf376cd88e7e15d0fe2a671427) · [Resolve TX](https://stellar.expert/explorer/testnet/tx/952bc80d456131880cf414c12844de5d094ac5cd28f2b80d02c89d23b86b3405) |
+| **Passkey-to-Passkey Photographer (`C↔C`, `0%` TRAMA Fee → `0.997 USDC` Net)** | Virtual P-256 Automated Testnet E2E | `CD2GK44V4WOGXLNHR3JFU4UKMETYPJY6UDO46OE5W43Z2WWUSRF3DUSY` | [TW Viewer](https://viewer.trustlesswork.com/testnet/v2/CD2GK44V4WOGXLNHR3JFU4UKMETYPJY6UDO46OE5W43Z2WWUSRF3DUSY) · [Stellar Expert](https://stellar.expert/explorer/testnet/contract/CD2GK44V4WOGXLNHR3JFU4UKMETYPJY6UDO46OE5W43Z2WWUSRF3DUSY) |
+| **Passkey-to-Passkey Photographer (`C↔C`, `0 XLM` User Balance)** | Virtual P-256 Automated Testnet E2E | `CBES5UTQYH6DE3LVZJXKEFDX5OERSI43MSKSMFW6ZFATUWKUBXXTS6OS` | [TW Viewer](https://viewer.trustlesswork.com/testnet/v2/CBES5UTQYH6DE3LVZJXKEFDX5OERSI43MSKSMFW6ZFATUWKUBXXTS6OS) · [Stellar Expert](https://stellar.expert/explorer/testnet/contract/CBES5UTQYH6DE3LVZJXKEFDX5OERSI43MSKSMFW6ZFATUWKUBXXTS6OS) |
+| **Software Development (3 Milestones + Bilateral Deadline Extension)** | Automated Testnet E2E | `CBEUYOZMYHEVH232VSRU4VORFUCO4NAAUPVCZJPMSFAFYGVRMQNARGWM` | [TW Viewer](https://viewer.trustlesswork.com/testnet/v2/CBEUYOZMYHEVH232VSRU4VORFUCO4NAAUPVCZJPMSFAFYGVRMQNARGWM) · [Stellar Expert](https://stellar.expert/explorer/testnet/contract/CBEUYOZMYHEVH232VSRU4VORFUCO4NAAUPVCZJPMSFAFYGVRMQNARGWM) |
+| **Technical Services (3 Milestones + Official Dispute & Arbiter Refund)** | Automated Testnet E2E | `CAESPXRIIEOBIJRPVA3M74ZZL4KEYJEQQY3OVEBCVCLR7UQ5YM3EZMVM` | [TW Viewer](https://viewer.trustlesswork.com/testnet/v2/CAESPXRIIEOBIJRPVA3M74ZZL4KEYJEQQY3OVEBCVCLR7UQ5YM3EZMVM) · [Stellar Expert](https://stellar.expert/explorer/testnet/contract/CAESPXRIIEOBIJRPVA3M74ZZL4KEYJEQQY3OVEBCVCLR7UQ5YM3EZMVM) |
+
+*(Historical Stellar Chile `v0.2.0-testnet` agreements are preserved unaltered and explicitly labeled in [`docs/evidence/README.md`](./docs/evidence/README.md)).*
+
+---
+
+## 12. Local Installation (Clean Clone) & Quality Suite
 
 ### Prerequisites
 - **Node.js 22.12+** & **pnpm 10+**
-- **PostgreSQL 16+** (via `docker compose up -d` on port `5434` or a dedicated Neon Testnet database)
+- **PostgreSQL 16+** (via `docker compose up -d` on port `5434`, or an isolated Neon Testnet database)
 
-### Quick Setup
+### Clean-Clone Quick Start
 ```bash
+git clone https://github.com/viniciorm/trama-full-orbit.git
+cd trama-full-orbit
+
 # 1. Copy environment template (never commit .env)
 cp .env.example .env
-# Populate server-only Testnet variables (DATABASE_URL, TRUSTLESS_WORK_API_KEY,
-# TRAMA_GAS_SPONSOR_SECRET_KEY, OZ_RELAYER_API_KEY, TRAMA_PIN_ENCRYPTION_SECRET)
+# Optional for live Testnet writes: populate server-only variables in .env:
+#   TRUSTLESS_WORK_API_KEY, TRAMA_TESTNET_ADMIN_SECRET, TRAMA_TESTNET_RESOLVER_SECRET,
+#   OZ_RELAYER_API_KEY, TRAMA_PIN_ENCRYPTION_SECRET (>= 32 random chars)
+# (Read-only showcase agreements and full unit/integration tests work out of the box!)
 
-# 2. Start local PostgreSQL & push Drizzle schema
-docker compose up -d
+# 2. Install dependencies, start isolated local PostgreSQL (port 5434) & push schema
 pnpm install
+docker compose up -d
 pnpm db:push
+pnpm db:seed-showcase
 
 # 3. Start development server on http://localhost:3000
 pnpm dev
@@ -260,7 +274,7 @@ pnpm dev
 ```bash
 node scripts/audit-git-hygiene.mjs   # Full Git history & working-tree zero-secret audit
 pnpm typecheck                       # Strict TypeScript check (tsc --noEmit)
-pnpm test                            # 52 unit & PostgreSQL integration tests (Vitest)
+pnpm test                            # 15 suites · 64 unit & PostgreSQL integration tests (Vitest)
 pnpm build                           # Production Next.js 15 build
 ```
 
@@ -269,11 +283,13 @@ pnpm build                           # Production Next.js 15 build
 ## Documentation Index
 
 - **[docs/EVALUATION-GUIDE-3-MIN.md](./docs/EVALUATION-GUIDE-3-MIN.md)** — 3-minute international judge walkthrough & live Testnet links.
+- **[docs/evidence/README.md](./docs/evidence/README.md)** — Complete on-chain evidence dossier (clearly separating Full Orbit `v0.3.0-full-orbit` delta vs. preserved Stellar Chile `v0.2.0-testnet` baseline).
 - **[docs/evidence/TRAMA-SOROBAN-COST-AUDIT.md](./docs/evidence/TRAMA-SOROBAN-COST-AUDIT.md)** — Forensic Soroban XDR fee/refund audit & Mainnet unit economics.
-- **[docs/evidence/TW-V2-COMPATIBILITY-MATRIX.md](./docs/evidence/TW-V2-COMPATIBILITY-MATRIX.md)** — Official Trustless Work Multi-Release V2 `G↔C` compatibility matrix.
-- **[docs/OLA-4-ELIGIBILITY-AND-INFRA-RUNBOOK.md](./docs/OLA-4-ELIGIBILITY-AND-INFRA-RUNBOOK.md)** — Eligibility checklist, isolated infra blueprint, `0.987` vs `0.997 USDC` reconciliation & security controls.
-- **[docs/OLA-4-PHYSICAL-WEBAUTHN-AND-HUMAN-TESTS.md](./docs/OLA-4-PHYSICAL-WEBAUTHN-AND-HUMAN-TESTS.md)** — Physical Passkey test matrix & human product validation sheets.
-- **[docs/OLA-4-DORAHACKS-AND-VIDEO-PACK.md](./docs/OLA-4-DORAHACKS-AND-VIDEO-PACK.md)** — Final DoraHacks submission copy & English demo video script/storyboard.
+- **[docs/architecture/TRUSTLESS-WORK-V2-COMPATIBILITY-MATRIX.md](./docs/architecture/TRUSTLESS-WORK-V2-COMPATIBILITY-MATRIX.md)** — Official Trustless Work Multi-Release V2 `G↔C` compatibility matrix.
+- **[docs/ROADMAP.md](./docs/ROADMAP.md)** — Staged commercial roadmap & non-custodial arbitration governance principles.
+- **[docs/OLA-4-ELIGIBILITY-AND-INFRA-RUNBOOK.md](./docs/OLA-4-ELIGIBILITY-AND-INFRA-RUNBOOK.md)** — Isolated cloud infrastructure blueprint & security hardening dossier.
+- **[docs/OLA-4-PHYSICAL-WEBAUTHN-AND-HUMAN-TESTS.md](./docs/OLA-4-PHYSICAL-WEBAUTHN-AND-HUMAN-TESTS.md)** — 4-tier test taxonomy, physical Passkey checklist (`F1–F6`) & human test protocol.
+- **[docs/OLA-4-DORAHACKS-AND-VIDEO-PACK.md](./docs/OLA-4-DORAHACKS-AND-VIDEO-PACK.md)** — DoraHacks submission copy & 2–3 minute English demo video script.
 - **[AGENTS.md](./AGENTS.md)** — Engineering rules, security invariants, and verified Stellar Testnet constants.
 
 ---

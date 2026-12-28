@@ -95,12 +95,26 @@ interface ShowcaseFixture {
 }
 
 async function main() {
-  const fixturePath = path.resolve(
+  const baselinePath = path.resolve(
     process.cwd(),
     'src/db/public-demo-showcase.json'
   );
-  const raw = fs.readFileSync(fixturePath, 'utf8');
-  const fixture = JSON.parse(raw) as ShowcaseFixture;
+  const fullOrbitPath = path.resolve(
+    process.cwd(),
+    'src/db/full-orbit-showcase.json'
+  );
+  const baseline = JSON.parse(
+    fs.readFileSync(baselinePath, 'utf8')
+  ) as ShowcaseFixture;
+  const delta = fs.existsSync(fullOrbitPath)
+    ? (JSON.parse(fs.readFileSync(fullOrbitPath, 'utf8')) as ShowcaseFixture)
+    : { agreements: [], milestones: [], evidences: [], transactions: [] };
+  const fixture: ShowcaseFixture = {
+    agreements: [...delta.agreements, ...baseline.agreements],
+    milestones: [...delta.milestones, ...baseline.milestones],
+    evidences: [...delta.evidences, ...baseline.evidences],
+    transactions: [...delta.transactions, ...baseline.transactions],
+  };
 
   for (const ag of fixture.agreements) {
     const sealedDummyPin = encryptCheckinPinAtRest(generateCheckinPin().pin);

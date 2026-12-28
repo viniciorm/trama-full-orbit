@@ -146,6 +146,27 @@ export function HomeLandingClient({
           label: t('100% Liquidado', '100% Settled'),
           style: 'border-[#CBD5E1] bg-[#F1F5F9] text-[#0F172A]',
         };
+      case 'dispute_resolved':
+        return {
+          label: t(
+            '100% Liquidado · Disputa resuelta',
+            '100% Settled · Dispute resolved'
+          ),
+          style: 'border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]',
+        };
+      case 'disputed':
+        return {
+          label: t(
+            'En disputa · Pendiente árbitro',
+            'Disputed · Awaiting arbiter'
+          ),
+          style: 'border-[#FDE68A] bg-[#FFFBEB] text-[#D97706]',
+        };
+      case 'cancelled':
+        return {
+          label: t('Cancelado / Cerrado', 'Cancelled / Closed'),
+          style: 'border-[#CBD5E1] bg-[#F8FAF9] text-[#64748B]',
+        };
       default:
         return {
           label: status,
@@ -237,8 +258,8 @@ export function HomeLandingClient({
           >
             <Play className="h-4 w-4 shrink-0 text-[#34D399]" />
             {t(
-              'Demo Guiada (Contratante ↔ Prestador)',
-              'Guided Demo (Client ↔ Provider)'
+              'Demo Guiada (Contratante · Prestador · Árbitro)',
+              'Guided Demo (Client · Provider · Arbitrator)'
             )}
           </a>
 
@@ -281,14 +302,14 @@ export function HomeLandingClient({
           <div className="min-w-0 lg:col-span-7">
             <h2 className="font-heading text-xl font-bold text-[#0F172A] sm:text-2xl">
               {t(
-                'Experimenta el flujo completo alternando entre Contratante y Prestador',
-                'Experience the full lifecycle switching between Client and Provider'
+                'Experimenta el ciclo completo alternando entre Contratante, Prestador y Árbitro',
+                'Experience the full lifecycle switching across Client, Provider, and Arbitrator'
               )}
             </h2>
             <p className="mt-2 text-sm leading-relaxed text-[#475569]">
               {t(
-                'Prepara al instante dos cuentas exclusivas de Stellar Testnet (con USDC de prueba acreditados y 0 llaves privadas en el navegador). Podrás aceptar la invitación, fondear el contrato oficial Trustless Work V2, validar el PIN/QR, sellar evidencias SHA-256 y liberar pagos reales verificables en Stellar Expert.',
-                'Instantly provisions two dedicated Stellar Testnet accounts (pre-funded with Testnet USDC and zero private keys in the browser). Accept the invitation, fund the official Trustless Work V2 escrow, verify the venue PIN/QR, anchor SHA-256 evidence, and release verifiable Testnet payouts.'
+                'Prepara al instante tres cuentas exclusivas por sesión en Stellar Testnet (Contratante, Prestador y Árbitro dispute_resolver, con USDC de prueba y 0 llaves privadas en el navegador). Podrás aceptar la invitación, fondear el contrato oficial Trustless Work V2, validar el PIN/QR, sellar evidencias SHA-256, liberar pagos o resolver disputas reales y descargar el comprobante digital verificable (PDF / JSON).',
+                'Instantly provisions three dedicated Stellar Testnet accounts per session (Client, Provider, and dispute_resolver Arbitrator, pre-funded with Testnet USDC and zero private keys in the browser). Accept the invitation, fund the official Trustless Work V2 escrow, verify the venue PIN/QR, anchor SHA-256 evidence, release payouts or resolve disputes on-chain, and export the verifiable settlement certificate (PDF / JSON).'
               )}
             </p>
 
@@ -558,6 +579,62 @@ export function HomeLandingClient({
             </p>
 
             <div className="mt-5 space-y-3.5">
+              {/* Full Orbit v0.3.0 Verified Arbitrated Case (0% TRAMA Fee + Digital Certificate) */}
+              <div className="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5]/60 p-4 transition hover:border-[#059669]">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-[#059669] bg-[#059669] px-2.5 py-0.5 text-[11px] font-semibold text-white">
+                    <CheckCircle2 className="h-3 w-3 shrink-0" />
+                    {t(
+                      'Full Orbit v0.3.0 · 0% fee · Arbitraje 50/50',
+                      'Full Orbit v0.3.0 · 0% fee · 50/50 Arbitration'
+                    )}
+                  </span>
+                  <span className="rounded-full border border-[#A7F3D0] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#047857]">
+                    {t('7 recibos + Certificado PDF/JSON', '7 receipts + PDF/JSON Certificate')}
+                  </span>
+                </div>
+                <h3 className="font-heading mt-2 text-base font-bold text-[#0F172A]">
+                  {t(
+                    'Fotografía de Eventos — Santiago Stage Summit (2.50 USDC · Saldo final 0.00 USDC)',
+                    'Event Photography — Santiago Stage Summit (2.50 USDC · Final balance 0.00 USDC)'
+                  )}
+                </h3>
+                <p className="tabular-nums mt-0.5 text-xs text-[#475569]">
+                  {t(
+                    'Hito 1 liberado en 1 firma (0.997 USDC netos) · Hito 2 resuelto 50/50 por árbitro (0.74775 USDC prestador + 0.74775 USDC cliente)',
+                    'Milestone 1 released in 1 sig (0.997 USDC net) · Milestone 2 resolved 50/50 by arbiter (0.74775 USDC provider + 0.74775 USDC client)'
+                  )}
+                </p>
+                <div className="mt-3.5 flex flex-wrap items-center gap-2.5">
+                  <Link
+                    href="/acuerdos/santiago-stage-summit-4ac1f43260a14e5a"
+                    data-testid="demo-card-full-orbit-arbitrated-link"
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#059669] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#047857]"
+                  >
+                    {t('Abrir acuerdo y comprobante', 'Open agreement & certificate')}
+                    <ArrowRight className="h-3.5 w-3.5 shrink-0" />
+                  </Link>
+                  <a
+                    href="https://viewer.trustlesswork.com/testnet/v2/CDKE2TPWO4VT5OBTBK537ZSBQQOR7KXBVEZHRC7KSTCGQMYDJ22BQVJE"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-xs font-semibold text-[#0F172A] transition hover:border-[#059669]"
+                  >
+                    Trustless Work Viewer
+                    <ExternalLink className="h-3 w-3 text-[#059669]" />
+                  </a>
+                  <a
+                    href="https://stellar.expert/explorer/testnet/contract/CDKE2TPWO4VT5OBTBK537ZSBQQOR7KXBVEZHRC7KSTCGQMYDJ22BQVJE"
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-xs font-semibold text-[#0F172A] transition hover:border-[#059669]"
+                  >
+                    Stellar Expert
+                    <ExternalLink className="h-3 w-3 text-[#059669]" />
+                  </a>
+                </div>
+              </div>
+
               {activeCustodyDemo && (
                 <div className="rounded-xl border border-[#A7F3D0] bg-[#F8FAF9] p-4 transition hover:border-[#059669]">
                   <div className="flex flex-wrap items-center gap-2">
@@ -565,8 +642,11 @@ export function HomeLandingClient({
                       <Lock className="h-3 w-3 shrink-0" />
                       {t('0.65 USDC protegidos en custodia', '0.65 USDC protected in escrow')}
                     </span>
-                    <span className="rounded-full border border-[#E2E8F0] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#475569]">
-                      {t('Solo lectura', 'Read-only')}
+                    <span className="rounded-full border border-[#CBD5E1] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#475569]">
+                      {t(
+                        'Baseline Stellar Chile (v0.2.0-testnet · Solo lectura)',
+                        'Stellar Chile Baseline (v0.2.0-testnet · Read-only)'
+                      )}
                     </span>
                   </div>
                   <h3 className="font-heading mt-2 text-base font-bold text-[#0F172A]">
@@ -610,8 +690,11 @@ export function HomeLandingClient({
                       <CheckCircle2 className="h-3 w-3 shrink-0 text-[#059669]" />
                       {t('Acuerdo 100% liquidado', '100% settled agreement')}
                     </span>
-                    <span className="rounded-full border border-[#E2E8F0] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#475569]">
-                      {t('Solo lectura', 'Read-only')}
+                    <span className="rounded-full border border-[#CBD5E1] bg-white px-2 py-0.5 text-[10px] font-semibold text-[#475569]">
+                      {t(
+                        'Baseline Stellar Chile (v0.2.0-testnet · Solo lectura)',
+                        'Stellar Chile Baseline (v0.2.0-testnet · Read-only)'
+                      )}
                     </span>
                   </div>
                   <h3 className="font-heading mt-2 text-base font-bold text-[#0F172A]">
@@ -822,7 +905,13 @@ export function HomeLandingClient({
                       </span>
                       {item.isDemo && (
                         <span className="rounded-full border border-[#CBD5E1] bg-[#F8FAF9] px-2 py-0.5 text-[10px] font-semibold text-[#475569]">
-                          {t('Solo lectura', 'Read-only')}
+                          {new Date(item.createdAt).getTime() <
+                          Date.parse('2026-12-21T00:00:00Z')
+                            ? t(
+                                'Baseline Stellar Chile (v0.2.0-testnet)',
+                                'Stellar Chile Baseline (v0.2.0-testnet)'
+                              )
+                            : t('Solo lectura', 'Read-only')}
                         </span>
                       )}
                     </div>

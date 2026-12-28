@@ -20,6 +20,7 @@ import {
   SMART_BRIEF_TEMPLATE_IDS,
   type SmartBriefTemplateId,
 } from '@/core/domain/smart-brief-templates';
+import fullOrbitShowcase from '@/db/full-orbit-showcase.json';
 import publicDemoShowcase from '@/db/public-demo-showcase.json';
 import {
   calculateDisputeResolutionBreakdown,
@@ -209,16 +210,41 @@ function assertDatabaseAvailableForWrite(): void {
 }
 
 function loadStaticShowcaseRows() {
-  const agreementRows: AgreementRow[] = publicDemoShowcase.agreements.map(
+  const combinedAgreements = [
+    ...fullOrbitShowcase.agreements,
+    ...publicDemoShowcase.agreements,
+  ];
+  const combinedMilestones = [
+    ...fullOrbitShowcase.milestones,
+    ...publicDemoShowcase.milestones,
+  ];
+  const combinedEvidences = [
+    ...fullOrbitShowcase.evidences,
+    ...publicDemoShowcase.evidences,
+  ];
+  const combinedTransactions = [
+    ...fullOrbitShowcase.transactions,
+    ...publicDemoShowcase.transactions,
+  ];
+
+  const agreementRows: AgreementRow[] = combinedAgreements.map(
     (ag) => ({
       ...ag,
-      initiatorRole: 'client',
-      arbiterAddress: null,
+      initiatorRole:
+        'initiatorRole' in ag && ag.initiatorRole === 'provider'
+          ? 'provider'
+          : 'client',
+      arbiterAddress:
+        'arbiterAddress' in ag ? (ag.arbiterAddress ?? null) : null,
       failedCheckinAttempts: 0,
       checkinLockedUntil: null,
       sponsoredOpsCount: 0,
       pendingInitiatorDeployEncrypted: null,
       isSandbox: false,
+      checkinPinEncrypted:
+        'checkinPinEncrypted' in ag && typeof ag.checkinPinEncrypted === 'string'
+          ? ag.checkinPinEncrypted
+          : 'REDACTED_READONLY_DEMO',
       status: ag.status as AgreementRow['status'],
       organizerTokenHash: null,
       isDemo: true,
@@ -226,32 +252,47 @@ function loadStaticShowcaseRows() {
       updatedAt: new Date(ag.updatedAt),
     })
   );
-  const milestoneRows: MilestoneRow[] = publicDemoShowcase.milestones.map(
+  const milestoneRows: MilestoneRow[] = combinedMilestones.map(
     (m) => ({
       ...m,
-      dueDate: null,
+      dueDate: 'dueDate' in m ? (m.dueDate ?? null) : null,
       verificationType: m.verificationType as MilestoneRow['verificationType'],
       status: m.status as MilestoneRow['status'],
       approvedAt: m.approvedAt ? new Date(m.approvedAt) : null,
       releasedAt: m.releasedAt ? new Date(m.releasedAt) : null,
-      disputeReason: null,
-      disputedByAddress: null,
-      disputedAt: null,
-      resolutionReasonOffChain: null,
-      resolvedClientGrossUsdc: null,
-      resolvedProviderGrossUsdc: null,
-      resolvedClientNetUsdc: null,
-      resolvedProviderNetUsdc: null,
+      disputeReason: 'disputeReason' in m ? (m.disputeReason ?? null) : null,
+      disputedByAddress:
+        'disputedByAddress' in m ? (m.disputedByAddress ?? null) : null,
+      disputedAt:
+        'disputedAt' in m && m.disputedAt ? new Date(m.disputedAt) : null,
+      resolutionReasonOffChain:
+        'resolutionReasonOffChain' in m
+          ? (m.resolutionReasonOffChain ?? null)
+          : null,
+      resolvedClientGrossUsdc:
+        'resolvedClientGrossUsdc' in m
+          ? (m.resolvedClientGrossUsdc ?? null)
+          : null,
+      resolvedProviderGrossUsdc:
+        'resolvedProviderGrossUsdc' in m
+          ? (m.resolvedProviderGrossUsdc ?? null)
+          : null,
+      resolvedClientNetUsdc:
+        'resolvedClientNetUsdc' in m ? (m.resolvedClientNetUsdc ?? null) : null,
+      resolvedProviderNetUsdc:
+        'resolvedProviderNetUsdc' in m
+          ? (m.resolvedProviderNetUsdc ?? null)
+          : null,
       createdAt: new Date(m.createdAt),
     })
   );
-  const evidenceRows: EvidenceRecordRow[] = publicDemoShowcase.evidences.map(
+  const evidenceRows: EvidenceRecordRow[] = combinedEvidences.map(
     (ev) => ({
       ...ev,
       createdAt: new Date(ev.createdAt),
     })
   );
-  const txRows: EscrowTransactionRow[] = publicDemoShowcase.transactions.map(
+  const txRows: EscrowTransactionRow[] = combinedTransactions.map(
     (tx) => ({
       ...tx,
       createdAt: new Date(tx.createdAt),

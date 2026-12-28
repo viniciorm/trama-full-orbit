@@ -1,14 +1,12 @@
-# TRAMA Full Orbit — DoraHacks Submission Pack & Demo Video Storyboard
+# TRAMA Full Orbit — DoraHacks Submission Pack & 2–3 Minute English Video Script (`v0.3.0-full-orbit`)
 
-Este documento entrega listos para revisión los **textos definitivos en inglés para DoraHacks** (Sección 9) y el **guion narrativo, storyboard escena por escena, lista de capturas reales y subtítulos en inglés** para el nuevo video demostrativo (Sección 11).
-
-> **Regla de control (Secciones 11 y 13):**
-> - **No se genera todavía el video definitivo** (se grabará en la **Ola 4C** utilizando exclusivamente el despliegue independiente `https://trama-full-orbit.vercel.app/` una vez validado).
-> - **No se envía automáticamente ninguna postulación a DoraHacks.**
+> **Submission Control Rule:**
+> - **Do NOT auto-submit to DoraHacks.** All copy below is finalized and verified so you can review and paste it directly into your authenticated DoraHacks submission session.
+> - Every claim below corresponds strictly to verifiable artifacts on **`https://trama-full-orbit.vercel.app/`**, **[`viniciorm/trama-full-orbit`](https://github.com/viniciorm/trama-full-orbit)**, and **Stellar Testnet**.
 
 ---
 
-## Parte 1 — Campos Definitivos de Postulación en DoraHacks (English)
+## Part 1 — Final DoraHacks Submission Fields (English)
 
 ### 1. Project Name
 `TRAMA`
@@ -25,77 +23,105 @@ Este documento entrega listos para revisión los **textos definitivos en inglés
 - `Infra / API`
 - `Wallet`
 
-### 5. Elevator Pitch (Short Description — <= 280 chars)
-`User-first service agreements, field verification (PIN/QR + SHA-256), and non-custodial milestone escrows on Stellar. Sign with device Passkeys (OpenZeppelin Smart Accounts), operate with 0 XLM via sponsored gas, and settle in USDC via official Trustless Work V2 contracts.`
+### 5. Public Links
+- **Live Public Application:** `https://trama-full-orbit.vercel.app/`
+- **GitHub Repository:** `https://github.com/viniciorm/trama-full-orbit` (`v0.3.0-full-orbit`, MIT License)
+- **3-Minute Evaluator Guide:** `https://github.com/viniciorm/trama-full-orbit/blob/main/docs/EVALUATION-GUIDE-3-MIN.md`
+- **Forensic Soroban Cost Audit:** `https://github.com/viniciorm/trama-full-orbit/blob/main/docs/evidence/TRAMA-SOROBAN-COST-AUDIT.md`
 
-### 6. Full BUIDL Description (Ready to Paste on DoraHacks)
+### 6. Elevator Pitch (Short Description — <= 280 chars)
+`User-first service agreements, PIN/QR + SHA-256 verification, and non-custodial milestone escrows on Stellar. Sign with Passkeys (OpenZeppelin Smart Accounts), operate with 0 XLM via sponsored gas, settle in USDC on official Trustless Work V2, and export verifiable certificates.`
+
+### 7. Full BUIDL Description (Ready to Paste on DoraHacks)
 
 #### The Problem
-Independent professionals, creative crews, software freelancers, and technical contractors across Latin America and global markets lose deals and income every day to a bilateral trust gap: clients hesitate to wire 50% upfront to someone over chat, while service providers routinely face 30–90 day payment delays, scope disputes, or non-payment after delivering their work. Existing crypto escrow tools solve custody on paper, but require browser wallet extensions, seed phrases, manual `XLM` gas funding, and raw cryptographic jargon—stopping non-Web3 professionals at step one.
+Independent photographers, audiovisual crews, cultural service providers, and freelance professionals across Latin America and global markets lose deals and income every day to a bilateral trust gap: clients hesitate to wire 50% upfront over chat without proof of attendance, while creators routinely face 30–90 day payment delays, informal scope disputes, or non-payment after delivering their work. Closed marketplaces charge `10%–20%` fees even when the professional brings their own client, and traditional Web3 escrow tools block everyday users at step one by demanding browser wallet extensions, seed phrases, and manual `XLM` gas purchases.
 
 #### Our Solution: TRAMA (`v0.3.0-full-orbit`)
-**TRAMA is a user-first, non-custodial platform for service agreements, verifiable milestones and protected payments on Stellar.**
+**TRAMA is a user-first, non-custodial platform for service agreements, verifiable milestones and protected payments on Stellar.**  
 *Built on Stellar. Designed for everyone.*
 
-With TRAMA, a photographer, software developer, or field technician can draft a structured proposal in 60 seconds, sign in with their phone's fingerprint or Face ID (**WebAuthn Passkeys + OpenZeppelin Smart Accounts `C...`**), share an invite link, and get paid milestone-by-milestone in **`USDC` (`SAC SEP-41`)**—with **zero browser extensions, zero seed phrases, and `0 XLM` required from the user**.
+With TRAMA, an event photographer or creative contractor can send a structured proposal in 60 seconds, sign in with their device's fingerprint or Face ID (**WebAuthn Passkeys + OpenZeppelin Smart Accounts `C...`**), share a direct link, verify on-site arrival and digital delivery without exposing personal data on-chain, get paid milestone-by-milestone in **`USDC` (`SAC SEP-41`)** with **`0 XLM` required**, and export a **Zero-PII Digital Fulfillment & Settlement Certificate (`PDF / JSON`)**.
 
-#### How It Works (User-First Flow)
-1. **Pick a Smart Brief Template (Bidirectional):** Either the client or the service provider initiates an agreement using a reusable multi-milestone engine—starting with **Event Photography**, **Software Development**, and **Technical & Home Services** (plus Audiovisual Production, Custom Manufacturing, and Open Scope).
-2. **Passkey Onboarding with Safe Lazy Deploy:** Users authenticate via native device biometrics (`secp256r1` WebAuthn). TRAMA derives their deterministic OpenZeppelin Smart Account (`C...`) immediately with **`0` on-chain transactions at signup**, deploying the contract on-demand only when their first financial action occurs. Classic Stellar wallets (`G...` via **Stellar Wallets Kit v2**) remain 100% interoperable (`C↔C`, `C↔G`, `G↔C`, `G↔G`).
-3. **1-Tx Non-Custodial Escrow via Official Trustless Work V2:** Funds lock directly inside an official **Trustless Work Multi-Release V2** contract deployed atomically via the official TW V2 Factory (`deploy_multi_release_escrow`), settled in **`USDC` (`SAC SEP-41`)** with live read-only local currency references across **8 currencies (`CLP, USD, EUR, ARS, BRL, MXN, COP, PEN`)** via **Reflector (`SEP-40`)**.
-4. **Zero-PII Verifiable Milestones:** On-site arrival is verified via `AES-256-GCM` protected **PIN / QR check-in**, while digital deliverables anchor compact salted **`SHA-256` commitments (`s256:<base64url>`)** on Soroban—keeping personal data, photos, and private files strictly off-chain.
-5. **1-Signature Approve & Release with Sponsored Gas:** The client reviews a clear financial summary (`0.3%` official Trustless Work protocol fee, `0%` TRAMA fee, *"Network fee covered by TRAMA"*) and authorizes `approve_and_release_milestones` in a single Passkey touch. **OpenZeppelin Relayer Channels** (backed by TRAMA's `Pool A/B/C` Never-Strand-Funded-Escrow budget engine and FeeBump failover) sponsors the Soroban transaction.
+#### How It Works (End-to-End User-First Flow)
+1. **Bidirectional Smart Brief Templates:** Either the service provider (`/nuevo?role=provider`) or the client configures a milestone agreement on a single reusable `2..5` milestone engine—led by **Event Photography**, **Audiovisual Production**, **Software Development**, and **Technical & Home Services**.
+2. **Passkey Onboarding with Safe Lazy Deploy:** Users authenticate via native `secp256r1` WebAuthn (`CAP-0051`). TRAMA derives their deterministic OpenZeppelin Smart Account (`C...`, `smart-account-kit@0.11.1`, OZ `stellar-accounts` v0.8.0) with **`0` on-chain transactions at signup**, deploying Just-In-Time only when real `USDC` funding and exit reserves are confirmed. Classic Stellar wallets (`G...` via **Stellar Wallets Kit v2**) interoperate seamlessly across all 4 combinations (`C↔C`, `C↔G`, `G↔C`, `G↔G`).
+3. **1-Tx Non-Custodial Escrow via Official Trustless Work V2:** Funds lock directly inside an official **Trustless Work Multi-Release V2** contract deployed atomically via the official TW V2 Factory (`tw_new_multi_release_escrow`), settled in **`USDC` (`SAC SEP-41`)** alongside live read-only references across **8 currencies (`CLP, USD, EUR, ARS, BRL, MXN, COP, PEN`)** powered by **Reflector (`SEP-40`)**.
+4. **Zero-PII Verification, 1-Signature Payouts & Non-Custodial Arbitration:** On-site arrival is verified via `AES-256-GCM` protected **PIN / QR check-in**, while deliverables anchor compact **`SHA-256` commitments (`s256:<base64url>`)** on Soroban. Clients review an explicit Pre-Sign Financial Summary (`0.3%` official Trustless Work fee, `0%` TRAMA fee, *"Network fee covered by TRAMA"*) and execute `approve_and_release_milestones` in one touch—or escalate disputes (`dispute_milestone`) for non-custodial resolution (`resolve_dispute`: full refund, full payout, or stroop-exact partial split) backed by TRAMA's **`Pool A/B/C` Never-Strand-Funded-Escrow** sponsorship engine and **OpenZeppelin Relayer Channels**.
+5. **Verifiable Digital Settlement Certificate (`PDF / JSON`):** For partial payouts, full completions, or arbitrated splits, either party can print/save a clean **PDF certificate** or download a **cryptographically digested JSON certificate** containing zero PII and direct links to **Stellar Expert** and **Trustless Work Viewer**.
 
-#### Try It in 3 Minutes (No Wallet Installation Required)
-- **Guided Evaluator Demo (1-Click Dual-Role Sandbox):** Launch a live Stellar Testnet agreement from the landing page and switch seamlessly between **Client** and **Provider** in English or Spanish.
-- **Full Passkey-to-Passkey Experience:** Open TRAMA on two independent browser sessions or devices, create a Passkey in seconds, claim free Testnet `USDC` in one click, and verify every receipt on **Stellar Expert** and **Trustless Work Viewer**.
+#### Market Fit, Pilot Strategy & Economic Model *(Explicit Hypotheses)*
+- **Initial Beachhead:** Event photography, audiovisual production, cultural services, and independent professionals contracting direct engagements (`\$100–\$2,500 USD`), plus potential future headless API integration into cultural/event ecosystems such as **CulturaGO** *(potential future integration use case, not currently active)*.
+- **90-Day Pilot & Commercial Hypothesis:** In `v0.3.0-full-orbit`, TRAMA charges **`0%` platform fee** on Stellar Testnet. As a commercial hypothesis pending field and legal validation, a future **`0.75%–1.50%`** transactional fee (or B2B multi-crew SaaS tier) covers modeled Mainnet Soroban gas (`~\$0.0041–\$0.0056 USD` per 2-milestone Passkey agreement, `< 1.5%` of gross fee revenue even on a `\$50` deal), keeping Koywe fiat conversion spreads and Mainnet relayer plans separate.
+- **Authentic Feedback Signal:** An informal exploration of our earlier `v0.2.0-testnet` prototype by Danilo (a Stellar ecosystem contributor) confirmed that the value proposition was immediately clear on arrival, while mandatory Web3 wallet setup blocked completing the photographer flow—directly driving Full Orbit's Passkey + 3-Role Guided Demo architecture.
 
-#### Provenance, Baseline & What Was Built Specifically During *Stellar Hacks: Full Orbit*
-In full transparency, **TRAMA Full Orbit (`v0.3.0-full-orbit`)** is an independent evolution of our earlier regional prototype [`viniciorm/trama-stellar`](https://github.com/viniciorm/trama-stellar) (frozen untouched at tag `v0.2.0-testnet`, commit `2fd3b0c36858a22abc80e44d21d60acb4938aeec`, which only supported classic `G...` browser wallets, a fixed 2-milestone event form in Spanish/CLP, and REST-only escrow calls).
+#### Provenance, Baseline & Full Orbit Delta
+**TRAMA Full Orbit (`v0.3.0-full-orbit`)** is an independent evolution of our own regional prototype [`viniciorm/trama-stellar`](https://github.com/viniciorm/trama-stellar) (preserved untouched at tag `v0.2.0-testnet`, commit `2fd3b0c36858a22abc80e44d21d60acb4938aeec`, which supported only `G...` browser wallets, a fixed 2-milestone Spanish/CLP form, and REST-only escrow calls). All Passkey/Smart Account (`C...`) flows, Safe Lazy Deploy, OpenZeppelin Relayer + `Pool A/B/C` economic guards, 1-tx Official TW V2 Factory & `G↔C` direct RPC interoperability, 3-Role Guided Demo (`Client / Provider / Arbitrator`), 6 Smart Brief templates, `ES/EN` + 8 Reflector currencies, Digital Settlement Certificates (`PDF/JSON`), and `KoyweRampAdapter` were built during **Stellar Hacks: Full Orbit**.
 
-**100% of the following capabilities were engineered and verified during *Stellar Hacks: Full Orbit*:**
-- **WebAuthn Passkeys & OpenZeppelin Smart Accounts (`C...`):** `PasskeySmartAccountAdapter` (`smart-account-kit@0.11.1`, OZ `stellar-accounts` v0.8.0), Safe Lazy Deploy (`autoSubmit: false`), Soroban RPC `getLedgerEntries` provenance & live `ContextRule` verification, multi-device recovery, backup Passkey registration, and on-chain credential revocation.
-- **Direct Soroban RPC + Hybrid Trustless Work V2 Interoperability:** Full `C↔C`, `C↔G`, `G↔C`, and `G↔G` support over official TW V2 contracts (`CAP-0071-02` `sorobanCredentialsAddressV2`), 1-tx Official TW V2 Factory deployment, milestone disputes (`dispute_milestone`), and non-custodial external arbiter resolution (`resolve_dispute`).
-- **Gas Sponsorship & Economic Sustainability (`Pool A/B/C`):** Non-custodial `/api/relayer` firewall integrated with **OpenZeppelin Relayer Channels** + deterministic `FeeBump` failover, cutting measured Testnet cycle costs by **~42%** (`0.138 XLM` measured Testnet / `~$0.0056 USD` modeled Mainnet per 2-milestone Passkey agreement) while reserving guaranteed exit gas (`Pool C`) for every funded escrow.
-- **Multi-Sector Product Experience:** Generalized `2..5` milestone engine with **6 Smart Brief Templates**, **1-Click Guided Evaluator Demo**, complete **English & Spanish (`ES/EN`)** localization, **8 live Reflector (`SEP-40`) reference currencies**, bilateral off-chain deadline extensions, `SEC-01..SEC-05` security hardening, and decoupled **`KoyweRampAdapter` (`RampPort`)** architecture for LatAm fiat rails.
-
-#### Capability Status Matrix (Verified vs. Candidate vs. Pending)
-
-| Capability | Status | Verification Scope |
-| :--- | :--- | :--- |
-| Official Trustless Work Multi-Release V2 + 1-Tx Factory (`USDC SAC`) | **Verified on Stellar Testnet** | Live Testnet contracts & full TX hashes across all 4 `G/C` combinations |
-| WebAuthn Passkeys + OpenZeppelin Smart Accounts (`C...`) + Lazy Deploy | **Verified in Candidate (`v0.3.0-full-orbit`)** | Virtual P-256 authenticator Testnet E2E verified; physical device matrix executed in Ola 4B |
-| `0 XLM` Gas Sponsorship (OZ Relayer Channels + `Pool A/B/C` + Failover) | **Verified on Stellar Testnet** | Live sponsored `C...` transactions with `0 XLM` user balance & `Pool C` reservation ledger |
-| Guided Evaluator Demo (Dual-Role) + 6 Smart Brief Templates + `ES/EN` + 8 Reflector FX pairs | **Verified on Stellar Testnet** | Browser-verified (`320px–1280px`) + live Soroban RPC oracle & escrow receipts |
-| `KoyweRampAdapter` (`CLP/ARS/BRL/MXN/COP/PEN ↔ USDC Stellar`) | **Pending Sandbox Credentials** | Decoupled behind `RampPort`; disabled honestly in UI until Koywe Sandbox credentials & `C...` memo reconciliation are active |
-| Stellar Mainnet Commercial Deployment & Institutional Multisig Arbiter | **Roadmap (Post-Hackathon)** | Modeled economically in `TRAMA-SOROBAN-COST-AUDIT.md`; current release operates strictly on Stellar Testnet |
+#### Verification Status & Honest Boundaries
+- **Automated & Virtual P-256 On-Chain E2E:** `15` Vitest suites (`64/64` tests) + verified live Testnet contracts across `C↔C / C↔G / G↔C / G↔G` (`CD2GK44V4WOGXLNHR3JFU4UKMETYPJY6UDO46OE5W43Z2WWUSRF3DUSY`).
+- **AI-Agent-Assisted Public Browser Walkthrough (Dec 28, 2026):** Full `2.50 USDC` Event Photography cycle with PIN check-in, 1-sig payout, `SHA-256` delivery, dispute, and **50/50 Arbitrator split** verified on `https://trama-full-orbit.vercel.app/` (`CDKE2TPWO4VT5OBTBK537ZSBQQOR7KXBVEZHRC7KSTCGQMYDJ22BQVJE`, `0.00 USDC` final escrow balance, `7` confirmed receipts).
+- **Physical Biometric Device Matrix & External Human Usability Sessions:** Documented transparently as pending physical/external execution in `docs/OLA-4-PHYSICAL-WEBAUTHN-AND-HUMAN-TESTS.md`.
+- **Protocol Boundaries:** Operates strictly on **Stellar Testnet** (Trustless Work Multi-Release V2 is currently an official Testnet Beta; `KoyweRampAdapter` awaits partner Sandbox credentials).
 
 ---
 
-## Parte 2 — Guion Narrativo, Storyboard y Lista de Capturas del Nuevo Video (Sección 11)
+## Part 2 — Final 2–3 Minute English Video Script (`2:45` Total · Exact Public App Sequence & Subtitles)
 
-- **Duración objetivo:** `2:35 – 2:50` (máximo 3:00 min).
-- **Idioma de pantalla, locución y subtítulos quemados/SRT:** **Inglés (`EN`)** internacional claro.
-- **Distribución visual:** **`> 80%` producto real funcionando en navegador** sobre `https://trama-full-orbit.vercel.app/` (desktop + vista móvil del fotógrafo en terreno). Sin diapositivas de relleno enumerando logos.
-- **Eje narrativo:** **Camila** (fotógrafa independiente de eventos) y **Daniel** (productor de un festival cultural) necesitan cerrar un servicio por `250 USDC` (demostrado en Testnet con montos verificables y referencia local en vivo) sin arriesgar anticipos por chat ni lidiar con extensiones cripto o compra de `XLM`.
+- **Target Duration:** **`2:45`** (strictly inside the `2:00 – 3:00` window).
+- **Language & Captions:** Clear international **English (`EN`)** voiceover + exact burned-in English subtitles below.
+- **Visual Rule:** **`90%+` real browser capture** on **`https://trama-full-orbit.vercel.app/`** (switching UI toggle to `EN`). Zero hype slides; every operation corresponds to real verified Stellar Testnet transactions.
 
-### Storyboard Escena por Escena y Subtítulos en Inglés
+### Scene-by-Scene Action Sequence & Burned-In English Subtitles
 
-| Escena y Tiempo | Qué se ve en pantalla (Captura real requerida) | Locución / Subtítulos en Inglés (`EN`) | Qué demuestra al jurado |
-| :--- | :--- | :--- | :--- |
-| **Escena 1 — El problema real de confianza**<br>`0:00 – 0:20` (20s) | Apertura rápida (8s) mostrando el dilema clásico (anticipo riesgoso vs. pago a 60 días), transición inmediata a la portada de **TRAMA** en inglés (`https://trama-full-orbit.vercel.app/`) con el selector `EN` y selector independiente de moneda (`USD / CLP / EUR / BRL`). | *"Every day, independent professionals like event photographers face the same trust gap: clients hesitate to pay upfront over chat, while creators wait weeks hoping to get paid after delivering. Blockchain escrows promised a fix—until they asked regular people for browser extensions, seed phrases, and gas tokens. Meet TRAMA: Built on Stellar. Designed for everyone."* | Problema humano claro + propuesta de valor inmediata sin jerga cripto. |
-| **Escena 2 — Camila crea la propuesta y accede con Passkey (Lazy Deploy)**<br>`0:20 – 0:50` (30s) | Vista móvil (`390px`) de Camila pulsando **"I'm a Provider: create a proposal"** → plantilla **Event Photography** (Hito 1 `40%` On-Site Check-in PIN/QR, Hito 2 `60%` Edited Photo Gallery `SHA-256`) → muestra el desglose limpio (`0.3%` protocol fee, `0%` TRAMA fee, *"Network fee covered by TRAMA"`). Al crear, aparece el modal **Create account with Passkey** → biometría nativa → enlace de invitación copiado. | *"Camila is a photographer. From her phone, she picks the Event Photography template, defines two clear milestones—on-site arrival and final gallery delivery—and signs in with a Passkey using her fingerprint. Behind the scenes, TRAMA derives her deterministic OpenZeppelin Smart Account with zero XLM and zero premature on-chain cost, and generates a shareable invite link."* | Originación desde el fotógrafo + WebAuthn Passkey real + Lazy Deploy seguro. |
-| **Escena 3 — Daniel acepta y protege el pago en 1 firma**<br>`0:50 – 1:25` (35s) | Vista desktop de Daniel abriendo el enlace de Camila, cambiando la referencia visual de moneda (`CLP` ↔ `EUR` vía Reflector sin alterar los `USDC` pactados), accediendo con su propia Passkey, obteniendo `USDC` Testnet de prueba y pulsando **"Deposit USDC into escrow"**. Primer plano del **Pre-Sign Financial Summary Modal** antes de autorizar con Passkey → barra de progreso financiera pasa a **Protected in Escrow**. | *"Her client, Daniel, opens the link on his laptop—no wallet extension installed. He checks the live local currency reference powered by Reflector, authenticates with his Passkey, and funds the agreement in USDC. In a single sponsored transaction, TRAMA deploys the official Trustless Work V2 escrow contract and locks the budget non-custodially—while covering the Stellar network fee."* | Interacción entre dos sesiones independientes + transparencia previa a la firma + Factory oficial TW V2 + patrocinio `0 XLM`. |
-| **Escena 4 — Hito 1 en terreno (PIN/QR) y primera liberación**<br>`1:25 – 1:55` (30s) | Pantalla dividida (`Split-screen`): Daniel pulsa **"Reveal organizer PIN & QR code"**; Camila ingresa el PIN de 6 dígitos en su celular y confirma su **Check-in**. En tiempo real, Daniel ve el Hito 1 verificado y pulsa **"Approve & release to provider (1 signature)"** confirmando que comprende la transferencia inmediata → el saldo `USDC` de Camila sube instantáneamente. | *"On event day, Daniel reveals the encrypted 6-digit check-in code. Camila enters it on-site, anchoring proof of arrival without putting any personal data on-chain. Daniel approves and releases Milestone 1 in a single Passkey touch—and 40 percent settles straight into Camila's account."* | Verificación presencial real sin PII on-chain + `approve_and_release_milestones` en 1 firma. |
-| **Escena 5 — Hito 2 (`SHA-256`), liquidación final y comprobantes on-chain**<br>`1:55 – 2:20` (25s) | Camila registra la entrega de la galería editada (`Seal SHA-256 evidence`), Daniel libera el `60%` restante, el acuerdo pasa a **100% Completed** (`0.00 USDC` restante en escrow, `99.7%` neto recibido tras el `0.3%` oficial de Trustless Work) y se abre la pestaña **Receipts & transactions** haciendo clic en **Trustless Work Viewer** y **Stellar Expert**. | *"Once the edited photos are ready, Camila seals a compact SHA-256 commitment of the delivery, and Daniel releases the final payment. Every step leaves a permanent, verifiable receipt on Stellar Expert and the official Trustless Work Viewer."* | Liquidación completa verificable on-chain + reconciliación transparente de comisiones. |
-| **Escena 6 — Motor multisectorial y Demo Guiada para evaluadores**<br>`2:20 – 2:45` (25s) | Recorrido ágil por `/nuevo` cambiando entre las plantillas **Software Development** (3 hitos) y **Technical & Home Services** (3 hitos), seguido de la portada pulsando **"Evaluator Quick-Start · Guided Demo"** y el botón **"Switch to Provider / Switch to Client"**, cerrando con el logo de TRAMA y URL `trama-full-orbit.vercel.app`. | *"And photography is just the beginning. The exact same non-custodial milestone engine powers software development, technical field services, audiovisual production, and custom manufacturing—while still interoperating seamlessly with classic Stellar wallets. Judges can test the entire live Testnet lifecycle right now in three minutes using our one-click Guided Demo. TRAMA: Built on Stellar. Designed for everyone."* | Escalabilidad multisectorial + facilidad inmediata de prueba para el jurado internacional. |
+#### Scene 1 (`0:00 – 0:20` · 20s) — The Trust Gap & TRAMA Landing (`EN` + Reflector Multi-Currency)
+- **Exact Actions on `https://trama-full-orbit.vercel.app/`:**
+  1. Start on the live landing page in **`EN`**.
+  2. Hover the top bar: switch the independent **reference currency selector** from `CLP` → `USD` → `EUR` → `BRL`, showing the live **Reflector (`SEP-40`)** pill updating instantly while settlement stays fixed in `USDC`.
+  3. Highlight the three clear entry paths: **Hire a service**, **I'm a Photographer / Provider: send proposal**, and **Guided Demo (Client · Provider · Arbitrator)**.
+- **Voiceover & Subtitles (`EN`):**
+  > *"Independent photographers, audiovisual crews, and freelancers face the same trust gap every day: clients hesitate to wire 50 percent upfront over chat, while creators wait weeks hoping to get paid after delivering. Crypto escrows promised a fix—until they asked everyday people for wallet extensions, seed phrases, and gas tokens. Meet TRAMA: Built on Stellar. Designed for everyone."*
 
-### Lista de Capturas Reales a Grabar en Ola 4C (Sobre `https://trama-full-orbit.vercel.app/`)
+#### Scene 2 (`0:20 – 0:52` · 32s) — Passkey Account Creation (`Lazy Deploy`) & Photographer-Initiated Proposal
+- **Exact Actions on `https://trama-full-orbit.vercel.app/nuevo?role=provider`:**
+  1. Click **"I'm a Photographer / Provider: send proposal"**.
+  2. Select the **Event Photography** Smart Brief template (`Milestone 1: 40% On-site venue check-in via PIN/QR` · `Milestone 2: 60% Final edited gallery via SHA-256`) and briefly pan across the reusable templates (**Audiovisual Production**, **Software Development**, **Technical & Home Services**).
+  3. Click **"Create proposal & client link"** → in the authentication modal choose **"Create account with Passkey (Fingerprint / Face ID / PIN)"** → complete device biometric prompt.
+  4. Point to the header chip showing the deterministic **OpenZeppelin Smart Account (`C...`)** with **`0 XLM`** (Safe Lazy Deploy: `0` on-chain transactions consumed at signup) and click **"Copy invitation link"**.
+- **Voiceover & Subtitles (`EN`):**
+  > *"Camila is an event photographer. She opens TRAMA, picks the Event Photography template, defines two clear milestones—on-site arrival and edited gallery delivery—and creates an account using her device Passkey. Behind the scenes, TRAMA derives her deterministic OpenZeppelin Smart Account with zero XLM and zero premature on-chain transactions, generating a direct invitation link she can send to her client."*
 
-1. **CAP-01:** Portada en inglés (`EN`) mostrando hero, tarjeta **Guided Evaluator Demo** y selectores independientes `ES | EN` + `8 divisas Reflector`.
-2. **CAP-02:** Creación de acuerdo móvil (`390x844`) desde `/nuevo?role=provider` con plantilla **Event Photography** y resumen neto exacto (`0.997 USDC` por cada `1.00 USDC`).
-3. **CAP-03:** Diálogo nativo del sistema operativo creando/autorizando una **Passkey** real sobre el dominio `trama-full-orbit.vercel.app`.
-4. **CAP-04:** Modal de **Confirmación Financiera Pre-Firma** destacando monto en custodia, comisión `0.3%` Trustless Work, `0%` TRAMA y *"Network fee covered by TRAMA"*.
-5. **CAP-05:** Vista dividida móvil/desktop del **Check-in presencial con PIN/QR** y liberación del Hito 1 en una sola firma.
-6. **CAP-06:** Sello `SHA-256` del Hito 2, barra financiera **100% Settled**, saldo `USDC` acreditado en la Smart Account `C...` del fotógrafo y recibo abierto en **Trustless Work Viewer** + **Stellar Expert**.
-7. **CAP-07:** Selector de **Smart Brief Templates** (`Event Photography`, `Software Development`, `Technical & Home Services`) y barra superior **Guided Demo** alternando `Client ↔ Provider`.
+#### Scene 3 (`0:52 – 1:24` · 32s) — Client Acceptance & Protected `USDC` Escrow Deposit (`1-Tx Factory` + Sponsored Gas)
+- **Exact Actions on `https://trama-full-orbit.vercel.app/`:**
+  1. Open the agreement workspace as **Client** (either in the second Passkey browser window or launching the live **3-Role Guided Demo** on **Event Photography** for `2.50 USDC` and accepting as Provider → switching to Client).
+  2. Click **"Deposit 2.50 USDC into escrow"**.
+  3. Pause `3 seconds` on the **Summary before authorizing (Pre-Sign Financial Modal)** showing: `2.50 USDC` gross, `0.3%` official Trustless Work protocol fee, `0%` TRAMA fee, `2.4925 USDC` net, and **"Network fee covered by TRAMA"**.
+  4. Click **"Authorize"**: watch the progress bar move to **`3. Protected Escrow` (`2.50 USDC` Protected in escrow)**.
+- **Voiceover & Subtitles (`EN`):**
+  > *"Her client opens the link with no browser extension installed, reviews the milestones alongside live Reflector currency references, and funds the agreement in USDC. Before authorizing, TRAMA shows the exact financial breakdown: 0.3 percent official Trustless Work protocol fee, zero percent TRAMA fee, and Stellar network gas covered by TRAMA. Confirming deploys and funds an official Trustless Work V2 escrow contract non-custodially."*
+
+#### Scene 4 (`1:24 – 1:56` · 32s) — On-Site Check-In (`PIN/QR`), 1-Signature Payout & Digital Evidence (`SHA-256`)
+- **Exact Actions in `AgreementWorkspace`:**
+  1. As **Client**, click **"Reveal venue PIN & QR"** to display the `AES-256-GCM` protected 6-digit code.
+  2. As **Provider**, enter the 6-digit PIN under Milestone 1 and click **"Confirm on-site Check-in (Milestone 1)"** (`s256:...` anchored on Soroban, zero PII on-chain).
+  3. As **Client**, click **"Approve & release to provider (1 signature)"** → confirm the Pre-Sign release modal → Milestone 1 turns green (**`Paid · Verified receipt`**, **`0.997 USDC` net received**).
+  4. As **Provider**, submit Milestone 2 deliverable summary (`120+ edited high-res photos`) and click **"Anchor deliverable evidence (Milestone 2)"**, displaying **`SHA-256 integrity verified`**.
+- **Voiceover & Subtitles (`EN`):**
+  > *"On event day, the client reveals an encrypted six-digit check-in code. Camila enters it on-site, anchoring proof of arrival without putting any personal data on-chain. With one signature, the client approves and releases Milestone 1—settling 0.997 USDC net straight to Camila. When editing finishes, Camila anchors a compact SHA-256 commitment of the final photo delivery."*
+
+#### Scene 5 (`1:56 – 2:24` · 28s) — Dispute & Non-Custodial Arbitral Resolution (`50/50` Split via `resolve_dispute`)
+- **Exact Actions in `AgreementWorkspace` (3-Role Guided Demo / Live Arbitrated Case):**
+  1. Show what happens when a scope disagreement arises on Milestone 2 (`1.50 USDC` protected): click **"Open formal dispute"** as Client → status updates to **`Disputed · Awaiting arbiter`**.
+  2. Click **"Resolve as arbitrator"** (switching to the isolated session `dispute_resolver` account).
+  3. In the **Dispute Resolution Panel**, select **Option C — Partial Split (`50% / 50%`)** showing `0.74775 USDC` net to Client and `0.74775 USDC` net to Provider after the `0.3%` protocol fee → click **"Execute arbitral resolution"** and authorize in the Pre-Sign modal.
+  4. Show final banner: **`100% Settled · Dispute resolved by arbiter`** (`0.00 USDC` left in escrow; `Provider net: 1.74475 USDC · Client: 0.74775 USDC`).
+- **Voiceover & Subtitles (`EN`):**
+  > *"And what if there's a disagreement on Milestone 2? In our Guided Demo, evaluators can also test the complete dispute lifecycle. Opening a dispute freezes the remaining funds until the designated non-custodial arbitrator reviews the anchored evidence and executes an on-chain resolution—here splitting Milestone 2 fifty-fifty down to the exact stroop, bringing the escrow balance to zero."*
+
+#### Scene 6 (`2:24 – 2:45` · 21s) — Verifiable Digital Certificate (`PDF / JSON`) & Live Stellar Testnet Explorers
+- **Exact Actions on `/acuerdos/santiago-stage-summit-4ac1f43260a14e5a`:**
+  1. Click **"Digital certificate (PDF / JSON)"** in the top bar to open the **Zero-PII Digital Fulfillment & Settlement Certificate** modal (`TRAMA-CERT-TRAMA-MY7V47UI-DEEE`), showing all `7` confirmed receipts and `SHA-256` digest.
+  2. Click **"Download verifiable JSON"** (or **"Print / Save PDF"**), then click **"Trustless Work Viewer"** and **"Stellar Expert (Contract)"** (`CDKE2TPWO4VT5OBTBK537ZSBQQOR7KXBVEZHRC7KSTCGQMYDJ22BQVJE`) showing live on-chain balance `0 USDC` and confirmed transactions (`74450915...` and `952bc80d...`).
+  3. End on the landing page URL **`https://trama-full-orbit.vercel.app/`**.
+- **Voiceover & Subtitles (`EN`):**
+  > *"At any partial payout or final settlement, either party can print a PDF or download a verifiable JSON settlement certificate—with zero personal data exposed—and audit every contract and transaction directly on Trustless Work Viewer and Stellar Expert. Try the live three-role Testnet demo today at trama-full-orbit.vercel.app. TRAMA: Built on Stellar. Designed for everyone."*

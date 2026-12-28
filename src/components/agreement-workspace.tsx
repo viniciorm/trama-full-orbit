@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   Clock,
   Copy,
+  Download,
   ExternalLink,
   Eye,
   FileCheck2,
@@ -21,6 +22,7 @@ import {
   Lock,
   MapPin,
   Play,
+  Printer,
   QrCode,
   RefreshCw,
   RotateCcw,
@@ -35,6 +37,10 @@ import {
   calculateDisputeResolutionBreakdown,
   type DisputeResolutionBreakdown,
 } from '@/core/domain/fees';
+import {
+  buildVerifiableSettlementCertificate,
+  computeSettlementDistributionSummary,
+} from '@/core/domain/settlement-certificate';
 import type { SmartBriefTemplateId } from '@/core/domain/smart-brief-templates';
 import {
   formatExactStroopsToUsdc,
@@ -315,6 +321,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
   );
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
+  const [certificateOpen, setCertificateOpen] = useState(false);
   const operationInFlightRef = React.useRef(false);
   const lastRetryActionRef = React.useRef<(() => Promise<void>) | null>(null);
 
@@ -1342,6 +1349,49 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
   );
 
   const totalRefFormatted = formatRef(guidance.totalCommittedUsdc);
+  const settlementSummary = computeSettlementDistributionSummary({
+    agreement,
+    milestones,
+    transactions,
+  });
+  const isHistoricalStellarChileBaseline = Boolean(
+    isReadOnlyDemo &&
+      (new Date(agreement.createdAt).getTime() <
+        Date.parse('2026-12-21T00:00:00Z') ||
+        (data.feePolicy?.platformFeeBps ?? 0) === 100)
+  );
+  const verifiableCertificate = settlementSummary.canIssueCertificate
+    ? buildVerifiableSettlementCertificate({
+        agreement,
+        milestones,
+        evidences,
+        transactions,
+      })
+    : null;
+
+  const handleDownloadCertificateJson = () => {
+    if (!verifiableCertificate || typeof window === 'undefined') return;
+    const jsonBytes = JSON.stringify(verifiableCertificate, null, 2);
+    const blob = new Blob([jsonBytes], {
+      type: 'application/json;charset=utf-8',
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `trama-certificate-${agreement.engagementId.toLowerCase()}.json`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const handlePrintCertificatePdf = () => {
+    if (typeof window === 'undefined') return;
+    setCertificateOpen(true);
+    window.setTimeout(() => {
+      window.print();
+    }, 80);
+  };
 
   const committedNum = Number(guidance.totalCommittedUsdc) || 1;
   const releasedPct = Math.min(
@@ -1401,7 +1451,372 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
     : null;
 
   return (
-    <div className="space-y-5 sm:space-y-6">
+    <>
+      {certificateOpen && verifiableCertificate && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="settlement-certificate-title"
+          data-testid="settlement-certificate-modal"
+          data-print-certificate-modal="true"
+          className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[#0F172A]/65 p-3 sm:p-6"
+        >
+          <div
+            data-print-certificate-sheet="true"
+            className="my-auto w-full max-w-3xl rounded-2xl border border-[#CBD5E1] bg-white p-5 shadow-2xl sm:p-7"
+          >
+            <div className="flex flex-col justify-between gap-3 border-b border-[#E2E8F0] pb-4 sm:flex-row sm:items-start">
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-bold text-[#047857]">
+                    <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
+                    {verifiableCertificate.settlementKind ===
+                    'ARBITRATED_FULL_SETTLEMENT'
+                      ? t(
+                          '100% Liquidado · Resolución arbitral verificada',
+                          '100% Settled · Verified arbitral resolution'
+                        )
+                      : verifiableCertificate.settlementKind ===
+                          'FULL_SETTLEMENT'
+                        ? t(
+                            '100% Liquidado en Stellar Testnet',
+                            '100% Settled on Stellar Testnet'
+                          )
+                        : verifiableCertificate.settlementKind ===
+                            'ARBITRATED_PARTIAL_SETTLEMENT'
+                          ? t(
+                              'Liquidación parcial con resolución arbitral',
+                              'Partial settlement with arbitral resolution'
+                            )
+                          : t(
+                              'Comprobante de liberación parcial verificada',
+                              'Verified partial payout certificate'
+                            )}
+                  </span>
+                  <span className="rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-0.5 text-[10px] font-semibold text-[#92400E]">
+                    {t(
+                      'Stellar Testnet · Sin valor monetario real · Cero PII',
+                      'Stellar Testnet · No real monetary value · Zero PII'
+                    )}
+                  </span>
+                </div>
+                <h2
+                  id="settlement-certificate-title"
+                  className="font-heading mt-2 text-lg font-bold text-[#0F172A] sm:text-xl"
+                >
+                  {t(
+                    'TRAMA — Comprobante Digital de Cumplimiento y Liquidación',
+                    'TRAMA — Digital Fulfillment & Settlement Certificate'
+                  )}
+                </h2>
+                <p className="mt-0.5 font-mono text-[11px] text-[#64748B]">
+                  {verifiableCertificate.certificateId} ·{' '}
+                  {new Date(
+                    verifiableCertificate.generatedAtIso
+                  ).toUTCString()}
+                </p>
+              </div>
+
+              <div
+                data-certificate-no-print="true"
+                className="flex flex-wrap items-center gap-2"
+              >
+                <button
+                  type="button"
+                  onClick={handlePrintCertificatePdf}
+                  data-testid="certificate-print-pdf-btn"
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#059669] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#047857]"
+                >
+                  <Printer className="h-3.5 w-3.5 shrink-0" />
+                  {t('Imprimir / Guardar PDF', 'Print / Save PDF')}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleDownloadCertificateJson}
+                  data-testid="certificate-download-json-btn"
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#0F172A] bg-[#0F172A] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#1E293B]"
+                >
+                  <Download className="h-3.5 w-3.5 shrink-0" />
+                  {t('Descargar JSON verificable', 'Download verifiable JSON')}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setCertificateOpen(false)}
+                  data-testid="certificate-close-btn"
+                  className="inline-flex min-h-[38px] items-center rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-semibold text-[#475569] hover:bg-[#F8FAF9]"
+                >
+                  {t('Cerrar', 'Close')}
+                </button>
+              </div>
+            </div>
+
+            {/* Financial Distribution Summary */}
+            <div className="mt-4 grid grid-cols-2 gap-2.5 rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] p-3.5 text-xs sm:grid-cols-4">
+              <div>
+                <p className="text-[11px] font-semibold text-[#64748B]">
+                  {t('Total comprometido', 'Total committed')}
+                </p>
+                <p className="tabular-nums mt-0.5 text-base font-bold text-[#0F172A]">
+                  {verifiableCertificate.financialSummary.totalCommittedUsdc}{' '}
+                  USDC
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] font-semibold text-[#059669]">
+                  {t('Neto al prestador', 'Net to provider')}
+                </p>
+                <p className="tabular-nums mt-0.5 text-base font-bold text-[#059669]">
+                  {
+                    verifiableCertificate.financialSummary
+                      .providerNetReceivedUsdc
+                  }{' '}
+                  USDC
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] font-semibold text-[#475569]">
+                  {t('Reembolso neto cliente', 'Client net refund')}
+                </p>
+                <p className="tabular-nums mt-0.5 text-base font-bold text-[#0F172A]">
+                  {verifiableCertificate.financialSummary.clientNetRefundedUsdc}{' '}
+                  USDC
+                </p>
+              </div>
+              <div>
+                <p className="text-[11px] font-semibold text-[#64748B]">
+                  {t('Saldo en custodia', 'Remaining in escrow')}
+                </p>
+                <p className="tabular-nums mt-0.5 text-base font-bold text-[#0F172A]">
+                  {
+                    verifiableCertificate.financialSummary
+                      .remainingInCustodyUsdc
+                  }{' '}
+                  USDC
+                </p>
+              </div>
+            </div>
+
+            <p className="tabular-nums mt-2 text-[11px] text-[#475569]">
+              {t('Bruto liquidado:', 'Gross settled:')}{' '}
+              <strong>
+                {verifiableCertificate.financialSummary.settledGrossUsdc} USDC
+              </strong>{' '}
+              · {t('Comisiones deducidas:', 'Protocol/platform fees deducted:')}{' '}
+              <strong>
+                {
+                  verifiableCertificate.financialSummary
+                    .protocolAndPlatformFeesDeductedUsdc
+                }{' '}
+                USDC
+              </strong>{' '}
+              (Trustless Work 0.3%
+              {verifiableCertificate.financialSummary.platformFeeBps > 0
+                ? ` + ${
+                    verifiableCertificate.financialSummary.platformFeeBps / 100
+                  }% baseline param`
+                : ' · TRAMA 0%'}
+              ).
+            </p>
+
+            {/* Contract & Direct Explorer Links */}
+            <div className="mt-4 rounded-xl border border-[#E2E8F0] bg-white p-3.5 text-xs">
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <div>
+                  <span className="font-semibold text-[#64748B]">
+                    Engagement ID &{' '}
+                    {t('Contrato Soroban TW V2:', 'Soroban TW V2 Contract:')}
+                  </span>
+                  <p className="mt-0.5 break-all font-mono text-[11px] text-[#0F172A]">
+                    {verifiableCertificate.agreement.engagementId} ·{' '}
+                    {verifiableCertificate.agreement.escrowContractId || '—'}
+                  </p>
+                </div>
+                <div>
+                  <span className="font-semibold text-[#64748B]">
+                    {t(
+                      'Compromiso criptográfico (Cero PII):',
+                      'Agreement SHA-256 commitment (Zero PII):'
+                    )}
+                  </span>
+                  <p className="mt-0.5 break-all font-mono text-[11px] text-[#0F172A]">
+                    {verifiableCertificate.agreement.agreementCommitmentHash}
+                  </p>
+                </div>
+              </div>
+
+              <div className="mt-2.5 grid gap-1.5 border-t border-[#E2E8F0] pt-2.5 font-mono text-[10px] text-[#475569] sm:grid-cols-2">
+                <p className="break-all">
+                  <strong>{t('Contratante:', 'Client:')}</strong>{' '}
+                  {verifiableCertificate.participants.clientAddress}
+                </p>
+                <p className="break-all">
+                  <strong>{t('Prestador:', 'Provider:')}</strong>{' '}
+                  {verifiableCertificate.participants.providerAddress || '—'}
+                </p>
+                {verifiableCertificate.participants.disputeResolverAddress && (
+                  <p className="break-all sm:col-span-2">
+                    <strong>
+                      {t(
+                        'Árbitro (dispute_resolver):',
+                        'Arbitrator (dispute_resolver):'
+                      )}
+                    </strong>{' '}
+                    {verifiableCertificate.participants.disputeResolverAddress}
+                  </p>
+                )}
+              </div>
+
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                {verifiableCertificate.agreement.trustlessWorkViewerUrl && (
+                  <a
+                    href={
+                      verifiableCertificate.agreement.trustlessWorkViewerUrl
+                    }
+                    target="_blank"
+                    rel="noreferrer"
+                    data-testid="certificate-tw-viewer-link"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-1 text-[11px] font-semibold text-[#047857] hover:underline"
+                  >
+                    Trustless Work Viewer <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
+                {verifiableCertificate.agreement.stellarExpertContractUrl && (
+                  <a
+                    href={
+                      verifiableCertificate.agreement.stellarExpertContractUrl
+                    }
+                    target="_blank"
+                    rel="noreferrer"
+                    data-testid="certificate-stellar-expert-contract-link"
+                    className="inline-flex items-center gap-1 rounded-lg border border-[#CBD5E1] bg-[#F8FAF9] px-2.5 py-1 text-[11px] font-semibold text-[#0F172A] hover:underline"
+                  >
+                    Stellar Expert (Contract){' '}
+                    <ExternalLink className="h-3 w-3" />
+                  </a>
+                )}
+              </div>
+            </div>
+
+            {/* Milestones & Cryptographic Seals */}
+            <div className="mt-4">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[#475569]">
+                {t(
+                  'Hitos y sellos de evidencia on-chain',
+                  'Milestones & on-chain evidence commitments'
+                )}
+              </h3>
+              <div className="mt-2 divide-y divide-[#E2E8F0] rounded-xl border border-[#E2E8F0]">
+                {verifiableCertificate.milestones.map((cm) => (
+                  <div
+                    key={cm.milestoneNumber}
+                    className="flex flex-col justify-between gap-1.5 p-3 text-xs sm:flex-row sm:items-center"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold text-[#0F172A]">
+                        {t(
+                          `Hito ${cm.milestoneNumber}`,
+                          `Milestone ${cm.milestoneNumber}`
+                        )}{' '}
+                        ·{' '}
+                        {cm.verificationType === 'checkin_pin_qr'
+                          ? 'PIN / QR'
+                          : 'SHA-256'}{' '}
+                        · <span className="uppercase text-[#059669]">{cm.status}</span>
+                      </p>
+                      {cm.evidenceCommitmentHash && (
+                        <p className="mt-0.5 break-all font-mono text-[10px] text-[#64748B]">
+                          {cm.evidenceCommitmentHash}
+                        </p>
+                      )}
+                    </div>
+                    <div className="tabular-nums shrink-0 text-left text-[11px] sm:text-right">
+                      <p className="font-bold text-[#0F172A]">
+                        {cm.grossAmountUsdc} USDC
+                      </p>
+                      <p className="text-[#059669]">
+                        {t('Prestador:', 'Provider:')} {cm.providerNetUsdc} USDC
+                        {Number(cm.clientRefundNetUsdc) > 0
+                          ? ` · ${t('Cliente:', 'Client:')} ${cm.clientRefundNetUsdc} USDC`
+                          : ''}
+                      </p>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* Verifiable On-Chain Transaction Receipts */}
+            <div className="mt-4">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[#475569]">
+                {t(
+                  `Recibos confirmados en Stellar Testnet (${verifiableCertificate.onChainReceipts.length})`,
+                  `Confirmed Stellar Testnet receipts (${verifiableCertificate.onChainReceipts.length})`
+                )}
+              </h3>
+              <div className="mt-2 divide-y divide-[#E2E8F0] rounded-xl border border-[#E2E8F0]">
+                {verifiableCertificate.onChainReceipts.map((rc) => (
+                  <div
+                    key={rc.txHash}
+                    className="flex flex-col justify-between gap-1.5 p-2.5 text-[11px] sm:flex-row sm:items-center"
+                  >
+                    <div className="min-w-0">
+                      <p className="font-semibold text-[#0F172A]">
+                        #{rc.sequence}{' '}
+                        {opLabels[rc.operationType] || rc.operationType}
+                        {rc.milestoneNumber !== null
+                          ? ` (${t(`Hito ${rc.milestoneNumber}`, `M${rc.milestoneNumber}`)})`
+                          : ''}
+                        {rc.amountUsdc ? ` · ${rc.amountUsdc} USDC` : ''}
+                      </p>
+                      <p className="break-all font-mono text-[10px] text-[#64748B]">
+                        Ledger #{rc.ledger} · {rc.txHash}
+                      </p>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-2">
+                      <a
+                        href={rc.stellarExpertTxUrl}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="inline-flex items-center gap-1 font-semibold text-[#059669] hover:underline"
+                      >
+                        Stellar Expert <ExternalLink className="h-3 w-3" />
+                      </a>
+                      {rc.trustlessWorkViewerUrl && (
+                        <a
+                          href={rc.trustlessWorkViewerUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 font-semibold text-[#0F172A] hover:underline"
+                        >
+                          TW Viewer <ExternalLink className="h-3 w-3" />
+                        </a>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            <div className="mt-4 rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] p-3 text-[10px] text-[#64748B]">
+              <p className="break-all font-mono text-[#0F172A]">
+                <strong>Digest SHA-256:</strong>{' '}
+                {
+                  verifiableCertificate.privacyAndIntegrity
+                    .verificationDigestSha256
+                }
+              </p>
+              <p className="mt-1">
+                {t(
+                  'Privacidad: Este comprobante excluye nombres personales, correos, URLs privadas, PINs de check-in y notas internas. Todos los saldos corresponden a USDC de prueba en Stellar Testnet.',
+                  'Privacy: This certificate excludes personal names, emails, private delivery URLs, check-in PINs, and internal notes. All balances represent test USDC on Stellar Testnet.'
+                )}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
+
+      <div data-workspace-screen-only="true" className="space-y-5 sm:space-y-6">
       {/* Pre-Sign Explicit Financial Summary Modal */}
       {preSign && (
         <div
@@ -1781,6 +2196,20 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
               {t('Tu rol: Árbitro', 'Your role: Arbitrator')}
             </span>
           )}
+          {settlementSummary.canIssueCertificate && (
+            <button
+              type="button"
+              onClick={() => setCertificateOpen(true)}
+              data-testid="open-settlement-certificate-btn"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1.5 text-xs font-semibold text-[#047857] transition hover:border-[#059669] hover:bg-[#D1FAE5]"
+            >
+              <FileCheck2 className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
+              {t(
+                'Comprobante digital (PDF / JSON)',
+                'Digital certificate (PDF / JSON)'
+              )}
+            </button>
+          )}
           <button
             type="button"
             onClick={() => void handleCopyShareLink()}
@@ -1810,13 +2239,26 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
         >
           <div className="flex flex-col justify-between gap-3 sm:flex-row sm:items-center">
             <div>
-              <p className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#047857]">
-                <Eye className="h-3.5 w-3.5 shrink-0" />
-                {t(
-                  'Demostración pública auditable (Solo lectura)',
-                  'Auditable public showcase (Read-only)'
+              <div className="flex flex-wrap items-center gap-2">
+                <p className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#047857]">
+                  <Eye className="h-3.5 w-3.5 shrink-0" />
+                  {t(
+                    'Demostración pública auditable (Solo lectura)',
+                    'Auditable public showcase (Read-only)'
+                  )}
+                </p>
+                {isHistoricalStellarChileBaseline && (
+                  <span
+                    data-testid="historical-baseline-badge"
+                    className="rounded-full border border-[#CBD5E1] bg-white px-2.5 py-0.5 text-[10px] font-semibold text-[#475569]"
+                  >
+                    {t(
+                      'Baseline histórico Stellar Chile (v0.2.0-testnet · evidencia original intacta)',
+                      'Historical Stellar Chile Baseline (v0.2.0-testnet · original evidence preserved unaltered)'
+                    )}
+                  </span>
                 )}
-              </p>
+              </div>
               <p className="mt-1 text-xs leading-relaxed text-[#0F172A]">
                 {t(
                   'Estás inspeccionando un acuerdo real ejecutado en Stellar Testnet sobre el contrato oficial Trustless Work V2.',
@@ -1896,12 +2338,20 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                   {t('En disputa · Pendiente de árbitro', 'Disputed · Awaiting arbiter')}
                 </span>
               ) : agreement.status === 'dispute_resolved' ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1 text-xs font-semibold text-[#059669]">
+                <span
+                  data-testid="dispute-resolved-status-pill"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1 text-xs font-semibold text-[#059669]"
+                >
                   <Scale className="h-3.5 w-3.5 shrink-0" />
-                  {t(
-                    'Disputa resuelta · Fondos distribuidos',
-                    'Dispute resolved · Funds distributed'
-                  )}
+                  {settlementSummary.isFullySettled
+                    ? t(
+                        '100% Liquidado · Disputa resuelta por árbitro',
+                        '100% Settled · Dispute resolved by arbiter'
+                      )
+                    : t(
+                        'Disputa resuelta · Fondos restantes en custodia',
+                        'Dispute resolved · Remaining funds in escrow'
+                      )}
                 </span>
               ) : Number(guidance.inCustodyUsdc) > 0 ? (
                 <span className="inline-flex items-center gap-1.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1 text-xs font-semibold text-[#059669]">
@@ -2012,7 +2462,9 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
             </div>
             <div>
               <p className="text-[11px] font-semibold text-[#475569]">
-                {t('Liberado al prestador', 'Released')}
+                {settlementSummary.hasArbitratedMilestone
+                  ? t('Liquidado / distribuido', 'Settled / distributed')
+                  : t('Liberado al prestador', 'Released to provider')}
               </p>
               <p
                 data-testid="released-usdc"
@@ -2020,6 +2472,27 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
               >
                 {guidance.releasedUsdc} USDC
               </p>
+              {settlementSummary.hasArbitratedMilestone ? (
+                <p
+                  data-testid="settled-distribution-subline"
+                  className="tabular-nums mt-0.5 text-[10px] font-medium text-[#475569]"
+                >
+                  {t('Prestador neto:', 'Provider net:')}{' '}
+                  <strong className="text-[#059669]">
+                    {settlementSummary.providerNetTotalUsdc}
+                  </strong>{' '}
+                  · {t('Cliente:', 'Client:')}{' '}
+                  <strong>{settlementSummary.clientRefundNetTotalUsdc}</strong>{' '}
+                  USDC
+                </p>
+              ) : (
+                Number(settlementSummary.providerNetTotalUsdc) > 0 && (
+                  <p className="tabular-nums mt-0.5 text-[10px] font-medium text-[#059669]">
+                    {t('Neto recibido:', 'Net received:')}{' '}
+                    {settlementSummary.providerNetTotalUsdc} USDC
+                  </p>
+                )
+              )}
             </div>
             <div>
               <p className="text-[11px] font-semibold text-[#64748B]">
@@ -2900,20 +3373,31 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                           {milestoneEvidence.deliverableCount}
                         </p>
                       )}
-                      {milestoneEvidence.deliveryUrl && (
-                        <a
-                          href={milestoneEvidence.deliveryUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-[#059669] hover:underline"
-                        >
-                          {t(
-                            'Abrir enlace de entrega',
-                            'Open deliverable link'
-                          )}{' '}
-                          <ExternalLink className="h-3 w-3" />
-                        </a>
-                      )}
+                      {milestoneEvidence.deliveryUrl &&
+                        (milestoneEvidence.deliveryUrl.includes(
+                          'galeria.trama.cl'
+                        ) ? (
+                          <p className="mt-1 break-all font-mono text-[11px] text-[#64748B]">
+                            {t(
+                              'Referencia histórica de ejemplo (sellada en SHA-256):',
+                              'Historical example reference (anchored in SHA-256):'
+                            )}{' '}
+                            {milestoneEvidence.deliveryUrl}
+                          </p>
+                        ) : (
+                          <a
+                            href={milestoneEvidence.deliveryUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-[#059669] hover:underline"
+                          >
+                            {t(
+                              'Abrir enlace de entrega',
+                              'Open deliverable link'
+                            )}{' '}
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                        ))}
                       <p className="mt-2 break-all font-mono text-[11px] text-[#64748B]">
                         {t('Sello on-chain:', 'On-chain seal:')}{' '}
                         {milestoneEvidence.sha256Commitment}
@@ -4510,6 +4994,20 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
               </div>
               {agreement.escrowContractId && (
                 <div className="flex flex-wrap items-center gap-2">
+                  {settlementSummary.canIssueCertificate && (
+                    <button
+                      type="button"
+                      onClick={() => setCertificateOpen(true)}
+                      data-testid="audit-open-certificate-btn"
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#059669] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#047857]"
+                    >
+                      <FileCheck2 className="h-3.5 w-3.5 shrink-0" />
+                      {t(
+                        'Comprobante digital (PDF / JSON)',
+                        'Digital certificate (PDF / JSON)'
+                      )}
+                    </button>
+                  )}
                   {agreement.trustlessWorkViewerUrl && (
                     <a
                       href={agreement.trustlessWorkViewerUrl}
@@ -4745,6 +5243,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
           </div>
         </div>
       )}
-    </div>
+      </div>
+    </>
   );
 }
