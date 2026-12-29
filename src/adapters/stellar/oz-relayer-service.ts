@@ -15,6 +15,7 @@ import {
 import {
   OZ_SMART_ACCOUNT_WASM_V080,
   OZ_WEBAUTHN_VERIFIER_TESTNET,
+  refreshSharedDeployerPendingDeployPayload,
 } from '@/adapters/stellar/smart-account-registry';
 import {
   consumeEgressVoucherForUsdcTransfer,
@@ -928,7 +929,11 @@ export class OpenZeppelinRelayerService {
       validated.authorizedSmartAccounts[0] ||
       'unknown';
 
-    // Idempotent check if Smart Account is already deployed on-chain before charging Pool A
+    let effectiveAuthEntriesXdr = params.authEntriesXdr;
+    let effectiveAuthEntries = validated.authEntries;
+
+    // Idempotent check if Smart Account is already deployed on-chain before charging Pool A,
+    // plus BUG-FO-005 automatic refresh of expired deterministic shared-deployer CreateContractV2 auth
     if (
       validated.operationKind === 'smart_account_deploy' &&
       validated.derivedDeployContractId
@@ -944,6 +949,27 @@ export class OpenZeppelinRelayerService {
           poolUsed: 'A',
           feeChargedStroops: '0',
         };
+      }
+
+      const currentLedger =
+        (
+          await new StellarSdk.rpc.Server(RPC_URL)
+            .getLatestLedger()
+            .catch(() => ({ sequence: 0 }))
+        ).sequence;
+      const refreshed = refreshSharedDeployerPendingDeployPayload(
+        {
+          func: params.funcXdr,
+          auth: params.authEntriesXdr,
+        },
+        currentLedger,
+        validated.derivedDeployContractId
+      );
+      if (refreshed.wasRefreshed) {
+        effectiveAuthEntriesXdr = refreshed.auth;
+        effectiveAuthEntries = refreshed.auth.map((a) =>
+          StellarSdk.xdr.SorobanAuthorizationEntry.fromXDR(a, 'base64')
+        );
       }
     }
 
@@ -974,7 +1000,7 @@ export class OpenZeppelinRelayerService {
       .update(
         JSON.stringify({
           func: params.funcXdr,
-          auth: params.authEntriesXdr,
+          auth: effectiveAuthEntriesXdr,
         }),
         'utf8'
       )
@@ -995,7 +1021,7 @@ export class OpenZeppelinRelayerService {
         try {
           receipt = await submitViaOpenZeppelinRelayerChannels({
             funcXdr: params.funcXdr,
-            authEntriesXdr: params.authEntriesXdr,
+            authEntriesXdr: effectiveAuthEntriesXdr,
             apiKey: ozKey,
             baseUrlOverride: params.ozBaseUrlOverride,
             fetchImpl: params.ozFetchOverride,
@@ -1036,7 +1062,7 @@ export class OpenZeppelinRelayerService {
       if (!receipt) {
         receipt = await submitViaTestnetChannelPoolFallback({
           hostFunc: validated.hostFunc,
-          authEntries: validated.authEntries,
+          authEntries: effectiveAuthEntries,
           economicKind: validated.economicKind,
           pool: est.pool,
           matchedAgreementId: validated.matchedAgreementId,

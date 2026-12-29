@@ -140,8 +140,14 @@ export function translateRecoverableError(
   locale: TramaLocale,
   meta?: RecoverableErrorInput | null
 ): TranslatedRecoverableError {
+  const errMeta =
+    typeof (rawError as { errorMeta?: unknown })?.errorMeta === 'object' &&
+    (rawError as { errorMeta?: RecoverableErrorInput | null }).errorMeta
+      ? (rawError as { errorMeta: RecoverableErrorInput }).errorMeta
+      : null;
+  const effectiveMeta = meta || errMeta;
   const rawMsg =
-    meta?.message ||
+    effectiveMeta?.message ||
     (rawError instanceof Error
       ? rawError.message
       : typeof rawError === 'string'
@@ -151,11 +157,15 @@ export function translateRecoverableError(
     typeof (rawError as { code?: unknown })?.code === 'string'
       ? (rawError as { code: string }).code
       : '';
-  const codeUpper = (meta?.code || errCode).toUpperCase();
+  const codeUpper = (effectiveMeta?.code || errCode).toUpperCase();
   const upper = `${codeUpper} ${rawMsg}`.toUpperCase();
-  const fundsSafeVerified = Boolean(meta?.fundsSafeVerified);
-  const diagRef = meta?.diagnosticRef;
-  const techDetail = meta?.technicalDetail;
+  const fundsSafeVerified = Boolean(effectiveMeta?.fundsSafeVerified);
+  const diagRef =
+    effectiveMeta?.diagnosticRef ||
+    (typeof (rawError as { diagnosticRef?: unknown })?.diagnosticRef === 'string'
+      ? (rawError as { diagnosticRef: string }).diagnosticRef
+      : undefined);
+  const techDetail = effectiveMeta?.technicalDetail;
 
   if (
     codeUpper === 'NETWORK_FEE_TEMPORARILY_HIGH' ||
@@ -244,6 +254,78 @@ export function translateRecoverableError(
           detail:
             'Activa la recepción de USDC en un clic con el asistente de Stellar Testnet y vuelve a confirmar la acción.',
           canTopupTestnetUsdc: true,
+        };
+  }
+
+  if (
+    codeUpper === 'WALLET_NOT_FOUND_ONCHAIN' ||
+    codeUpper === 'WALLET_NOT_FOUND' ||
+    upper.includes('NOT FOUND ON-CHAIN FOR CREDENTIAL')
+  ) {
+    return locale === 'en'
+      ? {
+          title: 'Passkey account not yet activated on this device',
+          detail:
+            'This Passkey was created in deferred mode on another browser or device before its first on-chain operation. Open TRAMA on the device where you created it, or select an active Passkey.',
+          diagnosticRef: diagRef,
+          technicalDetail: techDetail,
+        }
+      : {
+          title: 'Cuenta Passkey aún no activada en la red desde este dispositivo',
+          detail:
+            'Esta Passkey se creó en modo diferido en otro navegador o dispositivo antes de su primera operación on-chain. Abre TRAMA en el navegador donde la creaste o selecciona una Passkey activa.',
+          diagnosticRef: diagRef,
+          technicalDetail: techDetail,
+        };
+  }
+
+  if (
+    codeUpper === 'WALLET_PROVENANCE_UNVERIFIED' ||
+    codeUpper === 'WALLET_OWNERSHIP_UNVERIFIED' ||
+    codeUpper === 'CREDENTIAL_NOT_FOUND'
+  ) {
+    return locale === 'en'
+      ? {
+          title: 'Could not verify Passkey account state',
+          detail:
+            'Soroban RPC is still synchronizing or a different Passkey was selected. Click "Sign in with existing Passkey" again and choose the Passkey linked to your TRAMA account.',
+          canSafeRetry: true,
+          diagnosticRef: diagRef,
+          technicalDetail: techDetail,
+        }
+      : {
+          title: 'No se pudo verificar la procedencia de la Passkey seleccionada',
+          detail:
+            'Soroban RPC aún está sincronizando o seleccionaste una Passkey distinta. Pulsa nuevamente "Ingresar con Passkey existente" y elige la Passkey vinculada a tu cuenta TRAMA.',
+          canSafeRetry: true,
+          diagnosticRef: diagRef,
+          technicalDetail: techDetail,
+        };
+  }
+
+  if (
+    codeUpper === 'OZ_RELAYER_REJECTED' ||
+    upper.includes('ERROR(AUTH, INVALIDINPUT)') ||
+    upper.includes('SIGNED AUTH ENTRY VALIDATION FAILED')
+  ) {
+    return locale === 'en'
+      ? {
+          title: 'Passkey authorization expired before network confirmation',
+          detail: fundsSafeVerified
+            ? 'The authorization window expired before Stellar Testnet processed it. Your funds are safe — click Try again to generate a fresh authorization.'
+            : 'The authorization window expired before confirmation. Click Try again so TRAMA reconciles the agreement state and generates a fresh authorization.',
+          canSafeRetry: true,
+          diagnosticRef: diagRef,
+          technicalDetail: techDetail,
+        }
+      : {
+          title: 'La autorización de seguridad expiró antes de confirmarse en la red',
+          detail: fundsSafeVerified
+            ? 'La ventana temporal de la firma expiró antes de procesarse en Stellar Testnet. Tus fondos están seguros — pulsa Reintentar para generar una autorización fresca.'
+            : 'La ventana temporal de la firma expiró antes de confirmarse. Pulsa Reintentar para que TRAMA reconcilie el acuerdo y genere una autorización fresca.',
+          canSafeRetry: true,
+          diagnosticRef: diagRef,
+          technicalDetail: techDetail,
         };
   }
 

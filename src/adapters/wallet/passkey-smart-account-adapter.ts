@@ -4,6 +4,8 @@ import * as StellarSdk from '@stellar/stellar-sdk';
 import {
   IndexedDBStorage,
   LocalStorageAdapter,
+  SmartAccountError,
+  SmartAccountErrorCode,
   SmartAccountKit,
   createDefaultContext,
   createWebAuthnSigner,
@@ -97,6 +99,277 @@ function countSorobanAuthInvocations(
     count += countSorobanAuthInvocations(sub);
   }
   return count;
+}
+
+const WEBAUTHN_UP_FLAG = 0x01;
+const WEBAUTHN_UV_FLAG = 0x04;
+const AUTHENTICATOR_DATA_MIN_BYTES = 37;
+
+/**
+ * Converts an ASN.1 DER-encoded ECDSA P-256 signature (`0x30 <len> 0x02 <rLen> <r> 0x02 <sLen> <s>`)
+ * into raw 64-byte IEEE P1363 format (`r(32) || s(32)`) required by Web Crypto `crypto.subtle.verify`.
+ */
+export function derEcdsaToP1363(der: Uint8Array): Uint8Array {
+  if (der.length === 64 && der[0] !== 0x30) {
+    return der;
+  }
+  if (der.length < 8 || der[0] !== 0x30) {
+    throw new DomainRuleError(
+      'INVALID_WEBAUTHN_P256_SIGNATURE',
+      'Firma WebAuthn DER inválida.',
+      403
+    );
+  }
+  let pos = 1;
+  let seqLen = der[pos++];
+  if (seqLen & 0x80) {
+    const lenBytes = seqLen & 0x7f;
+    if (lenBytes !== 1 || pos >= der.length) {
+      throw new DomainRuleError(
+        'INVALID_WEBAUTHN_P256_SIGNATURE',
+        'Longitud DER WebAuthn inválida.',
+        403
+      );
+    }
+    seqLen = der[pos++];
+  }
+  if (der[pos++] !== 0x02) {
+    throw new DomainRuleError(
+      'INVALID_WEBAUTHN_P256_SIGNATURE',
+      'Entero R DER inválido en firma WebAuthn.',
+      403
+    );
+  }
+  const rLen = der[pos++];
+  const rRaw = der.subarray(pos, pos + rLen);
+  pos += rLen;
+
+  if (der[pos++] !== 0x02) {
+    throw new DomainRuleError(
+      'INVALID_WEBAUTHN_P256_SIGNATURE',
+      'Entero S DER inválido en firma WebAuthn.',
+      403
+    );
+  }
+  const sLen = der[pos++];
+  const sRaw = der.subarray(pos, pos + sLen);
+
+  const normalize32 = (intBytes: Uint8Array): Uint8Array => {
+    let start = 0;
+    while (start < intBytes.length - 1 && intBytes[start] === 0x00) {
+      start++;
+    }
+    const trimmed = intBytes.subarray(start);
+    if (trimmed.length > 32) {
+      throw new DomainRuleError(
+        'INVALID_WEBAUTHN_P256_SIGNATURE',
+        'Componente ECDSA P-256 excede 32 bytes.',
+        403
+      );
+    }
+    const out = new Uint8Array(32);
+    out.set(trimmed, 32 - trimmed.length);
+    return out;
+  };
+
+  const out = new Uint8Array(64);
+  out.set(normalize32(rRaw), 0);
+  out.set(normalize32(sRaw), 32);
+  return out;
+}
+
+/**
+ * Cryptographically verifies a fresh WebAuthn P-256 assertion in the browser
+ * (`UP` + `UV` flags, `rpIdHash == SHA-256(rpId)`, `clientData.challenge`,
+ * `clientData.origin`, and ECDSA P-256 signature) before restoring a locally
+ * stored Lazy-Deploy (`pending`) Smart Account session.
+ */
+async function verifyFreshWebAuthnAssertionLocal(params: {
+  rawPublicKey65: Uint8Array;
+  expectedChallengeBytes: Uint8Array;
+  expectedRpId: string;
+  expectedOrigin: string;
+  authenticatorData: Uint8Array;
+  clientDataJSON: Uint8Array;
+  signatureDer: Uint8Array;
+}): Promise<void> {
+  if (params.authenticatorData.length < AUTHENTICATOR_DATA_MIN_BYTES) {
+    throw new DomainRuleError(
+      'INVALID_WEBAUTHN_AUTH_DATA',
+      'Datos de autenticador WebAuthn incompletos.',
+      403
+    );
+  }
+  const flags = params.authenticatorData[32];
+  if (
+    (flags & WEBAUTHN_UP_FLAG) === 0 ||
+    (flags & WEBAUTHN_UV_FLAG) === 0
+  ) {
+    throw new DomainRuleError(
+      'WEBAUTHN_USER_VERIFICATION_REQUIRED',
+      'Se requiere verificación biométrica o PIN del dispositivo (UV/UP).',
+      403
+    );
+  }
+
+  const clientData = JSON.parse(
+    new TextDecoder().decode(params.clientDataJSON)
+  ) as {
+    type?: string;
+    challenge?: string;
+    origin?: string;
+    crossOrigin?: boolean;
+  };
+
+  if (
+    clientData.type !== 'webauthn.get' ||
+    typeof clientData.challenge !== 'string' ||
+    clientData.crossOrigin === true
+  ) {
+    throw new DomainRuleError(
+      'WEBAUTHN_CHALLENGE_MISMATCH',
+      'El desafío WebAuthn firmado no coincide.',
+      403
+    );
+  }
+  const actualChal = base64UrlToUint8Array(clientData.challenge);
+  if (
+    actualChal.length !== params.expectedChallengeBytes.length ||
+    !actualChal.every((b, idx) => b === params.expectedChallengeBytes[idx])
+  ) {
+    throw new DomainRuleError(
+      'WEBAUTHN_CHALLENGE_MISMATCH',
+      'El desafío WebAuthn firmado no coincide con la sesión actual.',
+      403
+    );
+  }
+  if (params.expectedOrigin && clientData.origin !== params.expectedOrigin) {
+    throw new DomainRuleError(
+      'WEBAUTHN_ORIGIN_MISMATCH',
+      'El origen WebAuthn no coincide con el dominio de TRAMA.',
+      403
+    );
+  }
+
+  const expectedRpHash = new Uint8Array(
+    await crypto.subtle.digest(
+      'SHA-256',
+      new TextEncoder().encode(params.expectedRpId)
+    )
+  );
+  const actualRpHash = params.authenticatorData.subarray(0, 32);
+  if (!actualRpHash.every((b, idx) => b === expectedRpHash[idx])) {
+    throw new DomainRuleError(
+      'WEBAUTHN_RPID_MISMATCH',
+      'El rpId del autenticador Passkey no coincide con el dominio de TRAMA.',
+      403
+    );
+  }
+
+  const clientDataHash = new Uint8Array(
+    await crypto.subtle.digest('SHA-256', toArrayBuffer(params.clientDataJSON))
+  );
+  const signedPayload = new Uint8Array(
+    params.authenticatorData.length + clientDataHash.length
+  );
+  signedPayload.set(params.authenticatorData, 0);
+  signedPayload.set(clientDataHash, params.authenticatorData.length);
+
+  const p1363Sig = derEcdsaToP1363(params.signatureDer);
+  const cryptoKey = await crypto.subtle.importKey(
+    'raw',
+    toArrayBuffer(params.rawPublicKey65),
+    { name: 'ECDSA', namedCurve: 'P-256' },
+    false,
+    ['verify']
+  );
+  const valid = await crypto.subtle.verify(
+    { name: 'ECDSA', hash: 'SHA-256' },
+    cryptoKey,
+    toArrayBuffer(p1363Sig),
+    toArrayBuffer(signedPayload)
+  );
+  if (!valid) {
+    throw new DomainRuleError(
+      'INVALID_WEBAUTHN_P256_SIGNATURE',
+      'La firma criptográfica Passkey (P-256) no es válida.',
+      403
+    );
+  }
+}
+
+/**
+ * Extracts original `SmartAccountKit` error codes (`SmartAccountErrorCode`, e.g. `2005` /
+ * `WALLET_PROVENANCE_UNVERIFIED`, `2006` / `WALLET_OWNERSHIP_UNVERIFIED`, `10000` / `CONTRACT_ERROR`)
+ * without exposing any secret or PII, attaching them as structured metadata for diagnostics & i18n.
+ */
+export function extractSmartAccountSdkErrorInfo(err: unknown): {
+  sdkCodeName: string;
+  sdkNumericCode: number | null;
+  reason: string | null;
+  safeSummary: string;
+} | null {
+  if (err instanceof SmartAccountError) {
+    const num = typeof err.code === 'number' ? err.code : null;
+    const enumName =
+      num !== null && typeof SmartAccountErrorCode[num] === 'string'
+        ? SmartAccountErrorCode[num]
+        : err.name || 'SMART_ACCOUNT_SDK_ERROR';
+    const rawReason =
+      err.context && typeof (err.context as { reason?: unknown }).reason === 'string'
+        ? ((err.context as { reason: string }).reason || null)
+        : null;
+    const contractCode =
+      typeof (err as unknown as { contractCode?: unknown }).contractCode === 'number'
+        ? (err as unknown as { contractCode: number }).contractCode
+        : null;
+    const suffix = [
+      num !== null ? `#${num}` : null,
+      contractCode !== null ? `contract=${contractCode}` : null,
+      rawReason ? `reason=${rawReason}` : null,
+    ]
+      .filter(Boolean)
+      .join(' ');
+    return {
+      sdkCodeName: enumName,
+      sdkNumericCode: num,
+      reason: rawReason,
+      safeSummary: `${enumName}${suffix ? ` (${suffix})` : ''}`,
+    };
+  }
+  const msg = err instanceof Error ? err.message : String(err ?? '');
+  if (/not found on-chain|not have been deployed yet/i.test(msg)) {
+    return {
+      sdkCodeName: 'WALLET_NOT_FOUND_ONCHAIN',
+      sdkNumericCode: SmartAccountErrorCode.WALLET_NOT_FOUND,
+      reason: 'undeployed_onchain',
+      safeSummary: 'WALLET_NOT_FOUND_ONCHAIN (#2003 reason=undeployed_onchain)',
+    };
+  }
+  return null;
+}
+
+function enrichPasskeyError(err: unknown): Error {
+  if (err instanceof DomainRuleError || err instanceof WalletModalCancelledError) {
+    return err;
+  }
+  const info = extractSmartAccountSdkErrorInfo(err);
+  const baseErr =
+    err instanceof Error
+      ? err
+      : new Error('No se pudo conectar la cuenta Passkey.');
+  if (info) {
+    return Object.assign(baseErr, {
+      code: info.sdkCodeName,
+      diagnosticRef: info.safeSummary,
+      errorMeta: {
+        code: info.sdkCodeName,
+        diagnosticRef: info.safeSummary,
+        technicalDetail: info.safeSummary,
+      },
+    });
+  }
+  return baseErr;
 }
 
 export function resolveRuntimeRpId(): string {
@@ -284,12 +557,33 @@ export class PasskeySmartAccountAdapter implements WalletAuthPort {
       if (checkRes.ok) {
         const checkData = (await checkRes.json()) as {
           isDeployedOnChain?: boolean;
+          verifiedBirth?: {
+            birthWasmHash: string;
+            creationTxHash: string;
+            creationLedger: number;
+            constructorArgsHash: string;
+          } | null;
           signers?: Array<{ contextRuleId: number; credentialId: string }>;
         };
         if (
           checkData.isDeployedOnChain ||
           (checkData.signers && checkData.signers.length > 0)
         ) {
+          if (session.credentialId && checkData.verifiedBirth) {
+            await this.getStorage()
+              .update(session.credentialId, {
+                deploymentStatus: 'deployed',
+                deploymentError: undefined,
+                birthWasmHash: checkData.verifiedBirth.birthWasmHash,
+                deploymentTransactionHash:
+                  checkData.verifiedBirth.creationTxHash,
+                creationTransactionHash: checkData.verifiedBirth.creationTxHash,
+                creationLedger: checkData.verifiedBirth.creationLedger,
+                birthConstructorArgsHash:
+                  checkData.verifiedBirth.constructorArgsHash,
+              })
+              .catch(() => {});
+          }
           this.savePendingDeployArtifact(targetAddr, null);
           return this.persistSession({
             ...session,
@@ -425,7 +719,188 @@ export class PasskeySmartAccountAdapter implements WalletAuthPort {
       let connected: { contractId: string; credentialId: string } | null = null;
       let lastErr: unknown = null;
 
-      for (let attempt = 0; attempt < 3; attempt++) {
+      // Helper to rebuild & persist a Lazy-Deploy (`pending`) Smart Account session from local IndexedDB
+      const recoverPendingLocalSession = async (
+        credId: string,
+        fallbackContractId?: string
+      ): Promise<WalletSession | null> => {
+        const stored = (await this.getStorage()
+          .get(credId)
+          .catch(() => null)) as {
+          credentialId: string;
+          publicKey?: Uint8Array;
+          contractId?: string;
+        } | null;
+        if (!stored?.publicKey) return null;
+
+        const rebuilt = (await kit.credentials.deploy(credId, {
+          autoSubmit: false,
+        })) as {
+          contractId: string;
+          relayerPayload?: { func: string; auth: string[] };
+        };
+        const resolvedContractId =
+          rebuilt.contractId || stored.contractId || fallbackContractId || '';
+        if (!resolvedContractId) return null;
+        const freshPayload =
+          rebuilt.relayerPayload ??
+          this.loadPendingDeployArtifact(resolvedContractId) ??
+          null;
+        this.savePendingDeployArtifact(resolvedContractId, freshPayload);
+        return this.persistSession({
+          address: resolvedContractId,
+          accountType: 'smart_c',
+          providerKind: 'passkey_smart_c',
+          walletName: 'Passkey (Smart Account)',
+          credentialId: credId,
+          contextRuleId: 0,
+          isDeployedOnChain: false,
+          pendingDeployPayload: freshPayload,
+          networkPassphrase: TESTNET_PASSPHRASE,
+        });
+      };
+
+      // Interactive "Sign in with existing Passkey" (no explicit IDs & no recovery bundle):
+      // Supports BOTH deployed on-chain accounts AND undeployed Lazy-Deploy accounts in 1 biometric touch!
+      if (!targetCredId && !targetContractId && !options?.recoveryBundleCode) {
+        const allStored = await this.getStorage()
+          .getAll()
+          .catch(() => []);
+
+        if (
+          allStored.length > 0 &&
+          typeof window !== 'undefined' &&
+          window.navigator?.credentials
+        ) {
+          const rpId = resolveRuntimeRpId();
+          const origin = window.location.origin;
+          const challengeBytes = crypto.getRandomValues(new Uint8Array(32));
+          const cred = (await window.navigator.credentials.get({
+            publicKey: {
+              challenge: toArrayBuffer(challengeBytes),
+              rpId,
+              userVerification: 'required',
+              timeout: 60_000,
+            },
+          })) as PublicKeyCredential | null;
+
+          if (!cred) {
+            throw new WalletModalCancelledError();
+          }
+
+          const authedCredId = bytesToBase64Url(cred.rawId);
+          const assertion = cred.response as AuthenticatorAssertionResponse;
+          const stored = (await this.getStorage()
+            .get(authedCredId)
+            .catch(() => null)) as {
+            credentialId: string;
+            publicKey?: Uint8Array;
+            contractId?: string;
+          } | null;
+
+          if (stored?.publicKey) {
+            await verifyFreshWebAuthnAssertionLocal({
+              rawPublicKey65: new Uint8Array(stored.publicKey),
+              expectedChallengeBytes: challengeBytes,
+              expectedRpId: rpId,
+              expectedOrigin: origin,
+              authenticatorData: new Uint8Array(assertion.authenticatorData),
+              clientDataJSON: new Uint8Array(assertion.clientDataJSON),
+              signatureDer: new Uint8Array(assertion.signature),
+            });
+
+            if (stored.contractId) {
+              const regCheck = await fetch(
+                `/api/smart-accounts/register?contractId=${encodeURIComponent(
+                  stored.contractId
+                )}`,
+                { cache: 'no-store' }
+              )
+                .then((r) => (r.ok ? r.json() : null))
+                .catch(() => null);
+
+              if (regCheck && !regCheck.isDeployedOnChain) {
+                const recoveredLazy = await recoverPendingLocalSession(
+                  authedCredId,
+                  stored.contractId
+                );
+                if (recoveredLazy) return recoveredLazy;
+              }
+
+              if (regCheck?.isDeployedOnChain && regCheck.verifiedBirth) {
+                await this.getStorage()
+                  .update(authedCredId, {
+                    deploymentStatus: 'deployed',
+                    deploymentError: undefined,
+                    birthWasmHash: regCheck.verifiedBirth.birthWasmHash,
+                    deploymentTransactionHash:
+                      regCheck.verifiedBirth.creationTxHash,
+                    creationTransactionHash:
+                      regCheck.verifiedBirth.creationTxHash,
+                    creationLedger: regCheck.verifiedBirth.creationLedger,
+                    birthConstructorArgsHash:
+                      regCheck.verifiedBirth.constructorArgsHash,
+                  })
+                  .catch(() => {});
+              }
+            }
+            targetCredId = authedCredId;
+            targetContractId = stored.contractId || undefined;
+          } else {
+            targetCredId = authedCredId;
+          }
+        }
+      }
+
+      // If explicit targetContractId/targetCredId is provided, pre-hydrate verifiedBirth (if deployed)
+      // or recover pending local Lazy-Deploy session if still undeployed on-chain!
+      if (targetContractId && !options?.recoveryBundleCode) {
+        const regCheck = await fetch(
+          `/api/smart-accounts/register?contractId=${encodeURIComponent(
+            targetContractId
+          )}`,
+          { cache: 'no-store' }
+        )
+          .then((r) => (r.ok ? r.json() : null))
+          .catch(() => null);
+
+        if (regCheck && !regCheck.isDeployedOnChain) {
+          let pendingCredId = targetCredId;
+          if (!pendingCredId) {
+            const byContract = await this.getStorage()
+              .getByContract(targetContractId)
+              .catch(() => []);
+            pendingCredId = byContract[0]?.credentialId;
+          }
+          if (pendingCredId) {
+            const recoveredLazy = await recoverPendingLocalSession(
+              pendingCredId,
+              targetContractId
+            );
+            if (recoveredLazy) return recoveredLazy;
+          }
+        } else if (
+          regCheck?.isDeployedOnChain &&
+          regCheck.verifiedBirth &&
+          targetCredId
+        ) {
+          await this.getStorage()
+            .update(targetCredId, {
+              deploymentStatus: 'deployed',
+              deploymentError: undefined,
+              birthWasmHash: regCheck.verifiedBirth.birthWasmHash,
+              deploymentTransactionHash: regCheck.verifiedBirth.creationTxHash,
+              creationTransactionHash: regCheck.verifiedBirth.creationTxHash,
+              creationLedger: regCheck.verifiedBirth.creationLedger,
+              birthConstructorArgsHash:
+                regCheck.verifiedBirth.constructorArgsHash,
+            })
+            .catch(() => {});
+        }
+      }
+
+      const maxAttempts = targetCredId || targetContractId ? 3 : 1;
+      for (let attempt = 0; attempt < maxAttempts; attempt++) {
         try {
           connected = await kit.connectWallet(
             targetCredId || targetContractId
@@ -434,24 +909,51 @@ export class PasskeySmartAccountAdapter implements WalletAuthPort {
                   contractId: targetContractId,
                   fresh: Boolean(options?.recoveryBundleCode),
                 }
-              : undefined
+              : {
+                  prompt: true,
+                }
           );
           break;
         } catch (err) {
           if (isWebAuthnCancelled(err)) {
             throw err;
           }
+          // If connectWallet reported undeployed contract for a locally stored pending credential, recover it!
+          const errMsg = err instanceof Error ? err.message : String(err ?? '');
+          const undeployedMatch =
+            /not found on-chain for credential ([A-Za-z0-9_-]+)/i.exec(errMsg);
+          const candidatePendingCred = undeployedMatch?.[1] || targetCredId;
+          if (
+            candidatePendingCred &&
+            /not found on-chain|not have been deployed yet/i.test(errMsg)
+          ) {
+            const recoveredLazy = await recoverPendingLocalSession(
+              candidatePendingCred,
+              targetContractId
+            );
+            if (recoveredLazy) return recoveredLazy;
+          }
           lastErr = err;
-          if (attempt < 2) {
-            await new Promise((r) => setTimeout(r, 1800));
+          const sdkInfo = extractSmartAccountSdkErrorInfo(err);
+          // Do not blindly re-prompt or retry deterministic ownership/not-found errors
+          if (
+            sdkInfo &&
+            (sdkInfo.sdkCodeName === 'WALLET_NOT_FOUND_ONCHAIN' ||
+              sdkInfo.sdkCodeName === 'WALLET_OWNERSHIP_UNVERIFIED' ||
+              sdkInfo.sdkCodeName === 'CREDENTIAL_NOT_FOUND')
+          ) {
+            break;
+          }
+          if (attempt < maxAttempts - 1) {
+            await new Promise((r) => setTimeout(r, 1500));
           }
         }
       }
 
       if (!connected) {
-        throw lastErr instanceof Error
-          ? lastErr
-          : new Error('No se pudo conectar la cuenta Passkey.');
+        throw enrichPasskeyError(
+          lastErr ?? new Error('No se pudo conectar la cuenta Passkey.')
+        );
       }
 
       let resolvedRuleId = importedRuleId ?? 0;
@@ -495,7 +997,7 @@ export class PasskeySmartAccountAdapter implements WalletAuthPort {
           'Acceso con Passkey cancelado por el usuario.'
         );
       }
-      throw err;
+      throw enrichPasskeyError(err);
     }
   }
 

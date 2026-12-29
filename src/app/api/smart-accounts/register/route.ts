@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { eq } from 'drizzle-orm';
 import {
   readLiveSmartAccountWebAuthnSignersWithState,
   registerVerifiedSmartAccountBirth,
@@ -7,6 +8,8 @@ import {
   DomainRuleError,
   isSmartAccountContractAddress,
 } from '@/core/domain/state-machine';
+import { db, isDatabaseConfigured } from '@/db';
+import { registeredSmartAccounts } from '@/db/schema';
 import { handleApiError } from '@/lib/api-error';
 import {
   assertMaxPayloadBytes,
@@ -26,10 +29,36 @@ export async function GET(request: NextRequest) {
       );
     }
     const live = await readLiveSmartAccountWebAuthnSignersWithState(contractId);
+    let verifiedBirth: {
+      birthWasmHash: string;
+      creationTxHash: string;
+      creationLedger: number;
+      constructorArgsHash?: string;
+    } | null = null;
+
+    if (live.isDeployedOnChain && isDatabaseConfigured()) {
+      const [row] = await db
+        .select()
+        .from(registeredSmartAccounts)
+        .where(eq(registeredSmartAccounts.contractId, contractId))
+        .limit(1);
+      if (row?.creationTxHash && row.creationLedger) {
+        verifiedBirth = {
+          birthWasmHash: row.wasmHash,
+          creationTxHash: row.creationTxHash,
+          creationLedger: row.creationLedger,
+          ...(row.birthConstructorArgsHash
+            ? { constructorArgsHash: row.birthConstructorArgsHash }
+            : {}),
+        };
+      }
+    }
+
     return NextResponse.json({
       contractId,
       isDeployedOnChain: live.isDeployedOnChain,
       wasmHash: live.wasmHashHex,
+      verifiedBirth,
       signers: live.signers.map((s) => ({
         contextRuleId: s.contextRuleId,
         ruleName: s.ruleName,

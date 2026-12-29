@@ -1185,7 +1185,7 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
         unsignedXdr: rawTx.toXDR(),
         funcXdr: invokeOp.func.toXDR('base64'),
         authEntriesXdr: (sim.result?.auth ?? []).map((e) => e.toXDR('base64')),
-        expirationLedger: latestLedger + 240,
+        expirationLedger: latestLedger + 720,
         estimatedFeeStroops: sim.minResourceFee,
         contractId: params.contractId,
         invocationTargetContractId: params.contractId,

@@ -29,6 +29,22 @@ export const OZ_WEBAUTHN_VERIFIER_TESTNET =
 export const MERCURY_TESTNET_INDEXER_BASE =
   'https://testnet.mercurydata.app/rest/smart-account-indexer';
 
+/**
+ * Deterministic public deployer seed used by `smart-account-kit` (`constants.ts`:
+ * `DEFAULT_DEPLOYER_SEED = "openzeppelin-smart-account-kit"`). This sign-only identity
+ * authorizes deterministic `CreateContractV2` address derivation (`salt == SHA-256(credId)`)
+ * and never holds funds or controls any Smart Account.
+ */
+export const SHARED_OZ_KIT_DEPLOYER_SEED = 'openzeppelin-smart-account-kit';
+export const SHARED_OZ_KIT_DEPLOYER_LEDGER_TTL = 720; // ~1 hour (`LEDGERS_PER_HOUR`)
+export const SHARED_OZ_KIT_DEPLOYER_REFRESH_BUFFER = 120; // Refresh when <= ~10 min remain
+
+export function getSharedOzKitDeployerKeypair(): StellarSdk.Keypair {
+  return StellarSdk.Keypair.fromRawEd25519Seed(
+    StellarSdk.hash(Buffer.from(SHARED_OZ_KIT_DEPLOYER_SEED, 'utf8'))
+  );
+}
+
 const P256_UNCOMPRESSED_PUBKEY_BYTES = 65;
 const AUTHENTICATOR_DATA_MIN_BYTES = 37;
 const WEBAUTHN_UP_FLAG = 0x01;
@@ -779,6 +795,222 @@ export function verifyPendingSmartAccountDeployPayload(
   };
 }
 
+function extractEd25519SignatureFromDeployerScVal(
+  sigScVal: StellarSdk.xdr.ScVal,
+  expectedRawPublicKey: Buffer
+): Buffer | null {
+  if (sigScVal.type !== 'scvVec' || (sigScVal.vec?.length ?? 0) !== 1) {
+    return null;
+  }
+  const first = sigScVal.vec![0];
+  if (first.type !== 'scvMap') return null;
+  let pubBytes: Buffer | null = null;
+  let sigBytes: Buffer | null = null;
+  for (const item of first.map ?? []) {
+    if (item.key.type !== 'scvSymbol') continue;
+    const sym = item.key.sym.toString();
+    if (sym === 'public_key' && item.val.type === 'scvBytes') {
+      pubBytes = Buffer.from(item.val.bytes.toBytes());
+    } else if (sym === 'signature' && item.val.type === 'scvBytes') {
+      sigBytes = Buffer.from(item.val.bytes.toBytes());
+    }
+  }
+  if (!pubBytes || !sigBytes || sigBytes.length !== 64) return null;
+  if (!pubBytes.equals(expectedRawPublicKey)) return null;
+  return sigBytes;
+}
+
+/**
+ * BUG-FO-005 Fix:
+ * `smart-account-kit` `createWallet(..., { autoSubmit: false })` signs the deterministic
+ * `CreateContractV2` authorization entry with `SHARED_OZ_KIT_DEPLOYER_SEED` and a 1-hour
+ * `signatureExpirationLedger` (`latestLedger + 720`). When a Lazy-Deploy account is created
+ * and funded hours later (or a provider proposal is accepted hours later), Soroban `enforce`
+ * simulation rejects the stale `signatureExpirationLedger` with `HostError: Error(Auth, InvalidInput)`.
+ *
+ * After cryptographically verifying the original `CreateContractV2` constructor (`salt == SHA-256(credId)`),
+ * zero sub-invocations, exact `CreateContractArgsV2` equality, and the original Ed25519 signature over its
+ * original expiration ledger, this helper re-signs the identical `CreateContractV2` `rootInvocation`
+ * with a fresh random 64-bit nonce and `currentLedger + 720` whenever expired or within 120 ledgers of expiry.
+ */
+export function refreshSharedDeployerPendingDeployPayload(
+  payload: PendingSmartAccountDeployPayload,
+  currentLedger: number,
+  expectedContractId?: string
+): PendingSmartAccountDeployPayload & {
+  wasRefreshed: boolean;
+  previousExpirationLedger: number | null;
+} {
+  verifyPendingSmartAccountDeployPayload(payload, expectedContractId);
+
+  if (payload.auth.length !== 1) {
+    return {
+      func: payload.func,
+      auth: payload.auth,
+      wasRefreshed: false,
+      previousExpirationLedger: null,
+    };
+  }
+
+  const hostFunc = StellarSdk.xdr.HostFunction.fromXDR(payload.func, 'base64');
+  const origEntry = StellarSdk.xdr.SorobanAuthorizationEntry.fromXDR(
+    payload.auth[0],
+    'base64'
+  );
+  if (
+    hostFunc.type !== 'hostFunctionTypeCreateContractV2' ||
+    origEntry.credentials.type !== 'sorobanCredentialsAddress'
+  ) {
+    return {
+      func: payload.func,
+      auth: payload.auth,
+      wasRefreshed: false,
+      previousExpirationLedger: null,
+    };
+  }
+
+  const sharedDeployerKp = getSharedOzKitDeployerKeypair();
+  const origAddrCred = origEntry.credentials.address;
+  const deployerAddr = StellarSdk.Address.fromScAddress(
+    origAddrCred.address
+  ).toString();
+
+  // Only refresh entries authored by `smart-account-kit`'s deterministic shared deployer
+  if (deployerAddr !== sharedDeployerKp.publicKey()) {
+    return {
+      func: payload.func,
+      auth: payload.auth,
+      wasRefreshed: false,
+      previousExpirationLedger: origAddrCred.signatureExpirationLedger,
+    };
+  }
+
+  // Enforce strict `CreateContractV2` invocation tree equality & zero sub-invocations
+  const authFn = origEntry.rootInvocation.function;
+  if (
+    origEntry.rootInvocation.subInvocations.length !== 0 ||
+    authFn.type !== 'sorobanAuthorizedFunctionTypeCreateContractV2HostFn' ||
+    !Buffer.from(authFn.createContractV2HostFn.toXDR()).equals(
+      Buffer.from(hostFunc.createContractV2.toXDR())
+    )
+  ) {
+    throw new DomainRuleError(
+      'PENDING_DEPLOY_AUTH_TREE_MISMATCH',
+      'La autorización de despliegue diferido no coincide exactamente con CreateContractV2.',
+      403
+    );
+  }
+
+  // Cryptographically verify the original Ed25519 signature over its original expiration ledger
+  const origExp = origAddrCred.signatureExpirationLedger;
+  const origSigBytes = extractEd25519SignatureFromDeployerScVal(
+    origAddrCred.signature,
+    Buffer.from(sharedDeployerKp.rawPublicKey())
+  );
+  const unsignedForOrigVerify = new StellarSdk.xdr.SorobanAuthorizationEntry({
+    credentials:
+      StellarSdk.xdr.SorobanCredentials.sorobanCredentialsAddress(
+        new StellarSdk.xdr.SorobanAddressCredentials({
+          address: origAddrCred.address,
+          nonce: origAddrCred.nonce,
+          signatureExpirationLedger: origExp,
+          signature: StellarSdk.xdr.ScVal.scvVoid(),
+        })
+      ),
+    rootInvocation: origEntry.rootInvocation,
+  });
+  const origPreimage = StellarSdk.buildAuthorizationEntryPreimage(
+    unsignedForOrigVerify,
+    origExp,
+    NETWORK_PASSPHRASE
+  );
+  if (
+    !origSigBytes ||
+    !sharedDeployerKp.verify(
+      Buffer.from(StellarSdk.hash(origPreimage.toXDR())),
+      origSigBytes
+    )
+  ) {
+    throw new DomainRuleError(
+      'PENDING_DEPLOY_INVALID_DEPLOYER_SIGNATURE',
+      'La firma Ed25519 del artefacto de despliegue diferido no es válida.',
+      403
+    );
+  }
+
+  if (
+    !Number.isInteger(currentLedger) ||
+    currentLedger <= 0 ||
+    origExp > currentLedger + SHARED_OZ_KIT_DEPLOYER_REFRESH_BUFFER
+  ) {
+    return {
+      func: payload.func,
+      auth: payload.auth,
+      wasRefreshed: false,
+      previousExpirationLedger: origExp,
+    };
+  }
+
+  const freshExpirationLedger =
+    currentLedger + SHARED_OZ_KIT_DEPLOYER_LEDGER_TTL;
+  const freshNonceBigInt = crypto.randomBytes(8).readBigInt64BE(0);
+  const freshNonce = StellarSdk.xdr.Int64.fromString(
+    freshNonceBigInt.toString()
+  );
+
+  const unsignedFresh = new StellarSdk.xdr.SorobanAuthorizationEntry({
+    credentials:
+      StellarSdk.xdr.SorobanCredentials.sorobanCredentialsAddress(
+        new StellarSdk.xdr.SorobanAddressCredentials({
+          address: origAddrCred.address,
+          nonce: freshNonce,
+          signatureExpirationLedger: freshExpirationLedger,
+          signature: StellarSdk.xdr.ScVal.scvVoid(),
+        })
+      ),
+    rootInvocation: origEntry.rootInvocation,
+  });
+  const freshPreimage = StellarSdk.buildAuthorizationEntryPreimage(
+    unsignedFresh,
+    freshExpirationLedger,
+    NETWORK_PASSPHRASE
+  );
+  const freshSigBytes = sharedDeployerKp.sign(
+    StellarSdk.hash(freshPreimage.toXDR())
+  );
+  const freshSigScVal = StellarSdk.xdr.ScVal.scvVec([
+    StellarSdk.xdr.ScVal.scvMap([
+      new StellarSdk.xdr.ScMapEntry({
+        key: StellarSdk.xdr.ScVal.scvSymbol('public_key'),
+        val: StellarSdk.xdr.ScVal.scvBytes(sharedDeployerKp.rawPublicKey()),
+      }),
+      new StellarSdk.xdr.ScMapEntry({
+        key: StellarSdk.xdr.ScVal.scvSymbol('signature'),
+        val: StellarSdk.xdr.ScVal.scvBytes(freshSigBytes),
+      }),
+    ]),
+  ]);
+  const signedFresh = new StellarSdk.xdr.SorobanAuthorizationEntry({
+    credentials:
+      StellarSdk.xdr.SorobanCredentials.sorobanCredentialsAddress(
+        new StellarSdk.xdr.SorobanAddressCredentials({
+          address: origAddrCred.address,
+          nonce: freshNonce,
+          signatureExpirationLedger: freshExpirationLedger,
+          signature: freshSigScVal,
+        })
+      ),
+    rootInvocation: origEntry.rootInvocation,
+  });
+
+  return {
+    func: payload.func,
+    auth: [signedFresh.toXDR('base64')],
+    wasRefreshed: true,
+    previousExpirationLedger: origExp,
+  };
+}
+
 /**
  * Idempotently deploys an undeployed Smart Account Just-In-Time (`Pool A`) and indexes
  * its verified birth transaction in PostgreSQL. If already deployed on-chain, does nothing (`0 XLM`).
@@ -819,8 +1051,18 @@ export async function ensureSmartAccountDeployedOnChain(params: {
     );
   }
 
-  verifyPendingSmartAccountDeployPayload(
+  const currentLedger =
+    live.latestLedger > 0
+      ? live.latestLedger
+      : (
+          await new StellarSdk.rpc.Server(RPC_URL)
+            .getLatestLedger()
+            .catch(() => ({ sequence: 0 }))
+        ).sequence;
+
+  const refreshedDeployPayload = refreshSharedDeployerPendingDeployPayload(
     params.pendingDeployPayload,
+    currentLedger,
     params.contractId
   );
 
@@ -828,8 +1070,8 @@ export async function ensureSmartAccountDeployedOnChain(params: {
     '@/adapters/stellar/oz-relayer-service'
   );
   const receipt = await ozRelayerService.sponsorAndSubmitFuncAuth({
-    funcXdr: params.pendingDeployPayload.func,
-    authEntriesXdr: params.pendingDeployPayload.auth,
+    funcXdr: refreshedDeployPayload.func,
+    authEntriesXdr: refreshedDeployPayload.auth,
     expectedActorAddress: params.contractId,
     clientIp: params.clientIp,
     hasVerifiedAgreementContext: params.hasVerifiedAgreementContext,
@@ -1018,10 +1260,18 @@ export async function lookupVerifiedSchema2ByCredentialHex(
             );
         }
       } else {
+        const freshLedger = Math.max(
+          latestLedger,
+          (
+            await rpc
+              .getLatestLedger()
+              .catch(() => ({ sequence: latestLedger }))
+          ).sequence
+        );
         return {
           schema: 2,
           complete: true,
-          indexed_through_ledger: latestLedger,
+          indexed_through_ledger: freshLedger,
           credentialId: credHex,
           count: 1,
           contracts: [
@@ -1035,7 +1285,7 @@ export async function lookupVerifiedSchema2ByCredentialHex(
               delegated_signer_count: 0,
               native_signer_count: 0,
               first_seen_ledger: accountRow.creationLedger,
-              last_seen_ledger: latestLedger,
+              last_seen_ledger: freshLedger,
               birth_wasm_hash: accountRow.wasmHash,
               creation_transaction_hash: accountRow.creationTxHash,
               creation_ledger: accountRow.creationLedger,
@@ -1105,10 +1355,18 @@ export async function lookupVerifiedSchema2ByCredentialHex(
         }
       }
 
+      const freshMercuryLedger = Math.max(
+        latestLedger,
+        (
+          await rpc
+            .getLatestLedger()
+            .catch(() => ({ sequence: latestLedger }))
+        ).sequence
+      );
       return {
         schema: 2,
         complete: true,
-        indexed_through_ledger: latestLedger,
+        indexed_through_ledger: freshMercuryLedger,
         credentialId: credHex,
         count: verifiedContracts.length,
         contracts: verifiedContracts,
@@ -1118,10 +1376,16 @@ export async function lookupVerifiedSchema2ByCredentialHex(
     // Mercury unreachable
   }
 
+  const finalLedger = Math.max(
+    latestLedger,
+    (
+      await rpc.getLatestLedger().catch(() => ({ sequence: latestLedger }))
+    ).sequence
+  );
   return {
     schema: 2,
     complete: true,
-    indexed_through_ledger: latestLedger,
+    indexed_through_ledger: finalLedger,
     credentialId: credHex,
     count: 0,
     contracts: [],
