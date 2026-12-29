@@ -1,9 +1,9 @@
 {
   "name": "trama-stellar",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "license": "MIT",
   "private": true,
-  "description": "TRAMA Full Orbit (v0.3.0-full-orbit) — User-first service agreements, verifiable milestones, and non-custodial escrow payments on Stellar.",
+  "description": "TRAMA Full Orbit (v0.3.1-full-orbit) — User-first service agreements, verifiable milestones, and non-custodial escrow payments on Stellar.",
   "engines": {
     "node": ">=22.12.0"
   },

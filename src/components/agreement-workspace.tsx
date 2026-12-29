@@ -34,6 +34,11 @@ import {
 } from 'lucide-react';
 import type { GuidedDemoRole } from '@/adapters/wallet/testnet-sandbox-wallet-adapter';
 import {
+  buildGuidedDemoDeliverableUrl,
+  classifyDeliverableUrl,
+  isFictionalPlaceholderDeliverableUrl,
+} from '@/core/domain/deliverable-url';
+import {
   calculateDisputeResolutionBreakdown,
   type DisputeResolutionBreakdown,
 } from '@/core/domain/fees';
@@ -149,6 +154,7 @@ interface AgreementViewPayload {
     verificationMethod: string;
     summary: string;
     deliveryUrl: string | null;
+    deliveryUrlProtected?: boolean;
     deliverableCount: number | null;
     sha256Commitment: string;
     integrityVerified: boolean;
@@ -374,13 +380,41 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
     return window.localStorage.getItem(`trama:org-token:${slug}`);
   }, [slug]);
 
+  const getStoredParticipantToken = useCallback(
+    (addr?: string | null) => {
+      if (typeof window === 'undefined' || !addr) return null;
+      return window.localStorage.getItem(`trama:view-token:${slug}:${addr}`);
+    },
+    [slug]
+  );
+
+  const persistParticipantToken = useCallback(
+    (addr?: string | null, token?: string | null) => {
+      if (typeof window === 'undefined' || !addr || !token) return;
+      window.localStorage.setItem(
+        `trama:view-token:${slug}:${addr}`,
+        String(token)
+      );
+    },
+    [slug]
+  );
+
   const fetchAgreement = useCallback(
-    async (viewerAddr?: string | null, explicitOrgToken?: string | null) => {
+    async (
+      viewerAddr?: string | null,
+      explicitOrgToken?: string | null,
+      explicitParticipantToken?: string | null
+    ) => {
       const addr = viewerAddr ?? session?.address ?? '';
       const orgToken = explicitOrgToken ?? getStoredOrganizerToken();
+      const participantToken =
+        explicitParticipantToken ?? getStoredParticipantToken(addr);
       const headers: Record<string, string> = {};
       if (orgToken) {
         headers['x-trama-organizer-token'] = orgToken;
+      }
+      if (participantToken) {
+        headers['x-trama-participant-token'] = participantToken;
       }
       const res = await fetch(
         `/api/agreements/${encodeURIComponent(slug)}${
@@ -401,7 +435,13 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
         setCachedDemoPin(payload.organizerCheckinCredentials.pin);
       }
     },
-    [getStoredOrganizerToken, session?.address, slug, t]
+    [
+      getStoredOrganizerToken,
+      getStoredParticipantToken,
+      session?.address,
+      slug,
+      t,
+    ]
   );
 
   useEffect(() => {
@@ -775,8 +815,15 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
           String(body.organizerAccessToken)
         );
       }
+      if (body.participantViewToken) {
+        persistParticipantToken(actor, String(body.participantViewToken));
+      }
       await Promise.all([
-        fetchAgreement(actor, body.organizerAccessToken),
+        fetchAgreement(
+          actor,
+          body.organizerAccessToken,
+          body.participantViewToken
+        ),
         refreshReadiness(actor),
       ]);
       setSuccessMsg(
@@ -808,6 +855,123 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
     if (operationInFlightRef.current || !lastRetryActionRef.current) return;
     const retryFn = lastRetryActionRef.current;
     await retryFn();
+  };
+
+  const handleRevealPrivateDeliverable = async () => {
+    if (!session) {
+      setRawError(
+        t(
+          'Conecta primero tu cuenta participante del acuerdo para ver el entregable privado.',
+          'Connect your participating account first to view the private deliverable.'
+        )
+      );
+      return;
+    }
+    setRawError(null);
+    setSuccessMsg(null);
+    setActionBusy(
+      t(
+        'Verificando tu cuenta participante para desbloquear el enlace privado...',
+        'Verifying your participant account to unlock the private deliverable link...'
+      )
+    );
+    try {
+      const chalRes = await fetch(
+        `/api/agreements/${encodeURIComponent(
+          slug
+        )}/deliverable-access?address=${encodeURIComponent(session.address)}`,
+        { cache: 'no-store' }
+      );
+      const chalBody = await chalRes.json();
+      if (!chalRes.ok) {
+        throw new Error(
+          chalBody.error?.message ||
+            t(
+              'No se pudo iniciar la verificación de acceso.',
+              'Could not start deliverable access verification.'
+            )
+        );
+      }
+
+      let revealPayload: Record<string, unknown>;
+      if (chalBody.challengeType === 'webauthn_p256') {
+        setActionBusy(
+          t(
+            'Confirma con tu Passkey para mostrar el enlace privado de entrega...',
+            'Confirm with your Passkey to reveal the private deliverable link...'
+          )
+        );
+        const webAuthnProof = await signWebAuthnChallenge({
+          challengeBase64Url: chalBody.challengeBase64Url,
+          expectedAddress: session.address,
+        });
+        revealPayload = {
+          actorAddress: session.address,
+          webAuthnProof,
+          challengeIssuedAt: chalBody.challengeIssuedAt,
+          challengeMac: chalBody.challengeMac,
+        };
+      } else {
+        setActionBusy(
+          t(
+            'Confirma con tu firma para mostrar el enlace privado de entrega...',
+            'Confirm with your signature to reveal the private deliverable link...'
+          )
+        );
+        const signedChallengeXdr = await signTransaction(chalBody.challengeXdr);
+        revealPayload = { actorAddress: session.address, signedChallengeXdr };
+      }
+
+      const revRes = await fetch(
+        `/api/agreements/${encodeURIComponent(slug)}/deliverable-access`,
+        {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(revealPayload),
+        }
+      );
+      const revBody = await revRes.json();
+      if (!revRes.ok) {
+        throw new Error(
+          revBody.error?.message ||
+            t(
+              'No se pudo verificar tu cuenta como participante del acuerdo.',
+              'Could not verify your account as an agreement participant.'
+            )
+        );
+      }
+
+      if (revBody.participantViewToken) {
+        persistParticipantToken(
+          session.address,
+          String(revBody.participantViewToken)
+        );
+      }
+      await fetchAgreement(
+        session.address,
+        undefined,
+        revBody.participantViewToken
+      );
+      setSuccessMsg(
+        t(
+          'Enlace privado de entrega verificado y visible para tu cuenta.',
+          'Private deliverable link verified and displayed for your account.'
+        )
+      );
+    } catch (err) {
+      if (!isWalletModalCancelled(err)) {
+        setRawError(
+          err instanceof Error
+            ? err.message
+            : t(
+                'No se pudo desbloquear el enlace privado.',
+                'Could not unlock the private deliverable link.'
+              )
+        );
+      }
+    } finally {
+      setActionBusy(null);
+    }
   };
 
   const executeOffChainSignedExtensionAction = async (
@@ -1201,6 +1365,12 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
             }
           );
           throw richErr;
+        }
+        if (subBody?.participantViewToken) {
+          persistParticipantToken(
+            session.address,
+            String(subBody.participantViewToken)
+          );
         }
         return prepBody.operationType as string;
       };
@@ -3141,9 +3311,30 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
               const canClientRelease =
                 isClient && isFundedStage && m.status === 'approved';
 
+              const defaultGuidedDemoSampleUrl = isGuidedDemoAgreement
+                ? buildGuidedDemoDeliverableUrl({
+                    slug,
+                    milestoneNumber: m.index + 1,
+                    appOrigin:
+                      typeof window !== 'undefined'
+                        ? window.location.origin
+                        : undefined,
+                  })
+                : '';
               const mDeliveryUrl =
-                deliveryUrlByIdx[m.index] ??
-                `https://entrega.trama.app/${slug}/hito-${m.index + 1}`;
+                deliveryUrlByIdx[m.index] ?? defaultGuidedDemoSampleUrl;
+              const trimmedDeliveryUrl = mDeliveryUrl.trim();
+              const isLocalhostInput =
+                trimmedDeliveryUrl.startsWith('http://localhost') ||
+                trimmedDeliveryUrl.startsWith('http://127.0.0.1');
+              const isHttpsOrLocalInput =
+                trimmedDeliveryUrl.startsWith('https://') || isLocalhostInput;
+              const isFictionalInput =
+                isFictionalPlaceholderDeliverableUrl(trimmedDeliveryUrl);
+              const isDeliveryUrlInputValid =
+                Boolean(trimmedDeliveryUrl) &&
+                isHttpsOrLocalInput &&
+                !isFictionalInput;
               const mDeliverableCount =
                 deliverableCountByIdx[m.index] ??
                 (agreement.category === 'event_photography' ? '120' : '1');
@@ -3373,31 +3564,227 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                           {milestoneEvidence.deliverableCount}
                         </p>
                       )}
-                      {milestoneEvidence.deliveryUrl &&
-                        (milestoneEvidence.deliveryUrl.includes(
-                          'galeria.trama.cl'
-                        ) ? (
-                          <p className="mt-1 break-all font-mono text-[11px] text-[#64748B]">
-                            {t(
-                              'Referencia histórica de ejemplo (sellada en SHA-256):',
-                              'Historical example reference (anchored in SHA-256):'
-                            )}{' '}
-                            {milestoneEvidence.deliveryUrl}
-                          </p>
-                        ) : (
-                          <a
-                            href={milestoneEvidence.deliveryUrl}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="mt-1 inline-flex items-center gap-1 text-xs font-semibold text-[#059669] hover:underline"
-                          >
-                            {t(
-                              'Abrir enlace de entrega',
-                              'Open deliverable link'
-                            )}{' '}
-                            <ExternalLink className="h-3 w-3" />
-                          </a>
-                        ))}
+
+                      {(() => {
+                        const urlClass = classifyDeliverableUrl(
+                          milestoneEvidence.deliveryUrl,
+                          {
+                            slug,
+                            milestoneNumber: m.index + 1,
+                            isGuidedDemoOrShowcase:
+                              isGuidedDemoAgreement || isReadOnlyDemo,
+                          }
+                        );
+
+                        const availabilityText = milestoneEvidence.deliveryUrlProtected
+                          ? t(
+                              'Privado entre las partes del acuerdo (oculto al público)',
+                              'Private between agreement parties (hidden from public visitors)'
+                            )
+                          : urlClass.kind === 'guided_demo_sample'
+                            ? t(
+                                'Muestra demostrativa alojada en TRAMA (contenido de ejemplo, no servicio real)',
+                                'TRAMA-hosted demo sample (simulated preview, not a real service)'
+                              )
+                            : urlClass.kind === 'fictional_placeholder'
+                              ? t(
+                                  'URI histórica de prueba no alojada externamente (conservada intacta para no alterar el hash SHA-256)',
+                                  'Non-hosted historical placeholder URI (preserved unaltered to keep SHA-256 hash intact)'
+                                )
+                              : urlClass.kind === 'external_https'
+                                ? t(
+                                    'Enlace HTTPS externo declarado por el prestador (el contratante debe comprobar acceso real antes de aprobar)',
+                                    'External HTTPS link declared by provider (client must verify real file access before approving)'
+                                  )
+                                : t(
+                                    'Check-in presencial verificado (sin archivo externo)',
+                                    'On-site presence verified (no external file)'
+                                  );
+
+                        const acceptanceText =
+                          m.status === 'approved' || m.status === 'released'
+                            ? t(
+                                'Aceptado por el contratante',
+                                'Accepted by client'
+                              )
+                            : m.status === 'disputed'
+                              ? t(
+                                  'Objetado · En disputa formal ante árbitro',
+                                  'Contested · Under formal arbitral review'
+                                )
+                              : m.status === 'resolved'
+                                ? t(
+                                    'Cerrado mediante resolución arbitral (resolve_dispute)',
+                                    'Settled via arbitral resolution (resolve_dispute)'
+                                  )
+                                : t(
+                                    'Pendiente de revisión y conformidad del contratante',
+                                    'Pending client review & acceptance'
+                                  );
+
+                        return (
+                          <>
+                            {milestoneEvidence.deliveryUrlProtected && (
+                              <div
+                                data-testid={`protected-deliverable-box-${m.index}`}
+                                className="mt-2 rounded-lg border border-[#CBD5E1] bg-white p-2.5 text-xs"
+                              >
+                                <p className="flex items-center gap-1.5 font-semibold text-[#0F172A]">
+                                  <Lock className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
+                                  {t(
+                                    'Enlace privado del entregable protegido (no expuesto públicamente)',
+                                    'Private deliverable link protected (not publicly exposed)'
+                                  )}
+                                </p>
+                                {(isClient || isProvider || isArbiter) && (
+                                  <button
+                                    type="button"
+                                    disabled={Boolean(actionBusy)}
+                                    onClick={() =>
+                                      void handleRevealPrivateDeliverable()
+                                    }
+                                    data-testid="reveal-private-deliverable-btn"
+                                    className="mt-2 inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-[#059669] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#047857] disabled:opacity-50"
+                                  >
+                                    <KeyRound className="h-3 w-3 shrink-0" />
+                                    {t(
+                                      'Verificar mi cuenta para ver enlace privado',
+                                      'Verify my account to view private link'
+                                    )}
+                                  </button>
+                                )}
+                              </div>
+                            )}
+
+                            {!milestoneEvidence.deliveryUrlProtected &&
+                              urlClass.kind === 'fictional_placeholder' &&
+                              urlClass.rawUrl && (
+                                <div
+                                  data-testid={`fictional-deliverable-reference-${m.index}`}
+                                  className="mt-2 rounded-lg border border-[#E2E8F0] bg-white p-2.5"
+                                >
+                                  <p className="text-[11px] font-semibold text-[#475569]">
+                                    {t(
+                                      'Referencia histórica de ejemplo (dominio ficticio no alojado; conservada sin cambios para verificar el hash SHA-256 original):',
+                                      'Historical placeholder URI (non-hosted fictional domain; preserved unaltered to verify original SHA-256 hash):'
+                                    )}
+                                  </p>
+                                  <p className="mt-0.5 break-all font-mono text-[11px] text-[#64748B]">
+                                    {urlClass.rawUrl}
+                                  </p>
+                                  {urlClass.fallbackGuidedDemoPreviewPath && (
+                                    <Link
+                                      href={
+                                        urlClass.fallbackGuidedDemoPreviewPath
+                                      }
+                                      data-testid={`open-fallback-demo-sample-${m.index}`}
+                                      className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-[#059669] hover:underline"
+                                    >
+                                      {t(
+                                        'Ver entregable demostrativo de ejemplo en TRAMA (Contenido simulado)',
+                                        'Open sample demo deliverable preview on TRAMA (Simulated content)'
+                                      )}{' '}
+                                      <ExternalLink className="h-3 w-3" />
+                                    </Link>
+                                  )}
+                                </div>
+                              )}
+
+                            {!milestoneEvidence.deliveryUrlProtected &&
+                              urlClass.kind === 'guided_demo_sample' &&
+                              urlClass.rawUrl && (
+                                <div className="mt-2 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] p-2.5">
+                                  <a
+                                    href={urlClass.rawUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    data-testid={`open-demo-sample-deliverable-${m.index}`}
+                                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#047857] hover:underline"
+                                  >
+                                    {t(
+                                      'Abrir entregable demostrativo de ejemplo (Demo Guiada)',
+                                      'Open sample demo deliverable (Guided Demo)'
+                                    )}{' '}
+                                    <ExternalLink className="h-3 w-3" />
+                                  </a>
+                                  <p className="mt-0.5 text-[10px] font-medium text-[#92400E]">
+                                    {t(
+                                      'Muestra simulada alojada en TRAMA para evaluación · No corresponde a un servicio realmente prestado.',
+                                      'Simulated preview hosted on TRAMA for evaluation · Not an actually rendered service.'
+                                    )}
+                                  </p>
+                                </div>
+                              )}
+
+                            {!milestoneEvidence.deliveryUrlProtected &&
+                              urlClass.kind === 'external_https' &&
+                              urlClass.rawUrl && (
+                                <div className="mt-2">
+                                  <a
+                                    href={urlClass.rawUrl}
+                                    target="_blank"
+                                    rel="noreferrer"
+                                    data-testid={`open-real-deliverable-${m.index}`}
+                                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#059669] hover:underline"
+                                  >
+                                    {t(
+                                      'Abrir enlace HTTPS del entregable',
+                                      'Open HTTPS deliverable link'
+                                    )}{' '}
+                                    <ExternalLink className="h-3 w-3" />
+                                  </a>
+                                </div>
+                              )}
+
+                            <dl
+                              data-testid={`evidence-3dim-breakdown-${m.index}`}
+                              className="mt-3 grid gap-1.5 rounded-lg border border-[#E2E8F0] bg-white p-2.5 text-[11px]"
+                            >
+                              <div className="flex flex-col gap-0.5 sm:flex-row sm:justify-between sm:gap-2">
+                                <dt className="font-semibold text-[#64748B]">
+                                  {t(
+                                    '1. Integridad criptográfica (SHA-256):',
+                                    '1. Cryptographic integrity (SHA-256):'
+                                  )}
+                                </dt>
+                                <dd className="font-semibold text-[#059669] sm:text-right">
+                                  {milestoneEvidence.integrityVerified
+                                    ? t(
+                                        'Verificada · Registro inalterado on-chain',
+                                        'Verified · Metadata unaltered on-chain'
+                                      )
+                                    : t(
+                                        'Alerta de integridad',
+                                        'Integrity mismatch'
+                                      )}
+                                </dd>
+                              </div>
+                              <div className="flex flex-col gap-0.5 sm:flex-row sm:justify-between sm:gap-2">
+                                <dt className="font-semibold text-[#64748B]">
+                                  {t(
+                                    '2. Disponibilidad del entregable:',
+                                    '2. Deliverable availability:'
+                                  )}
+                                </dt>
+                                <dd className="text-[#0F172A] sm:text-right">
+                                  {availabilityText}
+                                </dd>
+                              </div>
+                              <div className="flex flex-col gap-0.5 sm:flex-row sm:justify-between sm:gap-2">
+                                <dt className="font-semibold text-[#64748B]">
+                                  {t(
+                                    '3. Aceptación del contratante:',
+                                    '3. Client service acceptance:'
+                                  )}
+                                </dt>
+                                <dd className="font-semibold text-[#0F172A] sm:text-right">
+                                  {acceptanceText}
+                                </dd>
+                              </div>
+                            </dl>
+                          </>
+                        );
+                      })()}
                       <p className="mt-2 break-all font-mono text-[11px] text-[#64748B]">
                         {t('Sello on-chain:', 'On-chain seal:')}{' '}
                         {milestoneEvidence.sha256Commitment}
@@ -3555,15 +3942,28 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                             htmlFor={`delivery-url-${m.index}`}
                             className="block text-[11px] font-semibold text-[#475569]"
                           >
-                            {t(
-                              'Enlace privado de entrega (galería, repo o acta)',
-                              'Private deliverable URL (gallery, repo, or report)'
-                            )}
+                            {isGuidedDemoAgreement
+                              ? t(
+                                  'Enlace demostrativo de entrega (Demo Guiada)',
+                                  'Sample deliverable preview URL (Guided Demo)'
+                                )
+                              : t(
+                                  'URL HTTPS privada de entrega (galería, repo o acta)',
+                                  'Private HTTPS deliverable URL (gallery, repo, or report)'
+                                )}
                           </label>
                           <input
                             id={`delivery-url-${m.index}`}
                             type="url"
                             value={mDeliveryUrl}
+                            placeholder={
+                              isGuidedDemoAgreement
+                                ? defaultGuidedDemoSampleUrl
+                                : t(
+                                    'https://... (ingresa la URL HTTPS real de tu entregable)',
+                                    'https://... (enter the real HTTPS URL of your deliverable)'
+                                  )
+                            }
                             onChange={(e) =>
                               setDeliveryUrlByIdx((prev) => ({
                                 ...prev,
@@ -3573,6 +3973,37 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                             data-testid="input-delivery-url"
                             className="mt-1 min-h-[42px] w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-xs text-[#0F172A]"
                           />
+                          {isGuidedDemoAgreement ? (
+                            <p className="mt-1 text-[11px] text-[#78350F]">
+                              {t(
+                                'En Demo Guiada se prellena un entregable de ejemplo alojado en TRAMA (contenido simulado, no servicio real). ',
+                                'Guided Demo pre-fills a TRAMA-hosted sample deliverable (simulated preview, not a real service). '
+                              )}
+                              <a
+                                href={defaultGuidedDemoSampleUrl}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="font-semibold text-[#059669] underline"
+                              >
+                                {t('Ver muestra ↗', 'Preview sample ↗')}
+                              </a>
+                            </p>
+                          ) : (
+                            trimmedDeliveryUrl &&
+                            !isDeliveryUrlInputValid && (
+                              <p className="mt-1 text-[11px] font-medium text-red-700">
+                                {isFictionalInput
+                                  ? t(
+                                      'No utilices dominios ficticios de ejemplo. Ingresa una URL HTTPS real donde esté alojada tu entrega.',
+                                      'Do not use fictional placeholder domains. Enter a real HTTPS URL where your deliverable is hosted.'
+                                    )
+                                  : t(
+                                      'Ingresa una URL válida que comience con https://',
+                                      'Enter a valid URL starting with https://'
+                                    )}
+                              </p>
+                            )
+                          )}
                         </div>
                         <div className="min-w-0">
                           <label
@@ -3625,7 +4056,9 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
 
                       <button
                         type="button"
-                        disabled={Boolean(actionBusy)}
+                        disabled={
+                          Boolean(actionBusy) || !isDeliveryUrlInputValid
+                        }
                         onClick={() =>
                           void executeSignedSorobanFlow(
                             t(
@@ -5152,6 +5585,12 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                     <p className="mt-1.5 text-[#475569]">{ev.summary}</p>
                     <p className="mt-1.5 break-all font-mono text-[11px] text-[#64748B]">
                       {t('Compromiso:', 'Commitment:')} {ev.sha256Commitment}
+                    </p>
+                    <p className="mt-1 text-[11px] text-[#64748B]">
+                      {t(
+                        'Nota: El hash SHA-256 acredita integridad del registro sellado; la disponibilidad del entregable y la aceptación del contratante se verifican de forma independiente.',
+                        'Note: The SHA-256 hash proves anchored metadata integrity; deliverable availability and client acceptance are verified independently.'
+                      )}
                     </p>
                     {ev.onChainTxHash && (
                       <p className="mt-1 break-all font-mono text-[11px] text-[#059669]">

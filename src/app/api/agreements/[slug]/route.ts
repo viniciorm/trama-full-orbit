@@ -13,9 +13,13 @@ export async function GET(
     const organizerAccessToken = request.headers.get(
       'x-trama-organizer-token'
     );
+    const participantViewToken = request.headers.get(
+      'x-trama-participant-token'
+    );
     const view = await agreementService.getAgreementPublicView(slug, {
       viewerAddress: viewer,
       organizerAccessToken,
+      participantViewToken,
     });
 
     let checkinQrDataUrl: string | null = null;

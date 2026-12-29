@@ -13,7 +13,7 @@
   <a href="https://trama-full-orbit.vercel.app/"><img alt="Live Demo: trama-full-orbit.vercel.app" src="https://img.shields.io/badge/Live%20Demo-trama--full--orbit.vercel.app-059669.svg"></a>
   <a href="./LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-10b981.svg"></a>
   <a href="https://stellar.expert/explorer/testnet"><img alt="Network: Stellar Testnet" src="https://img.shields.io/badge/Stellar-Testnet-0f172a.svg"></a>
-  <a href="./docs/EVALUATION-GUIDE-3-MIN.md"><img alt="Release: v0.3.0-full-orbit" src="https://img.shields.io/badge/Release-v0.3.0--full--orbit-6d4aff.svg"></a>
+  <a href="./docs/EVALUATION-GUIDE-3-MIN.md"><img alt="Release: v0.3.1-full-orbit" src="https://img.shields.io/badge/Release-v0.3.1--full--orbit-6d4aff.svg"></a>
 </p>
 
 <p align="center">
@@ -274,7 +274,7 @@ pnpm dev
 ```bash
 node scripts/audit-git-hygiene.mjs   # Full Git history & working-tree zero-secret audit
 pnpm typecheck                       # Strict TypeScript check (tsc --noEmit)
-pnpm test                            # 15 suites · 64 unit & PostgreSQL integration tests (Vitest)
+pnpm test                            # 16 suites · 67 unit & PostgreSQL integration tests (Vitest)
 pnpm build                           # Production Next.js 15 build
 ```
 

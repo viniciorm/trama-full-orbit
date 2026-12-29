@@ -186,6 +186,8 @@ type ServerSecretPurpose =
   | 'prepare-token-hmac'
   | 'accept-challenge-hmac'
   | 'extension-challenge-hmac'
+  | 'deliverable-challenge-hmac'
+  | 'participant-view-token-hmac'
   | 'pending-deploy-payload';
 
 function resolveMasterServerSecret(): string {
@@ -371,20 +373,93 @@ export function createChallengeMac(
   domain:
     | 'organizer-reveal'
     | 'accept-agreement'
-    | 'extension-mutation' = 'organizer-reveal'
+    | 'extension-mutation'
+    | 'deliverable-reveal' = 'organizer-reveal'
 ): string {
   const key = derivePurposeKey(
     domain === 'accept-agreement'
       ? 'accept-challenge-hmac'
       : domain === 'extension-mutation'
         ? 'extension-challenge-hmac'
-        : 'challenge-hmac'
+        : domain === 'deliverable-reveal'
+          ? 'deliverable-challenge-hmac'
+          : 'challenge-hmac'
   );
   return crypto
     .createHmac('sha256', key)
     .update(`TRAMA-CHALLENGE:${domain}:${slug}:${actorAddress}:${issuedAtEpochSec}`, 'utf8')
     .digest('hex')
     .slice(0, 32);
+}
+
+export interface ParticipantViewTokenClaims {
+  slug: string;
+  actorAddress: string;
+  expEpochSec: number;
+}
+
+export function createParticipantViewToken(
+  params: { slug: string; actorAddress: string },
+  ttlSeconds = 7 * 86_400
+): string {
+  const payload: ParticipantViewTokenClaims = {
+    slug: params.slug,
+    actorAddress: params.actorAddress.trim(),
+    expEpochSec: Math.floor(Date.now() / 1000) + ttlSeconds,
+  };
+  const encodedPayload = Buffer.from(canonicalizeJson(payload), 'utf8').toString(
+    'base64url'
+  );
+  const key = derivePurposeKey('participant-view-token-hmac');
+  const mac = crypto
+    .createHmac('sha256', key)
+    .update(`TRAMA-PARTICIPANT-VIEW-V1.${encodedPayload}`, 'utf8')
+    .digest('base64url');
+  return `${encodedPayload}.${mac}`;
+}
+
+export function verifyParticipantViewToken(
+  token: string | null | undefined,
+  expectedSlug: string
+): string | null {
+  if (!token || !token.includes('.')) return null;
+  const [encodedPayload, providedMac] = token.trim().split('.');
+  if (!encodedPayload || !providedMac) return null;
+
+  const key = derivePurposeKey('participant-view-token-hmac');
+  const expectedMac = crypto
+    .createHmac('sha256', key)
+    .update(`TRAMA-PARTICIPANT-VIEW-V1.${encodedPayload}`, 'utf8')
+    .digest('base64url');
+
+  if (
+    providedMac.length !== expectedMac.length ||
+    !crypto.timingSafeEqual(
+      Buffer.from(providedMac, 'utf8'),
+      Buffer.from(expectedMac, 'utf8')
+    )
+  ) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(
+      Buffer.from(encodedPayload, 'base64url').toString('utf8')
+    ) as ParticipantViewTokenClaims;
+    const nowSec = Math.floor(Date.now() / 1000);
+    if (
+      !parsed ||
+      parsed.slug !== expectedSlug ||
+      !parsed.actorAddress ||
+      !parsed.expEpochSec ||
+      nowSec > parsed.expEpochSec
+    ) {
+      return null;
+    }
+    return parsed.actorAddress;
+  } catch {
+    return null;
+  }
 }
 
 export interface PrepareOperationTokenClaims {

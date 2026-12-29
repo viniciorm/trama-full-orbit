@@ -23,6 +23,10 @@ import {
 import fullOrbitShowcase from '@/db/full-orbit-showcase.json';
 import publicDemoShowcase from '@/db/public-demo-showcase.json';
 import {
+  classifyDeliverableUrl,
+  validateSubmittedDeliverableUrl,
+} from '@/core/domain/deliverable-url';
+import {
   calculateDisputeResolutionBreakdown,
   calculateEscrowFeeBreakdown,
   getTrustlessWorkViewerUrl,
@@ -31,6 +35,7 @@ import {
 import {
   createChallengeMac,
   createCheckinQrToken,
+  createParticipantViewToken,
   createPrepareOperationToken,
   createSaltedCommitment,
   decryptCheckinPinAtRest,
@@ -42,6 +47,7 @@ import {
   verifyCheckinPin,
   verifyCheckinQrToken,
   verifyOrganizerAccessToken,
+  verifyParticipantViewToken,
   verifyPrepareOperationToken,
   verifySaltedCommitment,
 } from '@/core/domain/hashing';
@@ -186,6 +192,7 @@ function tryComputeSignedTxHash(signedXdr: string): string | null {
 export interface AgreementViewAuthOptions {
   viewerAddress?: string | null;
   organizerAccessToken?: string | null;
+  participantViewToken?: string | null;
   verifiedWalletProof?: boolean;
 }
 
@@ -708,10 +715,32 @@ export class AgreementService {
       authOpts.organizerAccessToken,
       agreement.organizerTokenHash
     );
+    const verifiedParticipantTokenActor = verifyParticipantViewToken(
+      authOpts.participantViewToken,
+      agreement.slug
+    );
+    const effectiveResolverForAuth =
+      agreement.arbiterAddress || agreement.escrowResolverAddress || null;
+    const isAgreementParticipantRole = (addr?: string | null): boolean =>
+      Boolean(
+        addr &&
+          addr !== PENDING_CLIENT_PLACEHOLDER &&
+          (addr === agreement!.clientAddress ||
+            addr === agreement!.providerAddress ||
+            (effectiveResolverForAuth && addr === effectiveResolverForAuth))
+      );
+    const isAuthenticatedParticipant =
+      hasValidOrganizerToken ||
+      (Boolean(authOpts.verifiedWalletProof) &&
+        isAgreementParticipantRole(authOpts.viewerAddress)) ||
+      isAgreementParticipantRole(verifiedParticipantTokenActor);
+
     const hasVerifiedWalletProof =
-      Boolean(authOpts.verifiedWalletProof) &&
-      Boolean(authOpts.viewerAddress) &&
-      authOpts.viewerAddress === agreement.clientAddress;
+      (Boolean(authOpts.verifiedWalletProof) &&
+        Boolean(authOpts.viewerAddress) &&
+        authOpts.viewerAddress === agreement.clientAddress) ||
+      (Boolean(verifiedParticipantTokenActor) &&
+        verifiedParticipantTokenActor === agreement.clientAddress);
 
     const canRevealCheckinCredentials =
       !agreement.isDemo &&
@@ -814,23 +843,41 @@ export class AgreementService {
           resolvedProviderNetUsdc: m.resolvedProviderNetUsdc ?? null,
         };
       }),
-      evidences: evidenceRows.map((ev) => ({
-        id: ev.id,
-        milestoneIndex: ev.milestoneIndex,
-        submittedByAddress: ev.submittedByAddress,
-        verificationMethod: ev.verificationMethod,
-        summary: ev.summary,
-        deliveryUrl: ev.deliveryUrl,
-        deliverableCount: ev.deliverableCount,
-        sha256Commitment: ev.sha256Commitment,
-        integrityVerified: verifySaltedCommitment(
-          ev.canonicalPayload,
-          ev.salt,
-          ev.sha256Commitment
-        ),
-        onChainTxHash: ev.onChainTxHash,
-        createdAt: ev.createdAt.toISOString(),
-      })),
+      evidences: evidenceRows.map((ev) => {
+        const urlClass = classifyDeliverableUrl(ev.deliveryUrl, {
+          slug: agreement!.slug,
+          milestoneNumber: ev.milestoneIndex + 1,
+          isGuidedDemoOrShowcase: Boolean(
+            agreement!.isDemo || agreement!.isSandbox
+          ),
+        });
+        const requiresParticipantPrivacyGate =
+          !agreement!.isDemo &&
+          !agreement!.isSandbox &&
+          urlClass.kind === 'external_https';
+        const canExposeDeliveryUrl =
+          !requiresParticipantPrivacyGate || isAuthenticatedParticipant;
+
+        return {
+          id: ev.id,
+          milestoneIndex: ev.milestoneIndex,
+          submittedByAddress: ev.submittedByAddress,
+          verificationMethod: ev.verificationMethod,
+          summary: ev.summary,
+          deliveryUrl: canExposeDeliveryUrl ? ev.deliveryUrl : null,
+          deliveryUrlProtected:
+            requiresParticipantPrivacyGate && !isAuthenticatedParticipant,
+          deliverableCount: ev.deliverableCount,
+          sha256Commitment: ev.sha256Commitment,
+          integrityVerified: verifySaltedCommitment(
+            ev.canonicalPayload,
+            ev.salt,
+            ev.sha256Commitment
+          ),
+          onChainTxHash: ev.onChainTxHash,
+          createdAt: ev.createdAt.toISOString(),
+        };
+      }),
       transactions: txRows.map((tx) => {
         let parsedSummary: Record<string, unknown> = {};
         try {
@@ -1533,13 +1580,23 @@ export class AgreementService {
       );
     }
 
+    const participantViewToken = createParticipantViewToken({
+      slug,
+      actorAddress: cleanActor,
+    });
     const view = await this.getAgreementPublicView(slug, {
       viewerAddress: cleanActor,
       organizerAccessToken: freshOrganizerToken?.token ?? null,
+      participantViewToken,
+      verifiedWalletProof: true,
     });
     return freshOrganizerToken
-      ? { ...view, organizerAccessToken: freshOrganizerToken.token }
-      : view;
+      ? {
+          ...view,
+          organizerAccessToken: freshOrganizerToken.token,
+          participantViewToken,
+        }
+      : { ...view, participantViewToken };
   }
 
   async prepareDeployEscrowTransaction(slug: string, actorAddress: string) {
@@ -2179,6 +2236,16 @@ export class AgreementService {
       );
     }
 
+    const validatedDeliveryUrl = validateSubmittedDeliverableUrl(
+      params.deliveryUrl,
+      {
+        isGuidedDemo: Boolean(agreement.isSandbox),
+        allowLocalhostHttp:
+          process.env.NODE_ENV !== 'production' ||
+          (process.env.NEXT_PUBLIC_APP_URL || '').includes('localhost'),
+      }
+    );
+
     const commitment = createSaltedCommitment({
       agreementSlug: agreement.slug,
       engagementId: agreement.engagementId,
@@ -2188,7 +2255,7 @@ export class AgreementService {
       deliverableCount: params.deliverableCount,
       deliveryUrlDigest: crypto
         .createHash('sha256')
-        .update(params.deliveryUrl.trim(), 'utf8')
+        .update(validatedDeliveryUrl, 'utf8')
         .digest('hex'),
       summaryDigest: crypto
         .createHash('sha256')
@@ -2221,7 +2288,7 @@ export class AgreementService {
         milestoneIndex: targetIndex,
         verificationMethod: 'deliverable_sha256',
         summary: params.summary.trim(),
-        deliveryUrl: params.deliveryUrl.trim() || null,
+        deliveryUrl: validatedDeliveryUrl,
         deliverableCount: params.deliverableCount,
         canonicalPayload: commitment.canonicalPayload,
         salt: commitment.salt,
@@ -2774,10 +2841,19 @@ export class AgreementService {
         .where(eq(escrowTransactions.txHash, candidateHash))
         .limit(1);
       if (alreadyRecorded) {
-        return this.getAgreementPublicView(params.slug, {
+        const dupViewToken = createParticipantViewToken({
+          slug: params.slug,
+          actorAddress: params.actorAddress,
+        });
+        const dupView = await this.getAgreementPublicView(params.slug, {
           viewerAddress: params.actorAddress,
+          participantViewToken: dupViewToken,
           verifiedWalletProof: true,
         });
+        return {
+          ...dupView,
+          participantViewToken: dupViewToken,
+        };
       }
     }
 
@@ -2843,10 +2919,19 @@ export class AgreementService {
           .onConflictDoNothing();
       });
 
-      return this.getAgreementPublicView(params.slug, {
+      const deployViewToken = createParticipantViewToken({
+        slug: params.slug,
+        actorAddress: params.actorAddress,
+      });
+      const deployView = await this.getAgreementPublicView(params.slug, {
         viewerAddress: params.actorAddress,
+        participantViewToken: deployViewToken,
         verifiedWalletProof: true,
       });
+      return {
+        ...deployView,
+        participantViewToken: deployViewToken,
+      };
     }
 
     if (!agreement.escrowContractId) {
@@ -3306,10 +3391,92 @@ export class AgreementService {
       await grantEgressVouchersOnSettlement(cAddr, 2).catch(() => {});
     }
 
-    return this.getAgreementPublicView(params.slug, {
+    const participantViewToken = createParticipantViewToken({
+      slug: params.slug,
+      actorAddress: params.actorAddress,
+    });
+    const view = await this.getAgreementPublicView(params.slug, {
       viewerAddress: params.actorAddress,
+      participantViewToken,
       verifiedWalletProof: true,
     });
+    return {
+      ...view,
+      participantViewToken,
+    };
+  }
+
+  buildDeliverableAccessChallenge(params: {
+    slug: string;
+    actorAddress: string;
+  }) {
+    return this.buildOffChainMutationChallenge(params);
+  }
+
+  async revealPrivateDeliverableWithChallenge(params: {
+    slug: string;
+    actorAddress: string;
+    signedChallengeXdr?: string | null;
+    webAuthnProof?: WebAuthnOffChainProof | null;
+    pendingDeployPayload?: PendingSmartAccountDeployPayload | null;
+    challengeIssuedAt?: number;
+    challengeMac?: string;
+    expectedOrigin?: string | null;
+    expectedRpId?: string | null;
+  }) {
+    const [agreement] = await db
+      .select()
+      .from(agreements)
+      .where(eq(agreements.slug, params.slug))
+      .limit(1);
+
+    if (!agreement) {
+      throw new DomainRuleError('AGREEMENT_NOT_FOUND', 'Acuerdo no encontrado.', 404);
+    }
+
+    const cleanActor = params.actorAddress.trim();
+    const effectiveResolver =
+      agreement.arbiterAddress || agreement.escrowResolverAddress || null;
+    const isParticipant =
+      cleanActor !== PENDING_CLIENT_PLACEHOLDER &&
+      (cleanActor === agreement.clientAddress ||
+        cleanActor === agreement.providerAddress ||
+        (Boolean(effectiveResolver) && cleanActor === effectiveResolver));
+
+    if (!isParticipant) {
+      throw new DomainRuleError(
+        'UNAUTHORIZED_DELIVERABLE_VIEWER',
+        'Solo las partes autorizadas del acuerdo (contratante, prestador o árbitro designado) pueden acceder a enlaces privados de entrega.',
+        403
+      );
+    }
+
+    await this.verifyOffChainMutationProof({
+      slug: agreement.slug,
+      actorAddress: cleanActor,
+      signedChallengeXdr: params.signedChallengeXdr,
+      webAuthnProof: params.webAuthnProof,
+      pendingDeployPayload: params.pendingDeployPayload ?? null,
+      challengeIssuedAt: params.challengeIssuedAt,
+      challengeMac: params.challengeMac,
+      expectedOrigin: params.expectedOrigin,
+      expectedRpId: params.expectedRpId,
+    });
+
+    const participantViewToken = createParticipantViewToken({
+      slug: agreement.slug,
+      actorAddress: cleanActor,
+    });
+    const view = await this.getAgreementPublicView(agreement.slug, {
+      viewerAddress: cleanActor,
+      participantViewToken,
+      verifiedWalletProof: true,
+    });
+
+    return {
+      ...view,
+      participantViewToken,
+    };
   }
 
   buildOffChainMutationChallenge(params: {
