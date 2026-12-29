@@ -11,6 +11,7 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Code2,
   Copy,
   Download,
   ExternalLink,
@@ -61,6 +62,7 @@ import {
   type RecoverableErrorInput,
   useTramaI18n,
 } from '@/lib/i18n';
+import { useAccessibleModal } from './use-accessible-modal';
 import { isWalletModalCancelled, useWallet } from './wallet-provider';
 
 interface ExtensionRequestView {
@@ -285,7 +287,15 @@ function shortHash(value: string, start = 6, end = 6): string {
 
 export function AgreementWorkspace({ slug }: { slug: string }) {
   const router = useRouter();
-  const { locale, currency, activeQuote, formatRef, t } = useTramaI18n();
+  const {
+    locale,
+    currency,
+    isAdvancedView,
+    setViewMode,
+    activeQuote,
+    formatRef,
+    t,
+  } = useTramaI18n();
   const {
     session,
     readiness,
@@ -331,6 +341,16 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
   const [successMsg, setSuccessMsg] = useState<string | null>(null);
   const [copiedLink, setCopiedLink] = useState(false);
   const [certificateOpen, setCertificateOpen] = useState(false);
+  const closeCertificateModal = useCallback(() => setCertificateOpen(false), []);
+  const cancelPreSignModal = useCallback(() => settlePreSign(false), []);
+  const certificateModalRef = useAccessibleModal<HTMLDivElement>({
+    isOpen: certificateOpen,
+    onClose: closeCertificateModal,
+  });
+  const preSignModalRef = useAccessibleModal<HTMLDivElement>({
+    isOpen: Boolean(preSign),
+    onClose: cancelPreSignModal,
+  });
   const operationInFlightRef = React.useRef(false);
   const lastRetryActionRef = React.useRef<(() => Promise<void>) | null>(null);
 
@@ -1475,7 +1495,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
         )}
         <Link
           href="/"
-          className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#059669]"
+          className="mt-4 inline-flex items-center gap-1.5 text-xs font-semibold text-[#047857]"
         >
           <ArrowLeft className="h-4 w-4" />{' '}
           {t('Volver al inicio', 'Back to home')}
@@ -1599,7 +1619,9 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
   const stageLabels = [
     t('1. Acuerdo', '1. Brief'),
     t('2. Aceptación', '2. Acceptance'),
-    t('3. Custodia', '3. Protected Escrow'),
+    isAdvancedView
+      ? t('3. Custodia', '3. Protected Escrow')
+      : t('3. Dinero protegido', '3. Protected money'),
     t(
       `4. Hitos (${completedMilestonesCount}/${totalMilestonesCount})`,
       `4. Milestones (${completedMilestonesCount}/${totalMilestonesCount})`
@@ -1649,9 +1671,14 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
           aria-labelledby="settlement-certificate-title"
           data-testid="settlement-certificate-modal"
           data-print-certificate-modal="true"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeCertificateModal();
+          }}
           className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-[#0F172A]/65 p-3 sm:p-6"
         >
           <div
+            ref={certificateModalRef}
+            tabIndex={-1}
             data-print-certificate-sheet="true"
             className="my-auto w-full max-w-3xl rounded-2xl border border-[#CBD5E1] bg-white p-5 shadow-2xl sm:p-7"
           >
@@ -1715,7 +1742,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                   type="button"
                   onClick={handlePrintCertificatePdf}
                   data-testid="certificate-print-pdf-btn"
-                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#059669] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#047857]"
+                  className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#047857] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#065F46]"
                 >
                   <Printer className="h-3.5 w-3.5 shrink-0" />
                   {t('Imprimir / Guardar PDF', 'Print / Save PDF')}
@@ -1731,7 +1758,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                 </button>
                 <button
                   type="button"
-                  onClick={() => setCertificateOpen(false)}
+                  onClick={closeCertificateModal}
                   data-testid="certificate-close-btn"
                   className="inline-flex min-h-[38px] items-center rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-semibold text-[#475569] hover:bg-[#F8FAF9]"
                 >
@@ -1752,10 +1779,10 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                 </p>
               </div>
               <div>
-                <p className="text-[11px] font-semibold text-[#059669]">
+                <p className="text-[11px] font-semibold text-[#047857]">
                   {t('Neto al prestador', 'Net to provider')}
                 </p>
-                <p className="tabular-nums mt-0.5 text-base font-bold text-[#059669]">
+                <p className="tabular-nums mt-0.5 text-base font-bold text-[#047857]">
                   {
                     verifiableCertificate.financialSummary
                       .providerNetReceivedUsdc
@@ -1911,7 +1938,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                         {cm.verificationType === 'checkin_pin_qr'
                           ? 'PIN / QR'
                           : 'SHA-256'}{' '}
-                        · <span className="uppercase text-[#059669]">{cm.status}</span>
+                        · <span className="uppercase text-[#047857]">{cm.status}</span>
                       </p>
                       {cm.evidenceCommitmentHash && (
                         <p className="mt-0.5 break-all font-mono text-[10px] text-[#64748B]">
@@ -1923,7 +1950,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                       <p className="font-bold text-[#0F172A]">
                         {cm.grossAmountUsdc} USDC
                       </p>
-                      <p className="text-[#059669]">
+                      <p className="text-[#047857]">
                         {t('Prestador:', 'Provider:')} {cm.providerNetUsdc} USDC
                         {Number(cm.clientRefundNetUsdc) > 0
                           ? ` · ${t('Cliente:', 'Client:')} ${cm.clientRefundNetUsdc} USDC`
@@ -1967,7 +1994,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                         href={rc.stellarExpertTxUrl}
                         target="_blank"
                         rel="noreferrer"
-                        className="inline-flex items-center gap-1 font-semibold text-[#059669] hover:underline"
+                        className="inline-flex items-center gap-1 font-semibold text-[#047857] hover:underline"
                       >
                         Stellar Expert <ExternalLink className="h-3 w-3" />
                       </a>
@@ -2014,10 +2041,17 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
           aria-modal="true"
           aria-labelledby="presign-title"
           data-testid="presign-summary-modal"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) settlePreSign(false);
+          }}
           className="fixed inset-0 z-50 flex items-end justify-center bg-[#0F172A]/60 p-3 sm:items-center sm:p-4"
         >
-          <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-xl">
-            <p className="text-[11px] font-bold uppercase tracking-wider text-[#059669]">
+          <div
+            ref={preSignModalRef}
+            tabIndex={-1}
+            className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-xl"
+          >
+            <p className="text-[11px] font-bold uppercase tracking-wider text-[#047857]">
               {t('Resumen antes de autorizar', 'Summary before authorizing')}
             </p>
             <h2
@@ -2055,7 +2089,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                           'Net to provider (after 0.3% TW · 0% TRAMA)'
                         )}
                   </dt>
-                  <dd className="tabular-nums font-semibold text-[#059669]">
+                  <dd className="tabular-nums font-semibold text-[#047857]">
                     {preSign.netReceiverUsdc} USDC
                   </dd>
                 </div>
@@ -2074,7 +2108,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                     </span>
                     <span className="tabular-nums font-semibold">
                       {preSign.disputeResolutionDetails.clientGrossUsdc} →{' '}
-                      <strong className="text-[#059669]">
+                      <strong className="text-[#047857]">
                         {preSign.disputeResolutionDetails.clientNetUsdc} USDC
                       </strong>
                     </span>
@@ -2085,7 +2119,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                     </span>
                     <span className="tabular-nums font-semibold">
                       {preSign.disputeResolutionDetails.providerGrossUsdc} →{' '}
-                      <strong className="text-[#059669]">
+                      <strong className="text-[#047857]">
                         {preSign.disputeResolutionDetails.providerNetUsdc} USDC
                       </strong>
                     </span>
@@ -2113,33 +2147,56 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
               )}
 
               <div className="flex justify-between gap-3">
-                <dt className="text-[#64748B]">{t('Firmante', 'Signer')}</dt>
+                <dt className="text-[#475569]">{t('Firmante', 'Signer')}</dt>
                 <dd className="text-right font-medium text-[#0F172A]">
                   {preSign.signerKind}
-                  <span className="block font-mono text-[10px] text-[#64748B]">
-                    {shortHash(preSign.signerAddress, 8, 6)}
-                  </span>
+                  {isAdvancedView && (
+                    <span className="block font-mono text-[10px] text-[#475569]">
+                      {shortHash(preSign.signerAddress, 8, 6)}
+                    </span>
+                  )}
                 </dd>
               </div>
               <div className="flex justify-between gap-3">
-                <dt className="text-[#64748B]">{t('Contrato', 'Contract')}</dt>
-                <dd className="break-all text-right font-mono text-[10px] text-[#0F172A]">
-                  {shortHash(preSign.contractId, 8, 6)}
-                </dd>
-              </div>
-              <div className="flex justify-between gap-3">
-                <dt className="text-[#64748B]">{t('Vía', 'Route')}</dt>
-                <dd className="text-right text-[#0F172A]">{preSign.route}</dd>
-              </div>
-              <div className="flex justify-between gap-3">
-                <dt className="text-[#64748B]">
+                <dt className="text-[#475569]">
                   {t('Comisión de red', 'Network fee')}
                 </dt>
-                <dd className="text-right font-semibold text-[#059669]">
+                <dd className="text-right font-semibold text-[#047857]">
                   {preSign.networkFee}
                 </dd>
               </div>
             </dl>
+
+            <details
+              data-testid="presign-technical-details"
+              open={isAdvancedView}
+              className="mt-2.5 rounded-lg border border-[#E2E8F0] bg-[#F8FAF9] px-3 py-2 text-[11px] text-[#475569]"
+            >
+              <summary className="cursor-pointer font-semibold text-[#334155]">
+                {t(
+                  'Detalles técnicos del contrato',
+                  'Technical contract details'
+                )}
+              </summary>
+              <div className="mt-1.5 space-y-1">
+                <div className="flex justify-between gap-2">
+                  <span>{t('Cuenta firmante:', 'Signer account:')}</span>
+                  <span className="font-mono text-[10px] text-[#0F172A]">
+                    {shortHash(preSign.signerAddress, 8, 6)}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span>{t('Contrato:', 'Contract:')}</span>
+                  <span className="font-mono text-[10px] text-[#0F172A]">
+                    {shortHash(preSign.contractId, 8, 6)}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-2">
+                  <span>{t('Vía:', 'Route:')}</span>
+                  <span className="text-right text-[#0F172A]">{preSign.route}</span>
+                </div>
+              </div>
+            </details>
 
             {(preSign.operationType === 'milestone_approve_and_release' ||
               preSign.operationType === 'milestone_release') && (
@@ -2185,7 +2242,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                 type="button"
                 onClick={() => settlePreSign(true)}
                 data-testid="presign-confirm-btn"
-                className="min-h-[44px] flex-1 rounded-lg bg-[#059669] px-4 text-xs font-semibold text-white hover:bg-[#047857]"
+                className="min-h-[44px] flex-1 rounded-lg bg-[#047857] px-4 text-xs font-semibold text-white hover:bg-[#065F46]"
               >
                 {t('Autorizar', 'Authorize')}
               </button>
@@ -2203,7 +2260,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
           <div className="flex flex-col justify-between gap-3 lg:flex-row lg:items-center">
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
-                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#D97706] px-2.5 py-0.5 text-[11px] font-bold text-white">
+                <span className="inline-flex items-center gap-1.5 rounded-full bg-[#B45309] px-2.5 py-0.5 text-[11px] font-bold text-white">
                   <Play className="h-3 w-3 shrink-0" />
                   {t(
                     'DEMO GUIADA · STELLAR TESTNET · SIN DINERO REAL',
@@ -2217,7 +2274,9 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                       ? t('Contratante', 'Client')
                       : activeGuidedDemo.activeRole === 'provider'
                         ? t('Prestador', 'Provider')
-                        : t('Árbitro (dispute_resolver)', 'Arbitrator (dispute_resolver)')}
+                        : isAdvancedView
+                          ? t('Árbitro (dispute_resolver)', 'Arbitrator (dispute_resolver)')
+                          : t('Árbitro', 'Arbitrator')}
                   </strong>
                 </span>
               </div>
@@ -2321,13 +2380,14 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                       key={r.id}
                       type="button"
                       disabled={isDisabled}
+                      aria-pressed={isActive}
                       onClick={() => void handleGuidedDemoSwitchRole(r.id)}
                       data-testid={`guided-demo-role-${r.id}`}
                       className={`inline-flex min-h-[38px] items-center gap-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold transition sm:px-3 ${
                         isActive
                           ? 'bg-[#0F172A] text-white shadow-xs'
                           : isRecommended
-                            ? 'bg-[#059669] text-white shadow-xs hover:bg-[#047857]'
+                            ? 'bg-[#047857] text-white shadow-xs hover:bg-[#065F46]'
                             : 'text-[#475569] hover:bg-[#F8FAF9] disabled:opacity-40'
                       }`}
                     >
@@ -2367,7 +2427,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
 
         <div className="flex flex-wrap items-center gap-2">
           {isReadOnlyDemo && (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1 text-xs font-semibold text-[#059669]">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1 text-xs font-semibold text-[#047857]">
               <Eye className="h-3.5 w-3.5 shrink-0" />
               {t('Demo pública · Solo lectura', 'Public demo · Read-only')}
             </span>
@@ -2378,7 +2438,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
             </span>
           )}
           {isProvider && (
-            <span className="rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1 text-xs font-semibold text-[#059669]">
+            <span className="rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1 text-xs font-semibold text-[#047857]">
               {t('Tu rol: Prestador', 'Your role: Provider')}
             </span>
           )}
@@ -2393,9 +2453,9 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
               type="button"
               onClick={() => setCertificateOpen(true)}
               data-testid="open-settlement-certificate-btn"
-              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1.5 text-xs font-semibold text-[#047857] transition hover:border-[#059669] hover:bg-[#D1FAE5]"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1.5 text-xs font-semibold text-[#047857] transition hover:border-[#047857] hover:bg-[#D1FAE5]"
             >
-              <FileCheck2 className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
+              <FileCheck2 className="h-3.5 w-3.5 shrink-0 text-[#047857]" />
               {t(
                 'Comprobante digital (PDF / JSON)',
                 'Digital certificate (PDF / JSON)'
@@ -2411,12 +2471,12 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
             >
               {copiedLink ? (
                 <>
-                  <Check className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
+                  <Check className="h-3.5 w-3.5 shrink-0 text-[#047857]" />
                   {t('Enlace copiado', 'Link copied')}
                 </>
               ) : (
                 <>
-                  <Copy className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
+                  <Copy className="h-3.5 w-3.5 shrink-0 text-[#047857]" />
                   {t('Copiar invitación', 'Copy invitation link')}
                 </>
               )}
@@ -2464,7 +2524,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
               {slug !== 'feria-diseno-barrio-italia-1a0314' && (
                 <Link
                   href="/acuerdos/feria-diseno-barrio-italia-1a0314"
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#A7F3D0] bg-white px-3 py-1.5 text-xs font-semibold text-[#047857] hover:border-[#059669]"
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#A7F3D0] bg-white px-3 py-1.5 text-xs font-semibold text-[#047857] hover:border-[#047857]"
                 >
                   {t('Caso en custodia (0.65 USDC)', 'Active escrow case (0.65 USDC)')}
                 </Link>
@@ -2472,14 +2532,14 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
               {slug !== 'encuentro-escenico-gam-a1f8de' && (
                 <Link
                   href="/acuerdos/encuentro-escenico-gam-a1f8de"
-                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#A7F3D0] bg-white px-3 py-1.5 text-xs font-semibold text-[#047857] hover:border-[#059669]"
+                  className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#A7F3D0] bg-white px-3 py-1.5 text-xs font-semibold text-[#047857] hover:border-[#047857]"
                 >
                   {t('Caso 100% liquidado', '100% settled case')}
                 </Link>
               )}
               <Link
                 href="/#guided-demo"
-                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#059669] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#047857]"
+                className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#047857] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#065F46]"
               >
                 {t('Probar Demo Guiada interactiva', 'Try interactive Guided Demo')}
               </Link>
@@ -2504,12 +2564,13 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
             return (
               <li
                 key={label}
+                aria-current={isCurrent ? 'step' : undefined}
                 className={`rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold ${
                   isDone
                     ? 'border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]'
                     : isCurrent
-                      ? 'border-[#059669] bg-[#059669] text-white'
-                      : 'border-[#E2E8F0] bg-[#F8FAF9] text-[#64748B]'
+                      ? 'border-[#047857] bg-[#047857] text-white'
+                      : 'border-[#E2E8F0] bg-[#F8FAF9] text-[#475569]'
                 }`}
               >
                 {isDone ? `✓ ${label}` : label}
@@ -2527,14 +2588,14 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                   {t('Propuesta cancelada sin fondos bloqueados', 'Cancelled before funding')}
                 </span>
               ) : agreement.status === 'disputed' ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-3 py-1 text-xs font-semibold text-[#D97706]">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-3 py-1 text-xs font-semibold text-[#92400E]">
                   <Scale className="h-3.5 w-3.5 shrink-0" />
                   {t('En disputa · Pendiente de árbitro', 'Disputed · Awaiting arbiter')}
                 </span>
               ) : agreement.status === 'dispute_resolved' ? (
                 <span
                   data-testid="dispute-resolved-status-pill"
-                  className="inline-flex items-center gap-1.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1 text-xs font-semibold text-[#059669]"
+                  className="inline-flex items-center gap-1.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1 text-xs font-semibold text-[#047857]"
                 >
                   <Scale className="h-3.5 w-3.5 shrink-0" />
                   {settlementSummary.isFullySettled
@@ -2548,17 +2609,19 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                       )}
                 </span>
               ) : Number(guidance.inCustodyUsdc) > 0 ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1 text-xs font-semibold text-[#059669]">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1 text-xs font-semibold text-[#047857]">
                   <Lock className="h-3.5 w-3.5 shrink-0" />
-                  {t('Fondos Protegidos en Custodia', 'Funds Protected in Escrow')}
+                  {isAdvancedView
+                    ? t('Fondos Protegidos en Custodia', 'Funds Protected in Escrow')
+                    : t('Dinero protegido', 'Protected money')}
                 </span>
               ) : agreement.status === 'completed' ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1 text-xs font-semibold text-[#059669]">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1 text-xs font-semibold text-[#047857]">
                   <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
                   {t('Acuerdo Liquidado 100%', '100% Settled Agreement')}
                 </span>
               ) : (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-3 py-1 text-xs font-semibold text-[#D97706]">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-3 py-1 text-xs font-semibold text-[#92400E]">
                   {agreement.status === 'awaiting_acceptance'
                     ? isProviderInitiated
                       ? t(
@@ -2619,9 +2682,9 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
             {totalRefFormatted && (
               <p
                 data-testid="total-reference-currency"
-                className="tabular-nums mt-0.5 text-xs font-medium text-[#64748B]"
+                className="tabular-nums mt-0.5 text-xs font-medium text-[#475569]"
               >
-                {totalRefFormatted} (Reflector)
+                {isAdvancedView ? `${totalRefFormatted} (Reflector)` : totalRefFormatted}
               </p>
             )}
           </div>
@@ -2636,7 +2699,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
               title={t('Liberado', 'Released')}
             />
             <div
-              className="bg-[#059669] transition-all"
+              className="bg-[#047857] transition-all"
               style={{ width: `${custodyPct}%` }}
               title={t('Protegido en custodia', 'Protected in escrow')}
             />
@@ -2644,12 +2707,14 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
 
           <div className="mt-4 grid grid-cols-2 gap-2.5 rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] p-3 sm:grid-cols-4 sm:gap-3 sm:p-3.5">
             <div>
-              <p className="text-[11px] font-semibold text-[#059669]">
-                {t('Protegido en custodia', 'Protected in escrow')}
+              <p className="text-[11px] font-semibold text-[#047857]">
+                {isAdvancedView
+                  ? t('Protegido en custodia', 'Protected in escrow')
+                  : t('Dinero protegido', 'Protected money')}
               </p>
               <p
                 data-testid="in-custody-usdc"
-                className="tabular-nums mt-0.5 text-sm font-bold text-[#059669] sm:text-lg"
+                className="tabular-nums mt-0.5 text-sm font-bold text-[#047857] sm:text-lg"
               >
                 {guidance.inCustodyUsdc} USDC
               </p>
@@ -2672,7 +2737,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                   className="tabular-nums mt-0.5 text-[10px] font-medium text-[#475569]"
                 >
                   {t('Prestador neto:', 'Provider net:')}{' '}
-                  <strong className="text-[#059669]">
+                  <strong className="text-[#047857]">
                     {settlementSummary.providerNetTotalUsdc}
                   </strong>{' '}
                   · {t('Cliente:', 'Client:')}{' '}
@@ -2681,7 +2746,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                 </p>
               ) : (
                 Number(settlementSummary.providerNetTotalUsdc) > 0 && (
-                  <p className="tabular-nums mt-0.5 text-[10px] font-medium text-[#059669]">
+                  <p className="tabular-nums mt-0.5 text-[10px] font-medium text-[#047857]">
                     {t('Neto recibido:', 'Net received:')}{' '}
                     {settlementSummary.providerNetTotalUsdc} USDC
                   </p>
@@ -2730,10 +2795,10 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
               className={`text-xs font-bold uppercase tracking-wider ${
                 agreement.status === 'completed' ||
                 agreement.status === 'dispute_resolved'
-                  ? 'text-[#059669]'
+                  ? 'text-[#047857]'
                   : agreement.status === 'cancelled'
-                    ? 'text-[#64748B]'
-                    : 'text-[#D97706]'
+                    ? 'text-[#475569]'
+                    : 'text-[#92400E]'
               }`}
             >
               {t('Siguiente acción', 'Next action')} ·{' '}
@@ -2798,7 +2863,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                       data-testid="error-retry-btn"
                       disabled={Boolean(actionBusy)}
                       onClick={() => void handleRetryLastAction()}
-                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#059669] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#047857] disabled:opacity-60"
+                      className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#047857] px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-[#065F46] disabled:opacity-60"
                     >
                       <RefreshCw
                         className={`h-3.5 w-3.5 shrink-0 ${
@@ -2825,7 +2890,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                         )
                       )
                     }
-                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#059669] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#047857] disabled:opacity-60"
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg bg-[#047857] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#065F46] disabled:opacity-60"
                   >
                     <Sparkles className="h-3.5 w-3.5 shrink-0" />
                     {t(
@@ -2879,16 +2944,24 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
         </div>
       )}
 
-      {/* Navigation Tabs */}
-      <div className="flex flex-wrap gap-2 border-b border-[#E2E8F0]">
+      {/* Accessible Navigation Tabs (`D3` WCAG ARIA Tablist) */}
+      <div
+        role="tablist"
+        aria-label={t('Secciones del acuerdo', 'Agreement sections')}
+        className="flex flex-wrap gap-2 border-b border-[#E2E8F0]"
+      >
         <button
+          id="tab-btn-seguimiento"
+          role="tab"
           type="button"
+          aria-selected={activeTab === 'seguimiento'}
+          aria-controls="tabpanel-seguimiento"
           onClick={() => setActiveTab('seguimiento')}
           data-testid="tab-seguimiento"
           className={`min-h-[44px] border-b-2 px-3 py-2.5 text-xs font-semibold transition sm:px-4 ${
             activeTab === 'seguimiento'
-              ? 'border-[#059669] text-[#059669]'
-              : 'border-transparent text-[#64748B] hover:text-[#0F172A]'
+              ? 'border-[#047857] text-[#047857]'
+              : 'border-transparent text-[#475569] hover:text-[#0F172A]'
           }`}
         >
           {t(
@@ -2897,24 +2970,38 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
           )}
         </button>
         <button
+          id="tab-btn-comprobantes"
+          role="tab"
           type="button"
+          aria-selected={activeTab === 'comprobantes'}
+          aria-controls="tabpanel-comprobantes"
           onClick={() => setActiveTab('comprobantes')}
           data-testid="tab-comprobantes"
           className={`min-h-[44px] border-b-2 px-3 py-2.5 text-xs font-semibold transition sm:px-4 ${
             activeTab === 'comprobantes'
-              ? 'border-[#059669] text-[#059669]'
-              : 'border-transparent text-[#64748B] hover:text-[#0F172A]'
+              ? 'border-[#047857] text-[#047857]'
+              : 'border-transparent text-[#475569] hover:text-[#0F172A]'
           }`}
         >
-          {t(
-            `Comprobantes y transacciones (${transactions.length})`,
-            `Receipts & transactions (${transactions.length})`
-          )}
+          {isAdvancedView
+            ? t(
+                `Comprobantes y transacciones (${transactions.length})`,
+                `Receipts & transactions (${transactions.length})`
+              )
+            : t(
+                `Comprobantes (${transactions.length})`,
+                `Receipts (${transactions.length})`
+              )}
         </button>
       </div>
 
       {activeTab === 'seguimiento' ? (
-        <div className="grid gap-6 lg:grid-cols-12">
+        <div
+          id="tabpanel-seguimiento"
+          role="tabpanel"
+          aria-labelledby="tab-btn-seguimiento"
+          className="grid gap-6 lg:grid-cols-12"
+        >
           {/* Left 8 Cols: Primary Flow & Milestones */}
           <div className="min-w-0 space-y-5 lg:col-span-8">
             {/* Testnet Quick Readiness Helper (Active open agreements only; Client & Provider only; Arbitrator never holds USDC) */}
@@ -2923,7 +3010,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
               readiness &&
               !readiness.hasUsdcTrustline && (
               <div className="rounded-2xl border border-[#FDE68A] bg-[#FFFBEB] p-5">
-                <p className="text-xs font-bold text-[#D97706]">
+                <p className="text-xs font-bold text-[#92400E]">
                   {t(
                     'Preparación requerida en Stellar Testnet',
                     'Stellar Testnet account setup needed'
@@ -2951,7 +3038,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                     )
                   }
                   data-testid="inline-prepare-testnet-btn"
-                  className="mt-3 inline-flex min-h-[42px] items-center gap-1.5 rounded-lg bg-[#059669] px-4 py-2 text-xs font-semibold text-white hover:bg-[#047857] disabled:opacity-60"
+                  className="mt-3 inline-flex min-h-[42px] items-center gap-1.5 rounded-lg bg-[#047857] px-4 py-2 text-xs font-semibold text-white hover:bg-[#065F46] disabled:opacity-60"
                 >
                   <Sparkles className="h-3.5 w-3.5 shrink-0" />
                   {isClient
@@ -2970,7 +3057,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
             {/* Counterparty Acceptance Card (Bidirectional) */}
             {!isReadOnlyDemo && agreement.status === 'awaiting_acceptance' && (
               <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 sm:p-6">
-                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#059669]">
+                <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#047857]">
                   <UserCheck className="h-4 w-4 shrink-0" />
                   {isProviderInitiated
                     ? t(
@@ -3010,7 +3097,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                     disabled={Boolean(actionBusy)}
                     onClick={() => void handleAcceptAgreement()}
                     data-testid="accept-agreement-btn"
-                    className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[#059669] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#047857] disabled:opacity-60 sm:w-auto"
+                    className="mt-4 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[#047857] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#065F46] disabled:opacity-60 sm:w-auto"
                   >
                     {!session && <Fingerprint className="h-4 w-4 shrink-0" />}
                     {isProviderInitiated
@@ -3056,7 +3143,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
             {!isReadOnlyDemo &&
               agreement.status === 'accepted_awaiting_funding' && (
                 <div className="rounded-2xl border border-[#A7F3D0] bg-white p-5 sm:p-6">
-                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#059669]">
+                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#047857]">
                     <ShieldCheck className="h-4 w-4 shrink-0" />
                     {t(
                       'Activar custodia protegida en Stellar Testnet',
@@ -3080,31 +3167,36 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                     className="mt-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] p-3 text-xs text-[#475569]"
                   >
                     <p className="flex items-center gap-1.5 font-semibold text-[#0F172A]">
-                      <Scale className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
+                      <Scale className="h-3.5 w-3.5 shrink-0 text-[#047857]" />
                       {t(
-                        'Reglas de custodia y resolución de disputas antes de depositar:',
-                        'Escrow & dispute resolution rules before funding:'
+                        'Reglas de protección y desacuerdos antes de depositar:',
+                        'Protection & dispute rules before funding:'
                       )}
                     </p>
                     <ul className="mt-1.5 list-disc space-y-1 pl-4 text-[11px] leading-relaxed">
                       <li>
-                        {t(
-                          `Responsable de resolver disputas (dispute_resolver): ${
-                            effectiveArbiterAddress
-                              ? shortHash(effectiveArbiterAddress, 8, 6)
-                              : 'Mediador oficial Testnet asignado al desplegar'
-                          }. Solo puede intervenir si contratante o prestador abren una disputa formal.`,
-                          `Designated dispute_resolver: ${
-                            effectiveArbiterAddress
-                              ? shortHash(effectiveArbiterAddress, 8, 6)
-                              : 'Official Testnet mediator assigned at deploy'
-                          }. Can act strictly if client or provider opens a formal dispute.`
-                        )}
+                        {isAdvancedView
+                          ? t(
+                              `Responsable de resolver disputas (dispute_resolver): ${
+                                effectiveArbiterAddress
+                                  ? shortHash(effectiveArbiterAddress, 8, 6)
+                                  : 'Mediador oficial Testnet asignado al desplegar'
+                              }. Solo puede intervenir si contratante o prestador abren una disputa formal.`,
+                              `Designated dispute_resolver: ${
+                                effectiveArbiterAddress
+                                  ? shortHash(effectiveArbiterAddress, 8, 6)
+                                  : 'Official Testnet mediator assigned at deploy'
+                              }. Can act strictly if client or provider opens a formal dispute.`
+                            )
+                          : t(
+                              'Si hubiera un desacuerdo antes de liberar un pago, únicamente la persona mediadora designada podrá evaluar el caso y repartir o devolver el dinero protegido.',
+                              'If a disagreement occurs before releasing a payout, only the designated mediator can review the case and split or refund the protected money.'
+                            )}
                       </li>
                       <li>
                         {t(
-                          'Limitación contractual: el vencimiento de una fecha no devuelve fondos automáticamente, y si el árbitro externo no estuviera disponible TRAMA no posee custodia ni puertas traseras para mover fondos.',
-                          'Contractual rule: past due dates never auto-refund funds, and if an external arbiter becomes unavailable TRAMA holds zero custody or backdoors to move locked funds.'
+                          'El vencimiento de una fecha no devuelve fondos automáticamente, y TRAMA jamás tiene custodia ni acceso unilateral para mover tu dinero.',
+                          'A past due date never auto-refunds funds, and TRAMA holds zero custody or unilateral access to move your money.'
                         )}
                       </li>
                     </ul>
@@ -3118,24 +3210,29 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                         onClick={() =>
                           void executeSignedSorobanFlow(
                             t(
-                              'Desplegando custodia Trustless Work V2 y preparando depósito...',
-                              'Deploying official Trustless Work V2 escrow and preparing deposit...'
+                              'Preparando depósito protegido...',
+                              'Preparing protected deposit...'
                             ),
                             t(
-                              `Custodia activada y fondeada con ${agreement.totalAmountUsdc} USDC en Stellar Testnet.`,
-                              `Escrow deployed and funded with ${agreement.totalAmountUsdc} USDC on Stellar Testnet.`
+                              `Dinero protegido activado con ${agreement.totalAmountUsdc} USDC.`,
+                              `Protected money funded with ${agreement.totalAmountUsdc} USDC.`
                             ),
                             { action: 'fund_escrow' }
                           )
                         }
                         data-testid="fund-escrow-btn"
-                        className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#059669] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#047857] disabled:opacity-60"
+                        className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-lg bg-[#047857] px-5 py-2.5 text-sm font-semibold text-white transition hover:bg-[#065F46] disabled:opacity-60"
                       >
                         <Lock className="h-4 w-4 shrink-0" />
-                        {t(
-                          `Depositar ${agreement.totalAmountUsdc} USDC en custodia`,
-                          `Deposit ${agreement.totalAmountUsdc} USDC into escrow`
-                        )}
+                        {isAdvancedView
+                          ? t(
+                              `Depositar ${agreement.totalAmountUsdc} USDC en custodia`,
+                              `Deposit ${agreement.totalAmountUsdc} USDC into escrow`
+                            )
+                          : t(
+                              `Depositar ${agreement.totalAmountUsdc} USDC protegidos`,
+                              `Deposit ${agreement.totalAmountUsdc} protected USDC`
+                            )}
                       </button>
 
                       {readiness &&
@@ -3157,7 +3254,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                               )
                             }
                             data-testid="topup-testnet-usdc-btn"
-                            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-4 py-2 text-xs font-semibold text-[#059669] hover:bg-[#D1FAE5]"
+                            className="inline-flex min-h-[44px] items-center gap-1.5 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-4 py-2 text-xs font-semibold text-[#047857] hover:bg-[#D1FAE5]"
                           >
                             <Sparkles className="h-3.5 w-3.5 shrink-0" />
                             {t(
@@ -3168,7 +3265,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                         )}
                     </div>
                   ) : (
-                    <p className="mt-3 text-xs font-semibold text-[#D97706]">
+                    <p className="mt-3 text-xs font-semibold text-[#92400E]">
                       {t(
                         `Esperando a que ${agreement.clientLabel} deposite los fondos en custodia.`,
                         `Waiting for ${agreement.clientLabel} to deposit funds into escrow.`
@@ -3232,7 +3329,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                   data-testid="organizer-reveal-credentials-card"
                   className="rounded-2xl border border-[#A7F3D0] bg-white p-5 sm:p-6"
                 >
-                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#059669]">
+                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#047857]">
                     <KeyRound className="h-4 w-4 shrink-0" />
                     {t(
                       'Credencial de Check-in protegida para el Contratante',
@@ -3250,7 +3347,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                     disabled={Boolean(actionBusy)}
                     onClick={() => void handleRevealOrganizerCredentials()}
                     data-testid="reveal-checkin-credentials-btn"
-                    className="mt-4 inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#059669] px-4 py-2 text-xs font-semibold text-white hover:bg-[#047857] disabled:opacity-60"
+                    className="mt-4 inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#047857] px-4 py-2 text-xs font-semibold text-white hover:bg-[#065F46] disabled:opacity-60"
                   >
                     <QrCode className="h-4 w-4 shrink-0" />
                     {t(
@@ -3267,7 +3364,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                   data-testid="organizer-checkin-credentials"
                   className="rounded-2xl border border-[#E2E8F0] bg-white p-5 sm:p-6"
                 >
-                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#059669]">
+                  <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-[#047857]">
                     <QrCode className="h-4 w-4 shrink-0" />
                     {t(
                       'Credencial de Check-in presencial (Visible para ti como Contratante)',
@@ -3391,16 +3488,18 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                         <span className="rounded-full border border-[#E2E8F0] bg-[#F8FAF9] px-2.5 py-0.5 text-[11px] font-semibold text-[#475569]">
                           {m.verificationType === 'checkin_pin_qr'
                             ? 'QR / PIN'
-                            : 'SHA-256'}
+                            : isAdvancedView
+                              ? 'SHA-256'
+                              : t('Entrega digital', 'Digital delivery')}
                         </span>
                         {m.dueDate && (
                           <span className="inline-flex items-center gap-1 rounded-full border border-[#E2E8F0] bg-white px-2.5 py-0.5 text-[11px] font-medium text-[#475569]">
-                            <Clock className="h-3 w-3 shrink-0 text-[#64748B]" />
+                            <Clock className="h-3 w-3 shrink-0 text-[#475569]" />
                             {t('Plazo:', 'Due:')} {m.dueDate}
                           </span>
                         )}
                         {m.status === 'released' && (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#059669]">
+                          <span className="inline-flex items-center gap-1 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#047857]">
                             <CheckCircle2 className="h-3 w-3 shrink-0" />
                             {t(
                               'Pagado · Comprobante verificado',
@@ -3409,7 +3508,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                           </span>
                         )}
                         {m.status === 'resolved' && (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#059669]">
+                          <span className="inline-flex items-center gap-1 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#047857]">
                             <Scale className="h-3 w-3 shrink-0" />
                             {t(
                               'Resuelto por árbitro · Distribuido',
@@ -3418,7 +3517,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                           </span>
                         )}
                         {m.status === 'disputed' && (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-0.5 text-[11px] font-semibold text-[#D97706]">
+                          <span className="inline-flex items-center gap-1 rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-0.5 text-[11px] font-semibold text-[#92400E]">
                             <Scale className="h-3 w-3 shrink-0" />
                             {t(
                               'En disputa · Pendiente de árbitro',
@@ -3427,7 +3526,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                           </span>
                         )}
                         {m.status === 'approved' && (
-                          <span className="rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#059669]">
+                          <span className="rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#047857]">
                             {t(
                               'Aprobado · Listo para liberar pago',
                               'Approved · Ready to release payout'
@@ -3435,7 +3534,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                           </span>
                         )}
                         {m.status === 'evidence_submitted' && (
-                          <span className="rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-0.5 text-[11px] font-semibold text-[#D97706]">
+                          <span className="rounded-full border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-0.5 text-[11px] font-semibold text-[#92400E]">
                             {t(
                               'Evidencia registrada · Esperando aprobación',
                               'Evidence submitted · Awaiting client approval'
@@ -3467,7 +3566,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                         </p>
                       )}
                       {m.releasedNetAmountUsdc ? (
-                        <p className="tabular-nums mt-0.5 text-[11px] font-semibold text-[#059669]">
+                        <p className="tabular-nums mt-0.5 text-[11px] font-semibold text-[#047857]">
                           {t('Neto recibido:', 'Net received:')}{' '}
                           {m.releasedNetAmountUsdc} USDC
                         </p>
@@ -3524,7 +3623,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                               )
                             }
                             data-testid={`accept-extension-${m.index}-btn`}
-                            className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-[#059669] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#047857]"
+                            className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-[#047857] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#065F46]"
                           >
                             <Check className="h-3.5 w-3.5" />
                             {t('Aceptar nuevo plazo', 'Approve new due date')}
@@ -3583,14 +3682,14 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                     <div className="mt-4 rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] p-4">
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0F172A]">
-                          <FileCheck2 className="h-4 w-4 shrink-0 text-[#059669]" />
+                          <FileCheck2 className="h-4 w-4 shrink-0 text-[#047857]" />
                           {t(
                             'Evidencia verificable registrada',
                             'Verifiable evidence recorded'
                           )}
                         </span>
                         {milestoneEvidence.integrityVerified && (
-                          <span className="inline-flex items-center gap-1 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#059669]">
+                          <span className="inline-flex items-center gap-1 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#047857]">
                             <CheckCircle2 className="h-3 w-3 shrink-0" />
                             {t(
                               'Integridad SHA-256 verificada',
@@ -3674,7 +3773,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                                 className="mt-2 rounded-lg border border-[#CBD5E1] bg-white p-2.5 text-xs"
                               >
                                 <p className="flex items-center gap-1.5 font-semibold text-[#0F172A]">
-                                  <Lock className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
+                                  <Lock className="h-3.5 w-3.5 shrink-0 text-[#047857]" />
                                   {t(
                                     'Enlace privado del entregable protegido (no expuesto públicamente)',
                                     'Private deliverable link protected (not publicly exposed)'
@@ -3688,7 +3787,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                                       void handleRevealPrivateDeliverable()
                                     }
                                     data-testid="reveal-private-deliverable-btn"
-                                    className="mt-2 inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-[#059669] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#047857] disabled:opacity-50"
+                                    className="mt-2 inline-flex min-h-[34px] items-center gap-1.5 rounded-lg bg-[#047857] px-3 py-1.5 text-[11px] font-semibold text-white hover:bg-[#065F46] disabled:opacity-50"
                                   >
                                     <KeyRound className="h-3 w-3 shrink-0" />
                                     {t(
@@ -3722,7 +3821,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                                         urlClass.fallbackGuidedDemoPreviewPath
                                       }
                                       data-testid={`open-fallback-demo-sample-${m.index}`}
-                                      className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-[#059669] hover:underline"
+                                      className="mt-2 inline-flex items-center gap-1 text-xs font-semibold text-[#047857] hover:underline"
                                     >
                                       {t(
                                         'Ver entregable demostrativo de ejemplo en TRAMA (Contenido simulado)',
@@ -3769,7 +3868,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                                     target="_blank"
                                     rel="noreferrer"
                                     data-testid={`open-real-deliverable-${m.index}`}
-                                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#059669] hover:underline"
+                                    className="inline-flex items-center gap-1 text-xs font-semibold text-[#047857] hover:underline"
                                   >
                                     {t(
                                       'Abrir enlace HTTPS del entregable',
@@ -3791,7 +3890,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                                     '1. Cryptographic integrity (SHA-256):'
                                   )}
                                 </dt>
-                                <dd className="font-semibold text-[#059669] sm:text-right">
+                                <dd className="font-semibold text-[#047857] sm:text-right">
                                   {milestoneEvidence.integrityVerified
                                     ? t(
                                         'Verificada · Registro inalterado on-chain',
@@ -3829,10 +3928,12 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                           </>
                         );
                       })()}
-                      <p className="mt-2 break-all font-mono text-[11px] text-[#64748B]">
-                        {t('Sello on-chain:', 'On-chain seal:')}{' '}
-                        {milestoneEvidence.sha256Commitment}
-                      </p>
+                      {isAdvancedView && (
+                        <p className="mt-2 break-all font-mono text-[11px] text-[#475569]">
+                          {t('Sello on-chain:', 'On-chain seal:')}{' '}
+                          {milestoneEvidence.sha256Commitment}
+                        </p>
+                      )}
                     </div>
                   )}
 
@@ -3846,13 +3947,18 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                             `Record on-site Check-in (Milestone ${m.index + 1})`
                           )}
                         </p>
-                        <div className="inline-flex rounded-lg border border-[#E2E8F0] bg-white p-0.5 text-[11px]">
+                        <div
+                          role="group"
+                          aria-label={t('Modo de Check-in', 'Check-in mode')}
+                          className="inline-flex rounded-lg border border-[#E2E8F0] bg-white p-0.5 text-[11px]"
+                        >
                           <button
                             type="button"
+                            aria-pressed={checkinMode === 'pin'}
                             onClick={() => setCheckinMode('pin')}
                             className={`rounded-md px-2.5 py-1 font-semibold ${
                               checkinMode === 'pin'
-                                ? 'bg-[#059669] text-white'
+                                ? 'bg-[#047857] text-white'
                                 : 'text-[#475569]'
                             }`}
                           >
@@ -3860,10 +3966,11 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                           </button>
                           <button
                             type="button"
+                            aria-pressed={checkinMode === 'qr'}
                             onClick={() => setCheckinMode('qr')}
                             className={`rounded-md px-2.5 py-1 font-semibold ${
                               checkinMode === 'qr'
-                                ? 'bg-[#059669] text-white'
+                                ? 'bg-[#047857] text-white'
                                 : 'text-[#475569]'
                             }`}
                           >
@@ -3953,7 +4060,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                           )
                         }
                         data-testid="submit-checkin-btn"
-                        className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[#059669] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#047857] disabled:opacity-50"
+                        className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[#047857] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#065F46] disabled:opacity-50"
                       >
                         <QrCode className="h-4 w-4 shrink-0" />
                         {t(
@@ -4053,6 +4160,20 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                             id={`delivery-url-${m.index}`}
                             type="url"
                             value={mDeliveryUrl}
+                            aria-invalid={
+                              Boolean(
+                                !isGuidedDemoAgreement &&
+                                  trimmedDeliveryUrl &&
+                                  !isDeliveryUrlInputValid
+                              ) || undefined
+                            }
+                            aria-describedby={
+                              !isGuidedDemoAgreement &&
+                              trimmedDeliveryUrl &&
+                              !isDeliveryUrlInputValid
+                                ? `delivery-url-error-${m.index}`
+                                : undefined
+                            }
                             placeholder={
                               isGuidedDemoAgreement
                                 ? defaultGuidedDemoSampleUrl
@@ -4080,7 +4201,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                                 href={defaultGuidedDemoSampleUrl}
                                 target="_blank"
                                 rel="noreferrer"
-                                className="font-semibold text-[#059669] underline"
+                                className="font-semibold text-[#047857] underline"
                               >
                                 {t('Ver muestra ↗', 'Preview sample ↗')}
                               </a>
@@ -4088,7 +4209,10 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                           ) : (
                             trimmedDeliveryUrl &&
                             !isDeliveryUrlInputValid && (
-                              <p className="mt-1 text-[11px] font-medium text-red-700">
+                              <p
+                                id={`delivery-url-error-${m.index}`}
+                                className="mt-1 text-[11px] font-medium text-red-800"
+                              >
                                 {isFictionalInput
                                   ? t(
                                       'No utilices dominios ficticios de ejemplo. Ingresa una URL HTTPS real donde esté alojada tu entrega.',
@@ -4176,13 +4300,18 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                           )
                         }
                         data-testid="submit-evidence-btn"
-                        className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[#059669] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#047857] disabled:opacity-50"
+                        className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[#047857] px-4 py-2.5 text-xs font-semibold text-white hover:bg-[#065F46] disabled:opacity-50"
                       >
                         <FileCheck2 className="h-4 w-4 shrink-0" />
-                        {t(
-                          `Sellar evidencia SHA-256 y notificar entrega (Hito ${m.index + 1})`,
-                          `Anchor SHA-256 evidence & submit Milestone ${m.index + 1}`
-                        )}
+                        {isAdvancedView
+                          ? t(
+                              `Sellar evidencia SHA-256 y notificar entrega (Hito ${m.index + 1})`,
+                              `Anchor SHA-256 evidence & submit Milestone ${m.index + 1}`
+                            )
+                          : t(
+                              `Registrar entrega verificable y avisar al cliente (Hito ${m.index + 1})`,
+                              `Submit verified delivery & notify client (Milestone ${m.index + 1})`
+                            )}
                       </button>
                     </div>
                   )}
@@ -4208,13 +4337,18 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                           )
                         }
                         data-testid={`approve-and-release-milestone-${m.index}-btn`}
-                        className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg bg-[#059669] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#047857] disabled:opacity-60 sm:text-sm"
+                        className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-lg bg-[#047857] px-5 py-2.5 text-xs font-semibold text-white hover:bg-[#065F46] disabled:opacity-60 sm:text-sm"
                       >
                         <ShieldCheck className="h-4 w-4 shrink-0" />
-                        {t(
-                          `Aprobar y liberar ${m.amountUsdc} USDC al prestador (1 firma)`,
-                          `Approve & release ${m.amountUsdc} USDC to provider (1 signature)`
-                        )}
+                        {isAdvancedView
+                          ? t(
+                              `Aprobar y liberar ${m.amountUsdc} USDC al prestador (1 firma)`,
+                              `Approve & release ${m.amountUsdc} USDC to provider (1 signature)`
+                            )
+                          : t(
+                              `Confirmar entrega y enviar pago de ${m.amountUsdc} USDC`,
+                              `Confirm delivery & send ${m.amountUsdc} USDC payment`
+                            )}
                       </button>
                       <p className="text-[11px] text-[#475569]">
                         {t(
@@ -4264,7 +4398,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                           data-testid={`approve-milestone-${m.index}-btn`}
                           className="mt-2 inline-flex min-h-[40px] items-center justify-center gap-2 rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-xs font-semibold text-[#0F172A] hover:bg-[#F8FAF9] disabled:opacity-60"
                         >
-                          <CheckCircle2 className="h-4 w-4 shrink-0 text-[#059669]" />
+                          <CheckCircle2 className="h-4 w-4 shrink-0 text-[#047857]" />
                           {t(
                             `Solo aprobar evidencia (mantener ${m.amountUsdc} USDC en custodia)`,
                             `Approve evidence only (keep ${m.amountUsdc} USDC in escrow)`
@@ -4294,7 +4428,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                           )
                         }
                         data-testid={`release-milestone-${m.index}-btn`}
-                        className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[#059669] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#047857] disabled:opacity-60"
+                        className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[#047857] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#065F46] disabled:opacity-60"
                       >
                         <ShieldCheck className="h-4 w-4 shrink-0" />
                         {t(
@@ -4429,7 +4563,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
 
                         {mActions.canOpenDispute && (
                           <details className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3 text-xs">
-                            <summary className="cursor-pointer font-semibold text-[#D97706]">
+                            <summary className="cursor-pointer font-semibold text-[#92400E]">
                               {t(
                                 'Abrir disputa formal o solicitar devolución oficial sobre este hito',
                                 'Open formal dispute or request official refund on this milestone'
@@ -4486,7 +4620,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                                 )
                               }
                               data-testid={`dispute-milestone-${m.index}-btn`}
-                              className="mt-2 inline-flex min-h-[40px] items-center rounded-lg border border-[#D97706] bg-white px-3 text-xs font-semibold text-[#D97706]"
+                              className="mt-2 inline-flex min-h-[40px] items-center rounded-lg border border-[#B45309] bg-white px-3 text-xs font-semibold text-[#92400E] hover:bg-[#FEF3C7]"
                             >
                               {t(
                                 'Confirmar apertura de disputa',
@@ -4524,7 +4658,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                             <span className="text-[11px] text-[#64748B]">
                               {t('Neto pagado al Prestador:', 'Net paid to Provider:')}
                             </span>
-                            <p className="tabular-nums font-bold text-[#059669]">
+                            <p className="tabular-nums font-bold text-[#047857]">
                               {m.resolvedProviderNetUsdc || '0.00'} USDC
                             </p>
                           </div>
@@ -4559,7 +4693,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                                 void handleGuidedDemoSwitchRole('client')
                               }
                               data-testid={`return-to-client-after-resolve-${m.index}`}
-                              className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-[#059669] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#047857]"
+                              className="inline-flex min-h-[36px] items-center gap-1 rounded-lg bg-[#047857] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#065F46]"
                             >
                               {t('Volver a Contratante', 'Return to Client')}
                             </button>
@@ -4569,7 +4703,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                                 void handleGuidedDemoSwitchRole('provider')
                               }
                               data-testid={`return-to-provider-after-resolve-${m.index}`}
-                              className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-[#059669] bg-white px-3 py-1.5 text-xs font-semibold text-[#059669] hover:bg-[#F8FAF9]"
+                              className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-[#047857] bg-white px-3 py-1.5 text-xs font-semibold text-[#047857] hover:bg-[#F8FAF9]"
                             >
                               {t('Volver a Prestador', 'Return to Provider')}
                             </button>
@@ -4585,7 +4719,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                     >
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <p className="flex items-center gap-1.5 font-bold text-[#92400E]">
-                          <Scale className="h-4 w-4 shrink-0 text-[#D97706]" />
+                          <Scale className="h-4 w-4 shrink-0 text-[#92400E]" />
                           {t(
                             `Hito ${m.index + 1} en disputa · ${m.amountUsdc} USDC protegidos en custodia`,
                             `Milestone ${m.index + 1} in dispute · ${m.amountUsdc} USDC protected in escrow`
@@ -4614,7 +4748,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                             disabled={Boolean(actionBusy)}
                             onClick={() => void handleGuidedDemoReset()}
                             data-testid={`reset-legacy-demo-btn-${m.index}`}
-                            className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#D97706] px-4 py-2 text-xs font-semibold text-white hover:bg-[#B45309]"
+                            className="inline-flex min-h-[42px] items-center gap-2 rounded-lg bg-[#B45309] px-4 py-2 text-xs font-semibold text-white hover:bg-[#B45309]"
                           >
                             <RotateCcw className="h-4 w-4 shrink-0" />
                             {t(
@@ -4631,7 +4765,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                                 void handleGuidedDemoSwitchRole('arbitrator')
                               }
                               data-testid={`resolve-as-arbitrator-cta-${m.index}`}
-                              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[#059669] px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-[#047857] sm:w-auto sm:text-sm"
+                              className="inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[#047857] px-4 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-[#065F46] sm:w-auto sm:text-sm"
                             >
                               <Scale className="h-4 w-4 shrink-0" />
                               {t(
@@ -4642,20 +4776,48 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                           </div>
                         )
                       ) : (
-                        <p className="text-[11px] font-semibold text-[#92400E]">
-                          {t(
-                            `Siguiente paso: conectar la cuenta árbitro designada (${
-                              effectiveArbiterAddress
-                                ? shortHash(effectiveArbiterAddress, 8, 6)
-                                : 'dispute_resolver'
-                            }) para evaluar las evidencias y firmar la distribución.`,
-                            `Next step: connect the designated arbitrator account (${
-                              effectiveArbiterAddress
-                                ? shortHash(effectiveArbiterAddress, 8, 6)
-                                : 'dispute_resolver'
-                            }) to review evidence and sign the distribution.`
-                          )}
-                        </p>
+                        <div className="space-y-2 pt-1">
+                          <p className="text-[11px] font-semibold text-[#92400E]">
+                            {isAdvancedView
+                              ? t(
+                                  `Siguiente paso: comparte este acuerdo con la cuenta árbitro designada (${
+                                    effectiveArbiterAddress
+                                      ? shortHash(effectiveArbiterAddress, 8, 6)
+                                      : 'dispute_resolver'
+                                  }) para que ingrese con su Passkey o billetera y firme la distribución.`,
+                                  `Next step: share this agreement with the designated arbitrator account (${
+                                    effectiveArbiterAddress
+                                      ? shortHash(effectiveArbiterAddress, 8, 6)
+                                      : 'dispute_resolver'
+                                  }) so they can sign in with their Passkey or wallet and execute the distribution.`
+                                )
+                              : t(
+                                  'Siguiente paso: comparte el enlace de este acuerdo con la persona mediadora designada para que ingrese con su cuenta y resuelva el reparto o devolución del dinero protegido.',
+                                  'Next step: share this agreement link with the designated mediator so they can sign in with their account and resolve the payout or refund.'
+                                )}
+                          </p>
+                          <button
+                            type="button"
+                            onClick={() => void handleCopyShareLink()}
+                            data-testid="copy-mediator-link-btn"
+                            className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-[#B45309] bg-white px-3 py-1.5 text-xs font-semibold text-[#92400E] hover:bg-[#FEF3C7]"
+                          >
+                            {copiedLink ? (
+                              <>
+                                <Check className="h-3.5 w-3.5 shrink-0 text-[#047857]" />
+                                {t('Enlace copiado', 'Link copied')}
+                              </>
+                            ) : (
+                              <>
+                                <Copy className="h-3.5 w-3.5 shrink-0" />
+                                {t(
+                                  'Copiar enlace para la persona mediadora',
+                                  'Copy link for designated mediator'
+                                )}
+                              </>
+                            )}
+                          </button>
+                        </div>
                       )}
                     </div>
                   )}
@@ -4817,7 +4979,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                       return (
                         <div
                           data-testid={`arbitrator-resolution-panel-${m.index}`}
-                          className="mt-5 space-y-4 rounded-2xl border-2 border-[#059669]/40 bg-[#F8FAF9] p-4 sm:p-5"
+                          className="mt-5 space-y-4 rounded-2xl border-2 border-[#047857]/40 bg-[#F8FAF9] p-4 sm:p-5"
                         >
                           <div className="flex flex-wrap items-center justify-between gap-2">
                             <p className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#047857]">
@@ -4827,7 +4989,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                                 `Dispute Resolution Panel · Milestone ${m.index + 1}`
                               )}
                             </p>
-                            <span className="tabular-nums rounded-full border border-[#A7F3D0] bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#059669]">
+                            <span className="tabular-nums rounded-full border border-[#A7F3D0] bg-white px-2.5 py-0.5 text-[11px] font-bold text-[#047857]">
                               {t('Monto protegido:', 'Protected balance:')}{' '}
                               {m.amountUsdc} USDC
                             </span>
@@ -4906,6 +5068,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                             <div className="mt-2 grid gap-2 sm:grid-cols-3">
                               <button
                                 type="button"
+                                aria-pressed={activeMode === 'refund_client'}
                                 onClick={() =>
                                   applyClientStroops(
                                     milestoneTotalStroops,
@@ -4915,8 +5078,8 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                                 data-testid={`preset-refund-client-${m.index}`}
                                 className={`min-h-[44px] rounded-xl border p-2.5 text-left text-xs transition ${
                                   activeMode === 'refund_client'
-                                    ? 'border-[#059669] bg-[#ECFDF5] font-bold text-[#047857]'
-                                    : 'border-[#E2E8F0] bg-white font-semibold text-[#0F172A] hover:border-[#059669]'
+                                    ? 'border-[#047857] bg-[#ECFDF5] font-bold text-[#047857]'
+                                    : 'border-[#E2E8F0] bg-white font-semibold text-[#0F172A] hover:border-[#047857]'
                                 }`}
                               >
                                 <span className="block">
@@ -4933,6 +5096,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
 
                               <button
                                 type="button"
+                                aria-pressed={activeMode === 'partial_split'}
                                 onClick={() =>
                                   applyClientStroops(
                                     defaultHalfClientStroops,
@@ -4942,8 +5106,8 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                                 data-testid={`preset-split-5050-${m.index}`}
                                 className={`min-h-[44px] rounded-xl border p-2.5 text-left text-xs transition ${
                                   activeMode === 'partial_split'
-                                    ? 'border-[#059669] bg-[#ECFDF5] font-bold text-[#047857]'
-                                    : 'border-[#E2E8F0] bg-white font-semibold text-[#0F172A] hover:border-[#059669]'
+                                    ? 'border-[#047857] bg-[#ECFDF5] font-bold text-[#047857]'
+                                    : 'border-[#E2E8F0] bg-white font-semibold text-[#0F172A] hover:border-[#047857]'
                                 }`}
                               >
                                 <span className="block">
@@ -4962,14 +5126,15 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
 
                               <button
                                 type="button"
+                                aria-pressed={activeMode === 'pay_provider'}
                                 onClick={() =>
                                   applyClientStroops(0n, 'pay_provider')
                                 }
                                 data-testid={`preset-pay-provider-${m.index}`}
                                 className={`min-h-[44px] rounded-xl border p-2.5 text-left text-xs transition ${
                                   activeMode === 'pay_provider'
-                                    ? 'border-[#059669] bg-[#ECFDF5] font-bold text-[#047857]'
-                                    : 'border-[#E2E8F0] bg-white font-semibold text-[#0F172A] hover:border-[#059669]'
+                                    ? 'border-[#047857] bg-[#ECFDF5] font-bold text-[#047857]'
+                                    : 'border-[#E2E8F0] bg-white font-semibold text-[#0F172A] hover:border-[#047857]'
                                 }`}
                               >
                                 <span className="block">
@@ -4992,7 +5157,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                               <span className="text-[#0F172A]">
                                 {t('Contratante:', 'Client:')} {currentClientPct}%
                               </span>
-                              <span className="text-[#059669]">
+                              <span className="text-[#047857]">
                                 {t('Prestador:', 'Provider:')}{' '}
                                 {currentProviderPct}%
                               </span>
@@ -5003,7 +5168,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                                 style={{ width: `${currentClientPct}%` }}
                               />
                               <div
-                                className="bg-[#059669] transition-all"
+                                className="bg-[#047857] transition-all"
                                 style={{ width: `${currentProviderPct}%` }}
                               />
                             </div>
@@ -5165,7 +5330,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                                     <span className="text-[#475569]">
                                       {t('Neto Prestador:', 'Net to Provider:')}
                                     </span>
-                                    <p className="tabular-nums font-bold text-[#059669]">
+                                    <p className="tabular-nums font-bold text-[#047857]">
                                       {liveBreakdown.providerNetUsdc} USDC
                                     </p>
                                   </div>
@@ -5223,7 +5388,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                                 )}
                               </div>
                               <div>
-                                <strong className="text-[#059669]">
+                                <strong className="text-[#047857]">
                                   {t(
                                     'Verificable on-chain (Stellar Testnet):',
                                     'Verifiable on-chain (Stellar Testnet):'
@@ -5265,7 +5430,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                               );
                             }}
                             data-testid={`confirm-resolve-dispute-${m.index}-btn`}
-                            className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-[#059669] px-5 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-[#047857] disabled:opacity-50 sm:text-sm"
+                            className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-[#047857] px-5 py-2.5 text-xs font-semibold text-white shadow-xs transition hover:bg-[#065F46] disabled:opacity-50 sm:text-sm"
                           >
                             <Scale className="h-4 w-4 shrink-0" />
                             {t(
@@ -5293,7 +5458,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
 
               <dl className="mt-4 space-y-3 border-t border-[#E2E8F0] pt-4 text-xs">
                 <div>
-                  <dt className="font-semibold text-[#64748B]">
+                  <dt className="font-semibold text-[#475569]">
                     {t(
                       'Contratante (Deposita, aprueba y libera)',
                       'Client (Funds, approves & releases)'
@@ -5302,15 +5467,17 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                   <dd className="mt-0.5 font-medium text-[#0F172A]">
                     {agreement.clientLabel}
                   </dd>
-                  <dd className="font-mono text-[11px] text-[#64748B]">
-                    {isClientPending
-                      ? t('Pendiente de aceptación', 'Pending acceptance')
-                      : shortHash(agreement.clientAddress, 8, 6)}
-                  </dd>
+                  {(isAdvancedView || isClientPending) && (
+                    <dd className="font-mono text-[11px] text-[#475569]">
+                      {isClientPending
+                        ? t('Pendiente de aceptación', 'Pending acceptance')
+                        : shortHash(agreement.clientAddress, 8, 6)}
+                    </dd>
+                  )}
                 </div>
 
                 <div>
-                  <dt className="font-semibold text-[#64748B]">
+                  <dt className="font-semibold text-[#475569]">
                     {t(
                       'Prestador (Cumple hitos y recibe pago)',
                       'Provider (Delivers & receives payouts)'
@@ -5319,50 +5486,64 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                   <dd className="mt-0.5 font-medium text-[#0F172A]">
                     {agreement.providerLabel}
                   </dd>
-                  <dd className="font-mono text-[11px] text-[#64748B]">
-                    {agreement.providerAddress
-                      ? shortHash(agreement.providerAddress, 8, 6)
-                      : t('Pendiente de aceptación', 'Pending acceptance')}
-                  </dd>
+                  {(isAdvancedView || !agreement.providerAddress) && (
+                    <dd className="font-mono text-[11px] text-[#475569]">
+                      {agreement.providerAddress
+                        ? shortHash(agreement.providerAddress, 8, 6)
+                        : t('Pendiente de aceptación', 'Pending acceptance')}
+                    </dd>
+                  )}
                 </div>
 
                 <div>
-                  <dt className="inline-flex items-center gap-1 font-semibold text-[#64748B]">
-                    <Scale className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
-                    {t(
-                      'Resolución de disputas (No custodial)',
-                      'Non-custodial dispute resolution'
-                    )}
+                  <dt className="inline-flex items-center gap-1 font-semibold text-[#475569]">
+                    <Scale className="h-3.5 w-3.5 shrink-0 text-[#047857]" />
+                    {isAdvancedView
+                      ? t(
+                          'Resolución de disputas (No custodial)',
+                          'Non-custodial dispute resolution'
+                        )
+                      : t('Mediación ante desacuerdos', 'Dispute mediation')}
                   </dt>
                   <dd className="mt-0.5 text-[11px] text-[#475569]">
-                    {agreement.arbiterAddress
-                      ? `${t('Árbitro designado:', 'Designated arbiter:')} ${shortHash(
-                          agreement.arbiterAddress,
-                          8,
-                          6
-                        )}`
-                      : agreement.escrowResolverAddress
-                        ? `${t('Mediador Testnet:', 'Testnet mediator:')} ${shortHash(
-                            agreement.escrowResolverAddress,
+                    {isAdvancedView
+                      ? agreement.arbiterAddress
+                        ? `${t('Árbitro designado:', 'Designated arbiter:')} ${shortHash(
+                            agreement.arbiterAddress,
                             8,
                             6
                           )}`
+                        : agreement.escrowResolverAddress
+                          ? `${t('Mediador Testnet:', 'Testnet mediator:')} ${shortHash(
+                              agreement.escrowResolverAddress,
+                              8,
+                              6
+                            )}`
+                          : t(
+                              'Rol dispute_resolver oficial Trustless Work V2 (solo actúa ante disputa abierta).',
+                              'Official Trustless Work V2 dispute_resolver role (acts strictly upon formal dispute).'
+                            )
+                      : agreement.arbiterAddress
+                        ? t(
+                            'Persona mediadora externa acordada (solo interviene si se abre una disputa).',
+                            'Agreed external mediator (acts strictly if a dispute is opened).'
+                          )
                         : t(
-                            'Rol dispute_resolver oficial Trustless Work V2 (solo actúa ante disputa abierta).',
-                            'Official Trustless Work V2 dispute_resolver role (acts strictly upon formal dispute).'
+                            'Mediador independiente de práctica (solo interviene si alguna parte abre una disputa).',
+                            'Independent practice mediator (acts strictly if either party opens a dispute).'
                           )}
                   </dd>
                 </div>
 
-                {agreement.escrowContractId && (
+                {agreement.escrowContractId && isAdvancedView && (
                   <div>
-                    <dt className="font-semibold text-[#64748B]">
+                    <dt className="font-semibold text-[#475569]">
                       {t(
                         'Contrato oficial Trustless Work V2',
                         'Official Trustless Work V2 Contract'
                       )}
                     </dt>
-                    <dd className="mt-0.5 break-all font-mono text-[11px] text-[#059669]">
+                    <dd className="mt-0.5 break-all font-mono text-[11px] text-[#047857]">
                       {shortHash(agreement.escrowContractId, 10, 8)}
                     </dd>
                     {agreement.trustlessWorkViewerUrl && (
@@ -5372,7 +5553,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                           target="_blank"
                           rel="noreferrer"
                           data-testid="sidebar-tw-viewer-link"
-                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#059669] hover:underline"
+                          className="inline-flex items-center gap-1 text-[11px] font-semibold text-[#047857] hover:underline"
                         >
                           {t(
                             'Auditar en Trustless Work Viewer',
@@ -5389,12 +5570,12 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                   <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] p-3">
                     <dt className="font-semibold text-[#0F172A]">
                       {t(
-                        'Comisiones de terceros y monto neto',
-                        'Third-party fees & estimated net payout'
+                        'Comisiones transparentes y monto neto',
+                        'Transparent fees & estimated net payout'
                       )}
                     </dt>
                     <dd className="mt-1 text-[11px] leading-relaxed text-[#475569]">
-                      {t('Protocolo Trustless Work:', 'Trustless Work protocol:')}{' '}
+                      {t('Protocolo de custodia:', 'Escrow protocol:')}{' '}
                       <strong>{data.feePolicy.protocolFeePercentLabel}</strong> (
                       {data.feePolicy.protocolFeeTotalUsdc} USDC) ·{' '}
                       {data.feePolicy.platformFeeBps > 0 ? (
@@ -5413,7 +5594,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                         </>
                       )}
                     </dd>
-                    <dd className="tabular-nums mt-1 text-[11px] font-semibold text-[#059669]">
+                    <dd className="tabular-nums mt-1 text-[11px] font-semibold text-[#047857]">
                       {t(
                         'Neto total estimado prestador:',
                         'Total estimated net to provider:'
@@ -5422,18 +5603,18 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                     </dd>
                     <dd className="mt-1 text-[10px] font-medium text-[#047857]">
                       {t(
-                        '✓ Comisión de red cubierta por TRAMA.',
-                        '✓ Network fee covered by TRAMA.'
+                        '✓ Costo de red cubierto por TRAMA ($0).',
+                        '✓ Network processing cost covered by TRAMA ($0).'
                       )}
                     </dd>
                   </div>
                 )}
 
-                {/* Reflector vs USDC vs Koywe Clarity Box (`Sections 8 & 11`) */}
+                {/* Reference Currency vs USDC Clarity Box */}
                 {activeQuote && (
                   <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] p-3 text-[11px] text-[#475569]">
                     <p className="flex items-center gap-1 font-semibold text-[#0F172A]">
-                      <Info className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
+                      <Info className="h-3.5 w-3.5 shrink-0 text-[#047857]" />
                       {t(
                         `Moneda referencial (${currency}) vs. USDC`,
                         `Reference currency (${currency}) vs. USDC`
@@ -5448,19 +5629,43 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                           maximumFractionDigits: currencyMeta.decimals,
                         }
                       )}{' '}
-                      {currency} ({activeQuote.source.split(' ')[0]} ·{' '}
-                      {new Date(activeQuote.updatedAtIso).toLocaleDateString(
-                        locale === 'en' ? 'en-US' : 'es-CL'
-                      )}
-                      ).
+                      {currency}
+                      {isAdvancedView
+                        ? ` (${activeQuote.source.split(' ')[0]} · ${new Date(
+                            activeQuote.updatedAtIso
+                          ).toLocaleDateString(
+                            locale === 'en' ? 'en-US' : 'es-CL'
+                          )})`
+                        : ''}
+                      .
                     </p>
-                    <p className="mt-1 text-[10px] text-[#64748B]">
-                      {t(
-                        'Referencia informativa (no cotización bancaria garantizada). Conversión fiduciaria Koywe Crypto API desacoplada vía RampPort (pendiente credenciales Sandbox).',
-                        'Informative reference only (not a guaranteed bank quote). Koywe Crypto API fiat ramp decoupled behind RampPort (pending Sandbox credentials).'
-                      )}
+                    <p className="mt-1 text-[10px] text-[#475569]">
+                      {isAdvancedView
+                        ? t(
+                            'Referencia informativa (no cotización bancaria garantizada). Conversión fiduciaria Koywe Crypto API desacoplada vía RampPort (pendiente credenciales Sandbox).',
+                            'Informative reference only (not a guaranteed bank quote). Koywe Crypto API fiat ramp decoupled behind RampPort (pending Sandbox credentials).'
+                          )
+                        : t(
+                            'Equivalencia orientativa de referencia. Los pagos protegidos se liquidan siempre en dólares digitales (USDC).',
+                            'Informative local currency reference. Protected payouts always settle in digital dollars (USDC).'
+                          )}
                     </p>
                   </div>
+                )}
+
+                {!isAdvancedView && (
+                  <button
+                    type="button"
+                    onClick={() => setViewMode('advanced')}
+                    data-testid="switch-to-advanced-audit-btn"
+                    className="inline-flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-[#F8FAF9] px-3 py-2 text-xs font-semibold text-[#0F172A] hover:border-[#047857] hover:bg-white"
+                  >
+                    <Code2 className="h-3.5 w-3.5 shrink-0 text-[#047857]" />
+                    {t(
+                      'Ver contrato y auditoría blockchain →',
+                      'View contract & blockchain audit →'
+                    )}
+                  </button>
                 )}
               </dl>
             </div>
@@ -5474,7 +5679,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                 <button
                   type="button"
                   onClick={() => setActiveTab('comprobantes')}
-                  className="text-xs font-semibold text-[#059669] hover:underline"
+                  className="text-xs font-semibold text-[#047857] hover:underline"
                 >
                   {t(
                     `Ver detalle (${transactions.length})`,
@@ -5484,10 +5689,10 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
               </div>
 
               {transactions.length === 0 ? (
-                <p className="mt-3 text-xs text-[#64748B]">
+                <p className="mt-3 text-xs text-[#475569]">
                   {t(
-                    'Los recibos on-chain aparecerán aquí en cuanto se active la custodia.',
-                    'On-chain receipts will appear here as soon as escrow is funded.'
+                    'Los comprobantes aparecerán aquí en cuanto se deposite el dinero protegido.',
+                    'Receipts will appear here as soon as protected funds are deposited.'
                   )}
                 </p>
               ) : (
@@ -5499,23 +5704,32 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                           {opLabels[tx.operationType] || tx.operationType}
                         </span>
                         {tx.amountUsdc && (
-                          <span className="tabular-nums shrink-0 font-bold text-[#059669]">
+                          <span className="tabular-nums shrink-0 font-bold text-[#047857]">
                             {tx.amountUsdc} USDC
                           </span>
                         )}
                       </div>
-                      <div className="mt-1 flex items-center justify-between text-[11px] text-[#64748B]">
-                        <span>Ledger #{tx.ledger}</span>
-                        <a
-                          href={tx.explorerUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="inline-flex items-center gap-1 font-mono text-[#059669] hover:underline"
-                        >
-                          {shortHash(tx.txHash, 6, 4)}
-                          <ExternalLink className="h-3 w-3" />
-                        </a>
-                      </div>
+                      {isAdvancedView ? (
+                        <div className="mt-1 flex items-center justify-between text-[11px] text-[#475569]">
+                          <span>Ledger #{tx.ledger}</span>
+                          <a
+                            href={tx.explorerUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="inline-flex items-center gap-1 font-mono text-[#047857] hover:underline"
+                          >
+                            {shortHash(tx.txHash, 6, 4)}
+                            <ExternalLink className="h-3 w-3" />
+                          </a>
+                        </div>
+                      ) : (
+                        <p className="mt-0.5 text-[11px] text-[#475569]">
+                          {new Date(tx.createdAt).toLocaleDateString(
+                            locale === 'en' ? 'en-US' : 'es-CL'
+                          )}{' '}
+                          · {t('Confirmado', 'Confirmed')}
+                        </p>
+                      )}
                     </div>
                   ))}
                 </div>
@@ -5525,7 +5739,43 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
         </div>
       ) : (
         /* Full Verifiable Receipts, Evidence Integrity & Live On-Chain Audit View */
-        <div className="space-y-6" data-testid="receipts-audit-view">
+        <div
+          id="tabpanel-comprobantes"
+          role="tabpanel"
+          aria-labelledby="tab-btn-comprobantes"
+          className="space-y-6"
+          data-testid="receipts-audit-view"
+        >
+          {!isAdvancedView && (
+            <div
+              data-testid="receipts-simple-mode-banner"
+              className="flex flex-col justify-between gap-3 rounded-2xl border border-[#CBD5E1] bg-[#F8FAF9] p-4 sm:flex-row sm:items-center"
+            >
+              <div>
+                <p className="text-xs font-bold text-[#0F172A]">
+                  {t(
+                    'Estás viendo el resumen claro de comprobantes (Modo Simple)',
+                    'Viewing clean payment & fulfillment receipts (Simple Mode)'
+                  )}
+                </p>
+                <p className="mt-0.5 text-xs text-[#475569]">
+                  {t(
+                    'Si eres evaluador técnico o deseas inspeccionar hashes SHA-256, Ledgers, Stellar Expert y consultas en vivo a Soroban RPC, activa la vista de auditoría.',
+                    'If you are a technical judge or want to inspect raw SHA-256 hashes, Ledgers, Stellar Expert, and live Soroban RPC queries, switch to Audit view.'
+                  )}
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewMode('advanced')}
+                data-testid="receipts-enable-advanced-btn"
+                className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[#0F172A] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#1E293B]"
+              >
+                <Code2 className="h-3.5 w-3.5 shrink-0" />
+                {t('Activar Auditoría · Web3', 'Enable Audit · Web3')}
+              </button>
+            </div>
+          )}
           <div className="rounded-2xl border border-[#E2E8F0] bg-white p-5 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
@@ -5549,7 +5799,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                       type="button"
                       onClick={() => setCertificateOpen(true)}
                       data-testid="audit-open-certificate-btn"
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#059669] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#047857]"
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg bg-[#047857] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#065F46]"
                     >
                       <FileCheck2 className="h-3.5 w-3.5 shrink-0" />
                       {t(
@@ -5558,64 +5808,68 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                       )}
                     </button>
                   )}
-                  {agreement.trustlessWorkViewerUrl && (
+                  {isAdvancedView && agreement.trustlessWorkViewerUrl && (
                     <a
                       href={agreement.trustlessWorkViewerUrl}
                       target="_blank"
                       rel="noreferrer"
                       data-testid="audit-tw-viewer-btn"
-                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3.5 py-2 text-xs font-semibold text-[#0F172A] hover:border-[#059669]"
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3.5 py-2 text-xs font-semibold text-[#0F172A] hover:border-[#047857]"
                     >
                       Trustless Work Viewer
-                      <ExternalLink className="h-3.5 w-3.5 text-[#059669]" />
+                      <ExternalLink className="h-3.5 w-3.5 text-[#047857]" />
                     </a>
                   )}
-                  <button
-                    type="button"
-                    disabled={verifyingChain}
-                    onClick={() => void handleVerifyLiveOnChain()}
-                    data-testid="verify-live-onchain-btn"
-                    className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-3.5 py-2 text-xs font-semibold text-[#059669] hover:bg-[#D1FAE5]"
-                  >
-                    <RefreshCw
-                      className={`h-3.5 w-3.5 ${
-                        verifyingChain ? 'animate-spin' : ''
-                      }`}
-                    />
-                    {t(
-                      'Consultar contrato en vivo (Stellar RPC)',
-                      'Query live contract (Stellar RPC)'
-                    )}
-                  </button>
+                  {isAdvancedView && (
+                    <button
+                      type="button"
+                      disabled={verifyingChain}
+                      onClick={() => void handleVerifyLiveOnChain()}
+                      data-testid="verify-live-onchain-btn"
+                      className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-3.5 py-2 text-xs font-semibold text-[#047857] hover:bg-[#D1FAE5]"
+                    >
+                      <RefreshCw
+                        className={`h-3.5 w-3.5 ${
+                          verifyingChain ? 'animate-spin' : ''
+                        }`}
+                      />
+                      {t(
+                        'Consultar contrato en vivo (Stellar RPC)',
+                        'Query live contract (Stellar RPC)'
+                      )}
+                    </button>
+                  )}
                 </div>
               )}
             </div>
 
-            <div className="mt-4 grid gap-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] p-4 text-xs sm:grid-cols-2">
-              <div>
-                <span className="font-semibold text-[#64748B]">
-                  {t(
-                    'Huella criptográfica del acuerdo (Cero PII on-chain):',
-                    'Agreement cryptographic commitment (Zero PII on-chain):'
-                  )}
-                </span>
-                <p className="mt-1 break-all font-mono text-[11px] text-[#0F172A]">
-                  {agreement.agreementCommitmentHash}
-                </p>
+            {isAdvancedView && (
+              <div className="mt-4 grid gap-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] p-4 text-xs sm:grid-cols-2">
+                <div>
+                  <span className="font-semibold text-[#475569]">
+                    {t(
+                      'Huella criptográfica del acuerdo (Cero PII on-chain):',
+                      'Agreement cryptographic commitment (Zero PII on-chain):'
+                    )}
+                  </span>
+                  <p className="mt-1 break-all font-mono text-[11px] text-[#0F172A]">
+                    {agreement.agreementCommitmentHash}
+                  </p>
+                </div>
+                <div>
+                  <span className="font-semibold text-[#475569]">
+                    {t(
+                      'Contrato Soroban (Trustless Work Multi-Release V2):',
+                      'Soroban Contract (Trustless Work Multi-Release V2):'
+                    )}
+                  </span>
+                  <p className="mt-1 break-all font-mono text-[11px] text-[#047857]">
+                    {agreement.escrowContractId ||
+                      t('Aún no desplegado', 'Not yet deployed')}
+                  </p>
+                </div>
               </div>
-              <div>
-                <span className="font-semibold text-[#64748B]">
-                  {t(
-                    'Contrato Soroban (Trustless Work Multi-Release V2):',
-                    'Soroban Contract (Trustless Work Multi-Release V2):'
-                  )}
-                </span>
-                <p className="mt-1 break-all font-mono text-[11px] text-[#059669]">
-                  {agreement.escrowContractId ||
-                    t('Aún no desplegado', 'Not yet deployed')}
-                </p>
-              </div>
-            </div>
+            )}
 
             {liveOnChain && (
               <div
@@ -5692,27 +5946,33 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                         )}{' '}
                         · {ev.verificationMethod}
                       </span>
-                      <span className="inline-flex items-center gap-1 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#059669]">
+                      <span className="inline-flex items-center gap-1 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#047857]">
                         <CheckCircle2 className="h-3 w-3 shrink-0" />
                         {ev.integrityVerified
-                          ? t('Hash SHA-256 verificado', 'SHA-256 hash verified')
+                          ? isAdvancedView
+                            ? t('Hash SHA-256 verificado', 'SHA-256 hash verified')
+                            : t('Integridad verificada', 'Integrity verified')
                           : t('Alerta de integridad', 'Integrity warning')}
                       </span>
                     </div>
                     <p className="mt-1.5 text-[#475569]">{ev.summary}</p>
-                    <p className="mt-1.5 break-all font-mono text-[11px] text-[#64748B]">
-                      {t('Compromiso:', 'Commitment:')} {ev.sha256Commitment}
-                    </p>
-                    <p className="mt-1 text-[11px] text-[#64748B]">
-                      {t(
-                        'Nota: El hash SHA-256 acredita integridad del registro sellado; la disponibilidad del entregable y la aceptación del contratante se verifican de forma independiente.',
-                        'Note: The SHA-256 hash proves anchored metadata integrity; deliverable availability and client acceptance are verified independently.'
-                      )}
-                    </p>
-                    {ev.onChainTxHash && (
-                      <p className="mt-1 break-all font-mono text-[11px] text-[#059669]">
-                        {t('Tx anclada:', 'Anchored Tx:')} {ev.onChainTxHash}
-                      </p>
+                    {isAdvancedView && (
+                      <>
+                        <p className="mt-1.5 break-all font-mono text-[11px] text-[#475569]">
+                          {t('Compromiso:', 'Commitment:')} {ev.sha256Commitment}
+                        </p>
+                        <p className="mt-1 text-[11px] text-[#475569]">
+                          {t(
+                            'Nota: El hash SHA-256 acredita integridad del registro sellado; la disponibilidad del entregable y la aceptación del contratante se verifican de forma independiente.',
+                            'Note: The SHA-256 hash proves anchored metadata integrity; deliverable availability and client acceptance are verified independently.'
+                          )}
+                        </p>
+                        {ev.onChainTxHash && (
+                          <p className="mt-1 break-all font-mono text-[11px] text-[#047857]">
+                            {t('Tx anclada:', 'Anchored Tx:')} {ev.onChainTxHash}
+                          </p>
+                        )}
+                      </>
                     )}
                   </div>
                 ))}
@@ -5753,44 +6013,61 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                             )})`
                           : ''}
                       </p>
-                      <p className="mt-0.5 break-all font-mono text-[11px] text-[#64748B]">
-                        Tx: {tx.txHash}
-                      </p>
-                      <p className="mt-0.5 text-[11px] text-[#64748B]">
-                        Ledger #{tx.ledger} · {t('Firmante:', 'Signer:')}{' '}
-                        {shortHash(tx.signerAddress, 6, 5)} ·{' '}
-                        {tx.feeSponsored
-                          ? t(
-                              'Comisión de red cubierta por TRAMA',
-                              'Network fee covered by TRAMA'
-                            )
-                          : 'Testnet XLM'}
-                      </p>
+                      {isAdvancedView ? (
+                        <>
+                          <p className="mt-0.5 break-all font-mono text-[11px] text-[#475569]">
+                            Tx: {tx.txHash}
+                          </p>
+                          <p className="mt-0.5 text-[11px] text-[#475569]">
+                            Ledger #{tx.ledger} · {t('Firmante:', 'Signer:')}{' '}
+                            {shortHash(tx.signerAddress, 6, 5)} ·{' '}
+                            {tx.feeSponsored
+                              ? t(
+                                  'Comisión de red cubierta por TRAMA',
+                                  'Network fee covered by TRAMA'
+                                )
+                              : 'Testnet XLM'}
+                          </p>
+                        </>
+                      ) : (
+                        <p className="mt-0.5 text-[11px] text-[#475569]">
+                          {new Date(tx.createdAt).toLocaleString(
+                            locale === 'en' ? 'en-US' : 'es-CL'
+                          )}{' '}
+                          ·{' '}
+                          {t(
+                            'Costo de red cubierto por TRAMA ($0)',
+                            'Network cost covered by TRAMA ($0)'
+                          )}
+                        </p>
+                      )}
                     </div>
                     <div className="flex shrink-0 flex-wrap items-center gap-2">
                       {tx.amountUsdc && (
-                        <span className="tabular-nums text-sm font-bold text-[#059669]">
+                        <span className="tabular-nums text-sm font-bold text-[#047857]">
                           {tx.amountUsdc} USDC
                         </span>
                       )}
-                      {tx.trustlessWorkViewerUrl && (
+                      {isAdvancedView && tx.trustlessWorkViewerUrl && (
                         <a
                           href={tx.trustlessWorkViewerUrl}
                           target="_blank"
                           rel="noreferrer"
-                          className="inline-flex items-center gap-1 rounded-lg border border-[#E2E8F0] bg-white px-2.5 py-1.5 font-semibold text-[#059669] hover:border-[#059669]"
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#CBD5E1] bg-white px-2.5 py-1.5 font-semibold text-[#047857] hover:border-[#047857]"
                         >
                           TW Viewer <ExternalLink className="h-3 w-3" />
                         </a>
                       )}
-                      <a
-                        href={tx.explorerUrl}
-                        target="_blank"
-                        rel="noreferrer"
-                        className="inline-flex items-center gap-1 rounded-lg border border-[#E2E8F0] bg-[#F8FAF9] px-3 py-1.5 font-semibold text-[#0F172A] hover:border-[#059669]"
-                      >
-                        Stellar Expert <ExternalLink className="h-3 w-3" />
-                      </a>
+                      {isAdvancedView && (
+                        <a
+                          href={tx.explorerUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="inline-flex items-center gap-1 rounded-lg border border-[#CBD5E1] bg-[#F8FAF9] px-3 py-1.5 font-semibold text-[#0F172A] hover:border-[#047857]"
+                        >
+                          Stellar Expert <ExternalLink className="h-3 w-3" />
+                        </a>
+                      )}
                     </div>
                   </div>
                 ))}

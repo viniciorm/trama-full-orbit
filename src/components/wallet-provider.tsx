@@ -11,6 +11,7 @@ import React, {
 import {
   Check,
   Copy,
+  Download,
   Fingerprint,
   KeyRound,
   Send,
@@ -35,6 +36,7 @@ import {
   translateRecoverableError,
   useTramaI18n,
 } from '@/lib/i18n';
+import { useAccessibleModal } from './use-accessible-modal';
 
 export interface AccountReadiness {
   address: string;
@@ -92,7 +94,7 @@ export function isWalletModalCancelled(error: unknown): boolean {
 }
 
 export function WalletProvider({ children }: { children: React.ReactNode }) {
-  const { locale, t } = useTramaI18n();
+  const { locale, isAdvancedView, t } = useTramaI18n();
   const [session, setSession] = useState<WalletSession | null>(null);
   const [activeGuidedDemo, setActiveGuidedDemo] =
     useState<StoredGuidedDemoSession | null>(null);
@@ -170,6 +172,45 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       pending.reject(new WalletModalCancelledError());
     }
   }, []);
+
+  const closeSecurityModal = useCallback(() => {
+    setSecurityModalOpen(false);
+  }, []);
+
+  const accessModalRef = useAccessibleModal<HTMLDivElement>({
+    isOpen: accessModalOpen,
+    onClose: closeAccessModalAsCancelled,
+  });
+
+  const securityModalRef = useAccessibleModal<HTMLDivElement>({
+    isOpen: Boolean(securityModalOpen && session?.accountType === 'smart_c'),
+    onClose: closeSecurityModal,
+  });
+
+  const handleDownloadRecoveryBundleTxt = useCallback(
+    (bundleCode: string) => {
+      if (typeof window === 'undefined') return;
+      const addrHint = session?.address ? session.address.slice(0, 10) : 'account';
+      const content = [
+        'TRAMA — Public Backup Device Association Bundle (Zero Private Keys)',
+        `Generated (UTC): ${new Date().toISOString()}`,
+        `Account: ${session?.address || ''}`,
+        '',
+        bundleCode,
+        '',
+      ].join('\n');
+      const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `trama-backup-code-${addrHint.toLowerCase()}.txt`;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+    },
+    [session?.address]
+  );
 
   const finishAccessModalSuccess = useCallback(
     async (connected: WalletSession) => {
@@ -737,17 +778,29 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
           aria-modal="true"
           aria-labelledby="trama-access-modal-title"
           data-testid="user-first-access-modal"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeAccessModalAsCancelled();
+          }}
           className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F172A]/60 p-4 backdrop-blur-xs"
         >
-          <div className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-xl sm:p-6">
+          <div
+            ref={accessModalRef}
+            tabIndex={-1}
+            className="max-h-[90vh] w-full max-w-md overflow-y-auto rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-xl sm:p-6"
+          >
             <div className="flex items-start justify-between gap-3">
               <div>
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#059669]">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#047857]">
                   <Fingerprint className="h-3.5 w-3.5 shrink-0" />
-                  {t(
-                    'Sin extensiones · Sin XLM · No custodial',
-                    'No extensions · No XLM needed · Non-custodial'
-                  )}
+                  {isAdvancedView
+                    ? t(
+                        'Sin extensiones · Sin XLM · No custodial',
+                        'No extensions · No XLM needed · Non-custodial'
+                      )
+                    : t(
+                        'Sin extensiones · Costo de red $0 · Control personal',
+                        'No extensions · $0 network cost · Personal control'
+                      )}
                 </span>
                 <h2
                   id="trama-access-modal-title"
@@ -756,17 +809,22 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
                   {t('Accede a tu cuenta en TRAMA', 'Sign in to TRAMA')}
                 </h2>
                 <p className="mt-1 text-xs leading-relaxed text-[#475569]">
-                  {t(
-                    'Usa la huella, Face ID o PIN de tu dispositivo mediante Passkey (recomendado), o conecta una billetera Stellar existente.',
-                    'Use your device fingerprint, Face ID, or PIN via Passkey (recommended), or connect an existing Stellar wallet.'
-                  )}
+                  {isAdvancedView
+                    ? t(
+                        'Usa la huella, Face ID o PIN de tu dispositivo mediante Passkey (Smart Account C...), o conecta una billetera Stellar existente (G...).',
+                        'Use your device fingerprint, Face ID, or PIN via Passkey (Smart Account C...), or connect an existing Stellar wallet (G...).'
+                      )
+                    : t(
+                        'Usa la huella, Face ID o PIN de tu teléfono o computador para crear tu cuenta personal o volver a entrar en segundos.',
+                        'Use your phone or computer fingerprint, Face ID, or PIN to create your personal account or sign back in within seconds.'
+                      )}
                 </p>
               </div>
               <button
                 type="button"
                 aria-label={t('Cerrar ventana de acceso', 'Close sign-in dialog')}
                 onClick={closeAccessModalAsCancelled}
-                className="rounded-lg border border-[#E2E8F0] p-1.5 text-[#64748B] hover:text-[#0F172A]"
+                className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg border border-[#CBD5E1] p-1.5 text-[#475569] hover:text-[#0F172A]"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -780,15 +838,20 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
                   className="block text-xs font-bold text-[#0F172A]"
                 >
                   {t(
-                    'Crear cuenta nueva con Passkey (Recomendado)',
-                    'Create new account with Passkey (Recommended)'
+                    'Crear cuenta nueva con este dispositivo (Recomendado)',
+                    'Create new account on this device (Recommended)'
                   )}
                 </label>
                 <p className="mt-0.5 text-[11px] text-[#475569]">
-                  {t(
-                    'Prepara tu cuenta inteligente personal al instante (Lazy Deploy seguro · Comisión de red cubierta por TRAMA).',
-                    'Prepares your personal Smart Account instantly (safe Lazy Deploy · Network fee covered by TRAMA).'
-                  )}
+                  {isAdvancedView
+                    ? t(
+                        'Prepara tu cuenta inteligente personal al instante (Lazy Deploy seguro · Comisión de red cubierta por TRAMA).',
+                        'Prepares your personal Smart Account instantly (safe Lazy Deploy · Network fee covered by TRAMA).'
+                      )
+                    : t(
+                        'Tu cuenta queda protegida por tu dispositivo y TRAMA cubre el costo técnico de la red ($0).',
+                        'Your account is protected by your device and TRAMA covers network processing costs ($0).'
+                      )}
                 </p>
                 <input
                   id="passkey-device-label"
@@ -800,7 +863,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
                     'e.g., My phone or Laptop'
                   )}
                   data-testid="input-passkey-label"
-                  className="mt-2.5 min-h-[40px] w-full rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs text-[#0F172A]"
+                  className="mt-2.5 min-h-[42px] w-full rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs text-[#0F172A]"
                 />
                 <button
                   type="button"
@@ -809,7 +872,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
                     void createPasskeyAccount(passkeyLabel).catch(() => {})
                   }
                   data-testid="modal-create-passkey-btn"
-                  className="mt-2.5 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[#059669] px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-[#047857] disabled:opacity-60"
+                  className="mt-2.5 inline-flex min-h-[44px] w-full items-center justify-center gap-2 rounded-lg bg-[#047857] px-4 py-2.5 text-xs font-semibold text-white transition hover:bg-[#065F46] disabled:opacity-60"
                 >
                   <Fingerprint className="h-4 w-4 shrink-0" />
                   {t(
@@ -819,18 +882,18 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
                 </button>
               </div>
 
-              {/* Primary Option 2: Sign in with existing Passkey / Multi-device recovery */}
+              {/* Primary Option 2: Sign in with existing Passkey */}
               <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] p-4">
                 <p className="text-xs font-bold text-[#0F172A]">
                   {t(
-                    'Ya tengo una cuenta Passkey',
-                    'I already have a Passkey account'
+                    'Ya tengo una cuenta en TRAMA',
+                    'I already have a TRAMA account'
                   )}
                 </p>
                 <p className="mt-0.5 text-[11px] text-[#475569]">
                   {t(
-                    'Accede con tu Passkey sincronizada (iCloud / Google / 1Password) o desde un dispositivo de respaldo vinculado.',
-                    'Sign in with your synced Passkey (iCloud / Google / 1Password) or an enrolled backup device.'
+                    'Accede con tu Passkey guardada o sincronizada (Google, iCloud, Windows o gestor de contraseñas).',
+                    'Sign in with your saved or synced Passkey (Google, iCloud, Windows, or password manager).'
                   )}
                 </p>
                 <button
@@ -840,94 +903,111 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
                     void connectExistingPasskey().catch(() => {})
                   }
                   data-testid="modal-connect-passkey-btn"
-                  className="mt-2.5 inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-lg border border-[#059669] bg-white px-4 py-2 text-xs font-semibold text-[#047857] transition hover:bg-[#ECFDF5] disabled:opacity-60"
+                  className="mt-2.5 inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-lg border border-[#047857] bg-white px-4 py-2 text-xs font-semibold text-[#047857] transition hover:bg-[#ECFDF5] disabled:opacity-60"
                 >
                   <KeyRound className="h-4 w-4 shrink-0" />
-                  {t('Ingresar con Passkey existente', 'Sign in with existing Passkey')}
+                  {t('Ingresar con mi Passkey', 'Sign in with existing Passkey')}
                 </button>
+              </div>
 
-                <button
-                  type="button"
-                  onClick={() => setShowRecoveryImport((v) => !v)}
-                  data-testid="toggle-recovery-bundle-btn"
-                  className="mt-2 text-[11px] font-semibold text-[#059669] hover:underline"
-                >
-                  {showRecoveryImport
-                    ? t(
-                        'Ocultar código de respaldo entre dispositivos',
-                        'Hide cross-device backup code'
-                      )
-                    : t(
-                        '¿Usas una Passkey de respaldo de otro ecosistema? Importar código',
-                        'Using a backup Passkey from another ecosystem? Import code'
-                      )}
-                </button>
+              {/* Progressive Disclosure: Secondary Options (Backup Code Import + Web3 Stellar Wallet) */}
+              <details
+                data-testid="other-signin-options-details"
+                open={isAdvancedView || showRecoveryImport}
+                className="rounded-xl border border-[#E2E8F0] bg-white px-4 py-3 text-xs"
+              >
+                <summary className="cursor-pointer font-semibold text-[#475569] hover:text-[#0F172A]">
+                  {t(
+                    'Otras opciones de acceso (Billetera Stellar o código de respaldo)',
+                    'Other sign-in options (Stellar Wallet or backup code)'
+                  )}
+                </summary>
 
-                {showRecoveryImport && (
-                  <div className="mt-2 space-y-2">
-                    <label
-                      htmlFor="recovery-bundle-input"
-                      className="block text-[11px] font-semibold text-[#475569]"
-                    >
-                      {t(
-                        'Código público de asociación de respaldo (sin claves privadas)',
-                        'Public backup association bundle (contains zero private keys)'
-                      )}
-                    </label>
-                    <textarea
-                      id="recovery-bundle-input"
-                      rows={2}
-                      value={recoveryCodeInput}
-                      onChange={(e) => setRecoveryCodeInput(e.target.value)}
-                      placeholder={t(
-                        'Pega aquí el código generado al vincular tu Passkey de respaldo...',
-                        'Paste the public recovery code generated when enrolling your backup Passkey...'
-                      )}
-                      data-testid="input-recovery-bundle"
-                      className="w-full rounded-lg border border-[#CBD5E1] bg-white p-2 font-mono text-[11px] text-[#0F172A]"
-                    />
+                <div className="mt-3 space-y-3">
+                  <div>
                     <button
                       type="button"
-                      disabled={Boolean(modalBusy) || !recoveryCodeInput.trim()}
-                      onClick={() =>
-                        void connectExistingPasskey({
-                          recoveryBundleCode: recoveryCodeInput.trim(),
-                        }).catch(() => {})
-                      }
-                      data-testid="modal-connect-recovery-bundle-btn"
-                      className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-lg bg-[#0F172A] px-3 py-2 text-xs font-semibold text-white hover:bg-[#1E293B] disabled:opacity-50"
+                      disabled={Boolean(modalBusy)}
+                      onClick={() => void connectClassicWallet().catch(() => {})}
+                      data-testid="modal-connect-classic-wallet-btn"
+                      className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-lg border border-[#CBD5E1] bg-[#F8FAF9] px-4 py-2 text-xs font-semibold text-[#0F172A] transition hover:border-[#047857] hover:bg-white disabled:opacity-60"
                     >
+                      <Wallet className="h-4 w-4 shrink-0 text-[#047857]" />
                       {t(
-                        'Verificar y recuperar acceso con Passkey de respaldo',
-                        'Verify & recover access with backup Passkey'
+                        'Opción Web3: Conectar billetera Stellar (G...)',
+                        'Web3 Option: Connect Stellar Wallet (G...)'
                       )}
                     </button>
+                    <p className="mt-1 text-center text-[10px] text-[#475569]">
+                      {t(
+                        'Compatible con Freighter, Albedo (móvil/web), xBull, LOBSTR, Hana y Rabet.',
+                        'Compatible with Freighter, Albedo (mobile/web), xBull, LOBSTR, Hana & Rabet.'
+                      )}
+                    </p>
                   </div>
-                )}
-              </div>
 
-              {/* Secondary Option: Traditional Web3 Stellar Wallet */}
-              <div className="border-t border-[#E2E8F0] pt-3">
-                <button
-                  type="button"
-                  disabled={Boolean(modalBusy)}
-                  onClick={() => void connectClassicWallet().catch(() => {})}
-                  data-testid="modal-connect-classic-wallet-btn"
-                  className="inline-flex min-h-[42px] w-full items-center justify-center gap-2 rounded-lg border border-[#CBD5E1] bg-white px-4 py-2 text-xs font-semibold text-[#475569] transition hover:border-[#0F172A] hover:text-[#0F172A] disabled:opacity-60"
-                >
-                  <Wallet className="h-4 w-4 shrink-0" />
-                  {t(
-                    'Opción Web3: Conectar billetera Stellar (G...)',
-                    'Web3 Option: Connect Stellar Wallet (G...)'
-                  )}
-                </button>
-                <p className="mt-1 text-center text-[10px] text-[#64748B]">
-                  {t(
-                    'Compatible con Varial/Freighter, Albedo (móvil/web), xBull, LOBSTR, Hana y Rabet.',
-                    'Compatible with Varial/Freighter, Albedo (mobile/web), xBull, LOBSTR, Hana & Rabet.'
-                  )}
-                </p>
-              </div>
+                  <div className="border-t border-[#E2E8F0] pt-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setShowRecoveryImport((v) => !v)}
+                      data-testid="toggle-recovery-bundle-btn"
+                      className="text-[11px] font-semibold text-[#047857] hover:underline"
+                    >
+                      {showRecoveryImport
+                        ? t(
+                            'Ocultar código de respaldo entre dispositivos',
+                            'Hide cross-device backup code'
+                          )
+                        : t(
+                            '¿Vinculaste un dispositivo de respaldo distinto? Importar código',
+                            'Enrolled a separate backup device? Import backup code'
+                          )}
+                    </button>
+
+                    {showRecoveryImport && (
+                      <div className="mt-2 space-y-2">
+                        <label
+                          htmlFor="recovery-bundle-input"
+                          className="block text-[11px] font-semibold text-[#475569]"
+                        >
+                          {t(
+                            'Código público de respaldo (no contiene claves privadas)',
+                            'Public backup association code (contains zero private keys)'
+                          )}
+                        </label>
+                        <textarea
+                          id="recovery-bundle-input"
+                          rows={2}
+                          value={recoveryCodeInput}
+                          onChange={(e) => setRecoveryCodeInput(e.target.value)}
+                          placeholder={t(
+                            'Pega aquí el código o contenido del archivo .txt de respaldo...',
+                            'Paste the backup code generated when enrolling your backup device...'
+                          )}
+                          data-testid="input-recovery-bundle"
+                          className="w-full rounded-lg border border-[#CBD5E1] bg-white p-2 font-mono text-[11px] text-[#0F172A]"
+                        />
+                        <button
+                          type="button"
+                          disabled={Boolean(modalBusy) || !recoveryCodeInput.trim()}
+                          onClick={() =>
+                            void connectExistingPasskey({
+                              recoveryBundleCode: recoveryCodeInput.trim(),
+                            }).catch(() => {})
+                          }
+                          data-testid="modal-connect-recovery-bundle-btn"
+                          className="inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-lg bg-[#0F172A] px-3 py-2 text-xs font-semibold text-white hover:bg-[#1E293B] disabled:opacity-50"
+                        >
+                          {t(
+                            'Verificar y recuperar acceso con dispositivo de respaldo',
+                            'Verify & recover access with backup device'
+                          )}
+                        </button>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </details>
 
               {modalBusy && (
                 <p
@@ -942,7 +1022,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
                 <p
                   role="alert"
                   data-testid="access-modal-error"
-                  className="rounded-lg bg-red-50 p-2.5 text-xs font-medium text-red-700"
+                  className="rounded-lg bg-red-50 p-2.5 text-xs font-medium text-red-800"
                 >
                   {modalError}
                 </p>
@@ -959,36 +1039,50 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
           aria-modal="true"
           aria-labelledby="trama-security-modal-title"
           data-testid="smart-account-security-modal"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) closeSecurityModal();
+          }}
           className="fixed inset-0 z-50 flex items-center justify-center bg-[#0F172A]/60 p-4 backdrop-blur-xs"
         >
-          <div className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-xl sm:p-6">
+          <div
+            ref={securityModalRef}
+            tabIndex={-1}
+            className="max-h-[90vh] w-full max-w-lg overflow-y-auto rounded-2xl border border-[#E2E8F0] bg-white p-5 shadow-xl sm:p-6"
+          >
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#059669]">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#047857]">
                   <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
-                  {t(
-                    'Smart Account OpenZeppelin v0.8.0 · Comisión de red cubierta por TRAMA',
-                    'OpenZeppelin v0.8.0 Smart Account · Network fee covered by TRAMA'
-                  )}
+                  {isAdvancedView
+                    ? t(
+                        'Smart Account OpenZeppelin v0.8.0 · Comisión de red cubierta por TRAMA',
+                        'OpenZeppelin v0.8.0 Smart Account · Network fee covered by TRAMA'
+                      )
+                    : t(
+                        'Cuenta personal protegida · Costo de red cubierto por TRAMA ($0)',
+                        'Protected personal account · Network cost covered by TRAMA ($0)'
+                      )}
                 </span>
                 <h2
                   id="trama-security-modal-title"
                   className="font-heading mt-2 text-lg font-bold text-[#0F172A]"
                 >
                   {t(
-                    'Seguridad, Respaldo y Retiro de Fondos',
-                    'Security, Backup Passkeys & USDC Withdrawal'
+                    'Seguridad, Dispositivos de Respaldo y Retiro',
+                    'Security, Backup Devices & USDC Withdrawal'
                   )}
                 </h2>
-                <p className="mt-0.5 break-all font-mono text-[11px] text-[#64748B]">
-                  {session.address}
-                </p>
+                {isAdvancedView && (
+                  <p className="mt-0.5 break-all font-mono text-[11px] text-[#475569]">
+                    {session.address}
+                  </p>
+                )}
               </div>
               <button
                 type="button"
                 aria-label={t('Cerrar panel de seguridad', 'Close security panel')}
-                onClick={() => setSecurityModalOpen(false)}
-                className="rounded-lg border border-[#E2E8F0] p-1.5 text-[#64748B] hover:text-[#0F172A]"
+                onClick={closeSecurityModal}
+                className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg border border-[#CBD5E1] p-1.5 text-[#475569] hover:text-[#0F172A]"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -998,22 +1092,22 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
             <div className="mt-4 rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] p-4">
               <p className="text-xs font-bold text-[#0F172A]">
                 {t(
-                  `Credenciales Passkey autorizadas on-chain (${rulesList.length})`,
-                  `Authorized on-chain Passkey credentials (${rulesList.length})`
+                  `Dispositivos autorizados (${rulesList.length})`,
+                  `Authorized devices (${rulesList.length})`
                 )}
               </p>
-              <p className="mt-0.5 text-[11px] text-[#64748B]">
+              <p className="mt-0.5 text-[11px] text-[#475569]">
                 {t(
-                  'Verificadas en tiempo real contra Soroban RPC. Cada regla opera en modo 1-de-1 independiente para evitar bloqueos por pérdida de dispositivo.',
-                  'Verified live against Soroban RPC. Each rule operates in independent 1-of-1 mode to prevent lockout if a device is lost.'
+                  'Agrega un segundo dispositivo o llave USB de respaldo para conservar siempre el acceso aunque pierdas tu equipo principal.',
+                  'Enroll a second device or USB security key as backup so you always retain access even if your primary device is lost.'
                 )}
               </p>
 
               {loadingRules ? (
-                <p className="mt-2 text-xs text-[#64748B]">
+                <p className="mt-2 text-xs text-[#475569]">
                   {t(
-                    'Consultando reglas en Soroban RPC...',
-                    'Querying rules on Soroban RPC...'
+                    'Consultando dispositivos vinculados...',
+                    'Checking enrolled devices...'
                   )}
                 </p>
               ) : (
@@ -1025,17 +1119,21 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
                     >
                       <div className="min-w-0">
                         <p className="font-semibold text-[#0F172A]">
-                          {t('Regla', 'Rule')} #{rule.contextRuleId} · {rule.name}
+                          {isAdvancedView
+                            ? `${t('Regla', 'Rule')} #${rule.contextRuleId} · ${rule.name}`
+                            : rule.name}
                           {rule.isCurrentDeviceRule && (
-                            <span className="ml-2 rounded-full bg-[#ECFDF5] px-2 py-0.5 text-[10px] font-bold text-[#059669]">
-                              {t('Activa aquí', 'Active here')}
+                            <span className="ml-2 rounded-full bg-[#ECFDF5] px-2 py-0.5 text-[10px] font-bold text-[#047857]">
+                              {t('Activo aquí', 'Active here')}
                             </span>
                           )}
                         </p>
-                        <p className="break-all font-mono text-[10px] text-[#64748B]">
-                          {t('Credencial', 'Credential')}:{' '}
-                          {rule.credentialIds[0]?.slice(0, 18)}…
-                        </p>
+                        {isAdvancedView && (
+                          <p className="break-all font-mono text-[10px] text-[#475569]">
+                            {t('Credencial', 'Credential')}:{' '}
+                            {rule.credentialIds[0]?.slice(0, 18)}…
+                          </p>
+                        )}
                       </div>
                       {!rule.isCurrentDeviceRule && rulesList.length > 1 && (
                         <button
@@ -1043,7 +1141,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
                           disabled={Boolean(securityBusy)}
                           onClick={() => void handleRevokeRule(rule.contextRuleId)}
                           data-testid={`revoke-rule-${rule.contextRuleId}-btn`}
-                          className="inline-flex min-h-[34px] items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-700 hover:bg-red-100"
+                          className="inline-flex min-h-[36px] items-center gap-1 rounded-lg border border-red-200 bg-red-50 px-2.5 py-1 text-[11px] font-semibold text-red-800 hover:bg-red-100"
                         >
                           <Trash2 className="h-3.5 w-3.5" />
                           {t('Revocar', 'Revoke')}
@@ -1061,8 +1159,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
                   className="block text-[11px] font-semibold text-[#475569]"
                 >
                   {t(
-                    'Vincular Passkey de respaldo adicional (llave USB o segundo dispositivo)',
-                    'Enroll additional backup Passkey (USB security key or second device)'
+                    'Vincular dispositivo adicional de respaldo (llave USB o segundo equipo)',
+                    'Enroll additional backup device (USB security key or second device)'
                   )}
                 </label>
                 <div className="mt-1.5 flex flex-col gap-2 sm:flex-row">
@@ -1072,14 +1170,14 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
                     value={backupNickname}
                     onChange={(e) => setBackupNickname(e.target.value)}
                     placeholder={t('Dispositivo de respaldo', 'Backup device')}
-                    className="min-h-[38px] flex-1 rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs"
+                    className="min-h-[40px] flex-1 rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs"
                   />
                   <button
                     type="button"
                     disabled={Boolean(securityBusy)}
                     onClick={() => void handleAddBackupPasskey()}
                     data-testid="add-backup-passkey-btn"
-                    className="inline-flex min-h-[38px] items-center justify-center gap-1.5 rounded-lg bg-[#059669] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#047857] disabled:opacity-60"
+                    className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-lg bg-[#047857] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[#065F46] disabled:opacity-60"
                   >
                     <KeyRound className="h-3.5 w-3.5" />
                     {t('Agregar respaldo', 'Add backup')}
@@ -1090,8 +1188,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
                   <div className="mt-3 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] p-3">
                     <p className="text-[11px] font-bold text-[#047857]">
                       {t(
-                        'Código público de asociación para tu dispositivo de respaldo:',
-                        'Public association code for your backup device:'
+                        'Guarda este código de asociación para tu dispositivo de respaldo:',
+                        'Save this association code for your backup device:'
                       )}
                     </p>
                     <p
@@ -1100,26 +1198,39 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
                     >
                       {generatedRecoveryCode}
                     </p>
-                    <button
-                      type="button"
-                      onClick={async () => {
-                        await navigator.clipboard.writeText(generatedRecoveryCode);
-                        setCopiedRecovery(true);
-                        setTimeout(() => setCopiedRecovery(false), 2000);
-                      }}
-                      className="mt-2 inline-flex items-center gap-1 rounded-md border border-[#059669] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#047857]"
-                    >
-                      {copiedRecovery ? (
-                        <>
-                          <Check className="h-3 w-3" /> {t('Copiado', 'Copied')}
-                        </>
-                      ) : (
-                        <>
-                          <Copy className="h-3 w-3" />{' '}
-                          {t('Copiar código de respaldo', 'Copy backup code')}
-                        </>
-                      )}
-                    </button>
+                    <div className="mt-2 flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={async () => {
+                          await navigator.clipboard.writeText(generatedRecoveryCode);
+                          setCopiedRecovery(true);
+                          setTimeout(() => setCopiedRecovery(false), 2000);
+                        }}
+                        className="inline-flex min-h-[34px] items-center gap-1 rounded-md border border-[#047857] bg-white px-2.5 py-1 text-[11px] font-semibold text-[#047857]"
+                      >
+                        {copiedRecovery ? (
+                          <>
+                            <Check className="h-3 w-3" /> {t('Copiado', 'Copied')}
+                          </>
+                        ) : (
+                          <>
+                            <Copy className="h-3 w-3" />{' '}
+                            {t('Copiar código', 'Copy code')}
+                          </>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          handleDownloadRecoveryBundleTxt(generatedRecoveryCode)
+                        }
+                        data-testid="download-recovery-bundle-btn"
+                        className="inline-flex min-h-[34px] items-center gap-1 rounded-md bg-[#047857] px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-[#065F46]"
+                      >
+                        <Download className="h-3 w-3" />
+                        {t('Guardar archivo .txt', 'Download .txt backup')}
+                      </button>
+                    </div>
                   </div>
                 )}
               </div>
@@ -1132,8 +1243,17 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
             >
               <p className="text-xs font-bold text-[#0F172A]">
                 {t(
-                  'Enviar o retirar USDC (Comisión de red cubierta por TRAMA)',
-                  'Send or withdraw USDC (Network fee covered by TRAMA)'
+                  'Enviar o retirar dólares digitales USDC (Costo de red $0)',
+                  'Send or withdraw digital dollars USDC ($0 network fee)'
+                )}
+              </p>
+              <p
+                data-testid="withdraw-memo-warning"
+                className="mt-1 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-1.5 text-[11px] text-[#92400E]"
+              >
+                {t(
+                  'Importante: envía únicamente a cuentas personales Stellar (G... o C...) que no exijan etiqueta MEMO obligatoria de un exchange centralizado.',
+                  'Important: send strictly to personal Stellar accounts (G... or C...) that do not require a centralized exchange MEMO tag.'
                 )}
               </p>
               <div className="mt-2.5 grid gap-2.5 sm:grid-cols-3">
@@ -1143,8 +1263,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
                     className="block text-[11px] font-semibold text-[#475569]"
                   >
                     {t(
-                      'Dirección Stellar destino (G... o C...)',
-                      'Destination Stellar address (G... or C...)'
+                      'Cuenta Stellar destino (G... o C...)',
+                      'Destination Stellar account (G... or C...)'
                     )}
                   </label>
                   <input

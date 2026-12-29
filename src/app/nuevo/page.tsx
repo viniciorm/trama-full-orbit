@@ -81,6 +81,7 @@ function NewAgreementFormContent() {
   const {
     locale,
     currency,
+    isAdvancedView,
     activeQuote,
     configuredPlatformFeeBps,
     formatRef,
@@ -391,10 +392,7 @@ function NewAgreementFormContent() {
           initiatorAddress: activeAddress,
           clientAddress: initiatorRole === 'client' ? activeAddress : undefined,
           arbiterAddress: arbiterAddress.trim() || undefined,
-          pendingDeployPayload:
-            initiatorRole === 'provider' && activeSession.pendingDeployPayload
-              ? activeSession.pendingDeployPayload
-              : undefined,
+          pendingDeployPayload: activeSession.pendingDeployPayload || undefined,
           milestones: milestoneRows.map((m) => ({
             title: m.title,
             description: m.description,
@@ -445,7 +443,7 @@ function NewAgreementFormContent() {
           <ArrowLeft className="h-4 w-4 shrink-0" />
           {t('Volver al inicio', 'Back to home')}
         </Link>
-        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1 text-xs font-semibold text-[#059669]">
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1 text-xs font-semibold text-[#047857]">
           {TEMPLATE_ICON_MAP[selectedTemplateId]}
           Smart Brief · {activeTemplate.name[locale]}
         </span>
@@ -499,14 +497,14 @@ function NewAgreementFormContent() {
                     aria-pressed={isSelected}
                     className={`flex flex-col justify-between rounded-xl border p-3 text-left transition ${
                       isSelected
-                        ? 'border-[#059669] bg-[#ECFDF5] text-[#0F172A]'
+                        ? 'border-[#047857] bg-[#ECFDF5] text-[#0F172A]'
                         : 'border-[#E2E8F0] bg-[#F8FAF9] text-[#475569] hover:border-[#CBD5E1] hover:bg-white'
                     }`}
                   >
                     <div>
                       <div className="flex items-center justify-between gap-1.5">
                         <span className="inline-flex items-center gap-1.5 text-xs font-bold text-[#0F172A]">
-                          <span className="text-[#059669]">
+                          <span className="text-[#047857]">
                             {TEMPLATE_ICON_MAP[tpl.id]}
                           </span>
                           {tpl.name[locale]}
@@ -516,7 +514,7 @@ function NewAgreementFormContent() {
                         {tpl.tagline[locale]}
                       </p>
                     </div>
-                    <p className="mt-2 text-[10px] font-semibold text-[#059669]">
+                    <p className="mt-2 text-[10px] font-semibold text-[#047857]">
                       {tpl.milestones.length} {t('hitos', 'milestones')} (
                       {tpl.milestones.map((m) => `${m.percent}%`).join(' / ')})
                     </p>
@@ -645,11 +643,11 @@ function NewAgreementFormContent() {
                 </label>
                 <input
                   id="event-date"
-                  type="text"
+                  type="date"
                   required
                   value={eventDate}
                   onChange={(e) => setEventDate(e.target.value)}
-                  className="mt-1 min-h-[44px] w-full rounded-lg border border-[#E2E8F0] bg-white px-3.5 py-2 text-sm text-[#0F172A] focus:border-[#059669] focus:outline-none"
+                  className="mt-1 min-h-[44px] w-full rounded-lg border border-[#E2E8F0] bg-white px-3.5 py-2 text-sm text-[#0F172A] focus:border-[#047857] focus:outline-none"
                 />
               </div>
             </div>
@@ -761,22 +759,22 @@ function NewAgreementFormContent() {
               </div>
 
               <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                <span className="text-[#64748B]">
+                <span className="text-[#475569]">
                   {t('Presupuesto rápido:', 'Quick budget:')}
                 </span>
                 <button
                   type="button"
                   onClick={() => applyTotalBudget('1.00')}
-                  className="min-h-[34px] rounded-md border border-[#E2E8F0] bg-[#F8FAF9] px-2.5 py-1 font-semibold text-[#0F172A] hover:border-[#059669]"
+                  className="min-h-[36px] rounded-md border border-[#CBD5E1] bg-[#F8FAF9] px-2.5 py-1 font-semibold text-[#0F172A] hover:border-[#047857]"
                 >
-                  1.00 USDC
+                  {t('1.00 USDC (práctica)', '1.00 USDC (practice)')}
                 </button>
                 <button
                   type="button"
                   onClick={() =>
                     applyTotalBudget(activeTemplate.recommendedRealBudgetUsdc)
                   }
-                  className="min-h-[34px] rounded-md border border-[#E2E8F0] bg-[#F8FAF9] px-2.5 py-1 font-semibold text-[#0F172A] hover:border-[#059669]"
+                  className="min-h-[36px] rounded-md border border-[#CBD5E1] bg-[#F8FAF9] px-2.5 py-1 font-semibold text-[#0F172A] hover:border-[#047857]"
                 >
                   {activeTemplate.recommendedRealBudgetUsdc} USDC
                 </button>
@@ -807,7 +805,7 @@ function NewAgreementFormContent() {
                     className="tabular-nums min-h-[38px] w-32 rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-sm font-bold text-[#0F172A]"
                   />
                   {formatRef(totalSumUsdc) && (
-                    <span className="tabular-nums text-xs font-semibold text-[#059669]">
+                    <span className="tabular-nums text-xs font-semibold text-[#047857]">
                       {formatRef(totalSumUsdc)}
                     </span>
                   )}
@@ -816,13 +814,16 @@ function NewAgreementFormContent() {
             </div>
 
             {milestoneRows.map((row, idx) => (
-              <div
+              <fieldset
                 key={idx}
                 data-testid={`draft-milestone-row-${idx}`}
                 className="rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] p-4"
               >
+                <legend className="sr-only">
+                  {t(`Hito ${idx + 1}`, `Milestone ${idx + 1}`)}
+                </legend>
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#059669]">
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-[#047857]">
                     {row.verificationType === 'checkin_pin_qr' ? (
                       <QrCode className="h-3.5 w-3.5 shrink-0" />
                     ) : (
@@ -834,7 +835,7 @@ function NewAgreementFormContent() {
 
                   <div className="flex items-center gap-2">
                     {formatRef(row.amountUsdc) && (
-                      <span className="tabular-nums text-xs font-medium text-[#64748B]">
+                      <span className="tabular-nums text-xs font-medium text-[#475569]">
                         {formatRef(row.amountUsdc)}
                       </span>
                     )}
@@ -846,7 +847,7 @@ function NewAgreementFormContent() {
                           `Eliminar Hito ${idx + 1}`,
                           `Remove Milestone ${idx + 1}`
                         )}
-                        className="rounded-md border border-red-200 bg-white p-1 text-red-600 hover:bg-red-50"
+                        className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-md border border-red-200 bg-white p-2 text-red-700 hover:bg-red-50"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
@@ -999,12 +1000,14 @@ function NewAgreementFormContent() {
                         {t('PIN / QR presencial', 'On-site PIN / QR')}
                       </option>
                       <option value="deliverable_evidence">
-                        {t('Entrega digital SHA-256', 'Deliverable SHA-256')}
+                        {isAdvancedView
+                          ? t('Entrega digital SHA-256', 'Deliverable SHA-256')
+                          : t('Entrega digital verificada', 'Verified digital delivery')}
                       </option>
                     </select>
                   </div>
                 </div>
-              </div>
+              </fieldset>
             ))}
 
             {milestoneRows.length < 5 && (
@@ -1012,7 +1015,7 @@ function NewAgreementFormContent() {
                 type="button"
                 onClick={handleAddMilestone}
                 data-testid="add-milestone-btn"
-                className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border border-dashed border-[#059669] bg-[#ECFDF5]/50 px-3.5 py-1.5 text-xs font-semibold text-[#047857] hover:bg-[#ECFDF5]"
+                className="inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border border-dashed border-[#047857] bg-[#ECFDF5]/60 px-3.5 py-1.5 text-xs font-semibold text-[#047857] hover:bg-[#ECFDF5]"
               >
                 <Plus className="h-3.5 w-3.5" />
                 {t(
@@ -1023,41 +1026,58 @@ function NewAgreementFormContent() {
             )}
           </div>
 
-          {/* Non-Custodial Dispute Governance */}
-          <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] p-4">
-            <div className="flex items-start gap-2.5">
-              <Scale className="mt-0.5 h-4 w-4 shrink-0 text-[#059669]" />
-              <div className="min-w-0 flex-1">
-                <label
-                  htmlFor="arbiter-address"
-                  className="block text-xs font-bold text-[#0F172A]"
-                >
-                  {t(
-                    'Árbitro o mediador no custodial para disputas (Opcional · Cuenta Stellar G...)',
-                    'Non-custodial dispute arbiter (Optional · Classic Stellar G... account)'
-                  )}
-                </label>
-                <p className="mt-0.5 text-[11px] leading-relaxed text-[#475569]">
-                  {t(
-                    'Si se abre una disputa sobre hitos aún no liberados, únicamente el rol dispute_resolver en el contrato oficial Trustless Work V2 puede distribuir ese saldo. Si lo dejas en blanco en Testnet, se utiliza el mediador del entorno de pruebas.',
-                    'If a dispute is opened on unreleased milestones, only the dispute_resolver role in the official Trustless Work V2 contract can distribute those funds. Leave blank on Testnet to use the configured test mediator.'
-                  )}
-                </p>
-                <input
-                  id="arbiter-address"
-                  type="text"
-                  value={arbiterAddress}
-                  onChange={(e) => setArbiterAddress(e.target.value)}
-                  placeholder={t(
-                    'Opcional: G... (mediador acordado por ambas partes)',
-                    'Optional: G... (mediator agreed by both parties)'
-                  )}
-                  data-testid="input-arbiter-address"
-                  className="mt-2 min-h-[40px] w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 font-mono text-xs text-[#0F172A] focus:border-[#059669] focus:outline-none"
-                />
-              </div>
+          {/* Non-Custodial Dispute Governance (`D4`: Passkey C... or Stellar Wallet G...) */}
+          <details
+            data-testid="optional-arbiter-details"
+            open={isAdvancedView || Boolean(arbiterAddress.trim())}
+            className="rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] p-4"
+          >
+            <summary className="flex cursor-pointer items-center gap-2 text-xs font-bold text-[#0F172A]">
+              <Scale className="h-4 w-4 shrink-0 text-[#047857]" />
+              <span>
+                {isAdvancedView
+                  ? t(
+                      'Árbitro o mediador no custodial para disputas (Opcional · Cuenta Passkey C... o Stellar G...)',
+                      'Non-custodial dispute arbiter (Optional · Passkey C... or Stellar G... account)'
+                    )
+                  : t(
+                      'Opcional: designar a una persona mediadora para desacuerdos',
+                      'Optional: designate an external mediator for disagreements'
+                    )}
+              </span>
+            </summary>
+            <div className="mt-2.5 pl-6">
+              <label htmlFor="arbiter-address" className="sr-only">
+                {t(
+                  'Dirección de la cuenta mediadora (Passkey C... o Stellar G...)',
+                  'Mediator account address (Passkey C... or Stellar G...)'
+                )}
+              </label>
+              <p className="text-[11px] leading-relaxed text-[#475569]">
+                {isAdvancedView
+                  ? t(
+                      'Si se abre una disputa sobre hitos aún no liberados, únicamente el rol dispute_resolver en el contrato oficial Trustless Work V2 (compatible con Smart Accounts Passkey C... y billeteras G...) puede distribuir ese saldo. Si lo dejas en blanco en Testnet, se utiliza el mediador del entorno de pruebas.',
+                      'If a dispute is opened on unreleased milestones, only the dispute_resolver role in the official Trustless Work V2 contract (compatible with both Passkey C... Smart Accounts and classic G... wallets) can distribute those funds. Leave blank on Testnet to use the configured test mediator.'
+                    )
+                  : t(
+                      'Si surgiera un desacuerdo antes de liberar un pago, solo la persona mediadora acordada podrá repartir o devolver ese dinero protegido (puede usar su propia cuenta Passkey C... o billetera G...). Si lo dejas vacío, se usa el mediador de práctica.',
+                      'If a disagreement arises before releasing a payout, only the agreed mediator can split or refund that protected money (using their own Passkey C... account or G... wallet). Leave blank to use the practice mediator.'
+                    )}
+              </p>
+              <input
+                id="arbiter-address"
+                type="text"
+                value={arbiterAddress}
+                onChange={(e) => setArbiterAddress(e.target.value)}
+                placeholder={t(
+                  'Opcional: C... (Passkey) o G... (mediador externo acordado)',
+                  'Optional: C... (Passkey) or G... (agreed external mediator)'
+                )}
+                data-testid="input-arbiter-address"
+                className="mt-2 min-h-[42px] w-full rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 font-mono text-xs text-[#0F172A] focus:border-[#047857] focus:outline-none"
+              />
             </div>
-          </div>
+          </details>
 
           {/* Transparent Financial Summary Box (Sections 7 & 8) */}
           <div className="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5] p-4">
@@ -1110,7 +1130,7 @@ function NewAgreementFormContent() {
                 </p>
               </div>
               <div className="shrink-0 text-left sm:text-right">
-                <p className="tabular-nums font-heading text-2xl font-bold text-[#059669]">
+                <p className="tabular-nums font-heading text-2xl font-bold text-[#047857]">
                   {totalFormatted} USDC
                 </p>
                 {formatRef(totalSumUsdc) && (
@@ -1125,14 +1145,14 @@ function NewAgreementFormContent() {
           {errorMsg && (
             <div
               role="alert"
-              className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-700"
+              className="rounded-lg border border-red-200 bg-red-50 p-3 text-xs font-medium text-red-800"
             >
               {errorMsg}
             </div>
           )}
 
           <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-            <p className="text-xs text-[#64748B]">
+            <p className="text-xs text-[#475569]">
               {session ? (
                 <>
                   {t('Originarás como', 'Originating as')}{' '}
@@ -1140,8 +1160,10 @@ function NewAgreementFormContent() {
                     {initiatorRole === 'provider'
                       ? t('prestador', 'service provider')
                       : t('contratante', 'contracting client')}
-                  </strong>{' '}
-                  ({session.address.slice(0, 6)}…{session.address.slice(-4)})
+                  </strong>
+                  {isAdvancedView
+                    ? ` (${session.address.slice(0, 6)}…${session.address.slice(-4)})`
+                    : ''}
                 </>
               ) : (
                 t(
@@ -1155,7 +1177,7 @@ function NewAgreementFormContent() {
               type="submit"
               disabled={submitting}
               data-testid="submit-create-agreement-btn"
-              className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg bg-[#059669] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#047857] disabled:opacity-60"
+              className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg bg-[#047857] px-6 py-3 text-sm font-semibold text-white transition hover:bg-[#065F46] disabled:opacity-60"
             >
               {!session && <Fingerprint className="h-4 w-4 shrink-0" />}
               {submitting

@@ -5,17 +5,31 @@
   --surface: #ffffff;
   --ink: #0f172a;
   --slate: #475569;
-  --muted: #64748b;
+  --muted: #475569;
   --border: #e2e8f0;
-  --emerald: #059669;
-  --emerald-dark: #047857;
+  --emerald: #047857;
+  --emerald-dark: #065f46;
   --emerald-soft: #ecfdf5;
   --emerald-border: #a7f3d0;
-  --amber: #d97706;
+  --amber: #b45309;
+  --amber-text: #92400e;
   --amber-soft: #fffbeb;
   --amber-border: #fde68a;
+  --brand-violet: #6d4aff;
+  --brand-mint: #42e8b4;
   --font-manrope: "Manrope", system-ui, -apple-system, sans-serif;
   --font-inter: "Inter", system-ui, -apple-system, sans-serif;
+}
+
+a:focus-visible,
+button:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible,
+summary:focus-visible,
+[tabindex]:focus-visible {
+  outline: 2px solid #047857;
+  outline-offset: 2px;
 }
 
 body {

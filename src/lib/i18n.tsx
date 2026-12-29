@@ -16,9 +16,33 @@ import {
 } from '@/core/ports/fx-rate-port';
 
 export type TramaLocale = 'es' | 'en';
+export type TramaViewMode = 'simple' | 'advanced';
 
 const LOCALE_STORAGE_KEY = 'trama:locale:v1';
 const CURRENCY_STORAGE_KEY = 'trama:ref-currency:v1';
+const VIEW_MODE_STORAGE_KEY = 'trama:view-mode:v1';
+
+export function resolveInitialViewMode(
+  searchString: string | null | undefined,
+  savedStorageValue: string | null | undefined
+): TramaViewMode {
+  if (searchString) {
+    const clean = searchString.startsWith('?')
+      ? searchString.slice(1)
+      : searchString;
+    const param = new URLSearchParams(clean).get('view')?.toLowerCase().trim();
+    if (param === 'advanced' || param === 'audit') {
+      return 'advanced';
+    }
+    if (param === 'simple') {
+      return 'simple';
+    }
+  }
+  if (savedStorageValue === 'advanced') {
+    return 'advanced';
+  }
+  return 'simple';
+}
 
 export const CURRENCY_METADATA: Record<
   ReferenceCurrencyCode,
@@ -647,6 +671,9 @@ interface I18nContextValue {
   setLocale: (next: TramaLocale) => void;
   currency: ReferenceCurrencyCode;
   setCurrency: (next: ReferenceCurrencyCode) => void;
+  viewMode: TramaViewMode;
+  isAdvancedView: boolean;
+  setViewMode: (next: TramaViewMode) => void;
   fxSnapshot: MultiCurrencyFxSnapshot | null;
   activeQuote: FxCurrencyQuote | null;
   configuredPlatformFeeBps: number;
@@ -659,13 +686,14 @@ const I18nContext = createContext<I18nContextValue | null>(null);
 export function TramaI18nProvider({ children }: { children: React.ReactNode }) {
   const [locale, setLocaleState] = useState<TramaLocale>('es');
   const [currency, setCurrencyState] = useState<ReferenceCurrencyCode>('CLP');
+  const [viewMode, setViewModeState] = useState<TramaViewMode>('simple');
   const [fxSnapshot, setFxSnapshot] = useState<MultiCurrencyFxSnapshot | null>(
     null
   );
   const [configuredPlatformFeeBps, setConfiguredPlatformFeeBps] =
     useState<number>(0);
 
-  // Restore saved locale & currency independently, or detect browser language initially
+  // Restore saved locale, currency & progressive disclosure viewMode (`?view=advanced` overrides)
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const savedLocale = window.localStorage.getItem(LOCALE_STORAGE_KEY);
@@ -687,11 +715,33 @@ export function TramaI18nProvider({ children }: { children: React.ReactNode }) {
     ) {
       setCurrencyState(savedCurrency as ReferenceCurrencyCode);
     }
+
+    const syncViewFromLocation = () => {
+      const savedView = window.localStorage.getItem(VIEW_MODE_STORAGE_KEY);
+      const resolved = resolveInitialViewMode(
+        window.location.search,
+        savedView
+      );
+      setViewModeState(resolved);
+      const urlParam = new URLSearchParams(window.location.search).get('view');
+      if (urlParam === 'advanced' || urlParam === 'audit' || urlParam === 'simple') {
+        window.localStorage.setItem(VIEW_MODE_STORAGE_KEY, resolved);
+      }
+    };
+    syncViewFromLocation();
+    window.addEventListener('popstate', syncViewFromLocation);
+    return () => {
+      window.removeEventListener('popstate', syncViewFromLocation);
+    };
   }, []);
 
   useEffect(() => {
     if (typeof document !== 'undefined') {
       document.documentElement.lang = locale;
+      document.title =
+        locale === 'en'
+          ? 'TRAMA — Trust in Every Milestone | Protected Milestone Payments'
+          : 'TRAMA — Trust in Every Milestone | Acuerdos y Pagos Protegidos';
     }
   }, [locale]);
 
@@ -729,6 +779,28 @@ export function TramaI18nProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  const setViewMode = useCallback((next: TramaViewMode) => {
+    setViewModeState(next);
+    if (typeof window !== 'undefined') {
+      window.localStorage.setItem(VIEW_MODE_STORAGE_KEY, next);
+      try {
+        const url = new URL(window.location.href);
+        if (next === 'advanced') {
+          url.searchParams.set('view', 'advanced');
+        } else {
+          url.searchParams.delete('view');
+        }
+        window.history.replaceState(
+          window.history.state,
+          '',
+          `${url.pathname}${url.search}${url.hash}`
+        );
+      } catch {
+        // Ignore history errors in restricted test sandboxes
+      }
+    }
+  }, []);
+
   const t = useCallback(
     <T,>(esVal: T, enVal: T): T => (locale === 'en' ? enVal : esVal),
     [locale]
@@ -741,6 +813,7 @@ export function TramaI18nProvider({ children }: { children: React.ReactNode }) {
   );
 
   const activeQuote = fxSnapshot?.quotes?.[currency] ?? null;
+  const isAdvancedView = viewMode === 'advanced';
 
   const value = useMemo<I18nContextValue>(
     () => ({
@@ -748,6 +821,9 @@ export function TramaI18nProvider({ children }: { children: React.ReactNode }) {
       setLocale,
       currency,
       setCurrency,
+      viewMode,
+      isAdvancedView,
+      setViewMode,
       fxSnapshot,
       activeQuote,
       configuredPlatformFeeBps,
@@ -760,10 +836,13 @@ export function TramaI18nProvider({ children }: { children: React.ReactNode }) {
       currency,
       formatRef,
       fxSnapshot,
+      isAdvancedView,
       locale,
       setCurrency,
       setLocale,
+      setViewMode,
       t,
+      viewMode,
     ]
   );
 

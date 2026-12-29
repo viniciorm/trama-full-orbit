@@ -6,9 +6,9 @@ import { TramaHeader } from '@/components/trama-header';
 import { TramaFooter } from '@/components/trama-footer';
 
 export const metadata: Metadata = {
-  title: 'TRAMA — Acuerdos y Pagos Protegidos por Hitos | Milestone Escrow on Stellar',
+  title: 'TRAMA — Trust in Every Milestone | Acuerdos y Pagos Protegidos',
   description:
-    'Built on Stellar. Designed for everyone. Protected milestone agreements, verifiable evidence, and Passkey-powered USDC escrow.',
+    'TRAMA — Trust in Every Milestone. Built on Stellar. Designed for everyone. Protected milestone agreements, verifiable evidence, and Passkey-powered USDC escrow.',
 };
 
 export const viewport: Viewport = {
@@ -23,7 +23,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="es">
+    <html lang="es" suppressHydrationWarning>
       <head>
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link
@@ -41,7 +41,11 @@ export default function RootLayout({
           <WalletProvider>
             <div className="flex min-h-screen flex-col overflow-x-clip">
               <TramaHeader />
-              <main className="mx-auto w-full max-w-5xl flex-1 px-3 py-5 sm:px-6 lg:py-10">
+              <main
+                id="main-content"
+                tabIndex={-1}
+                className="mx-auto w-full max-w-5xl flex-1 px-3 py-5 focus:outline-none sm:px-6 lg:py-10"
+              >
                 {children}
               </main>
               <TramaFooter />

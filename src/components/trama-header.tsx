@@ -1,18 +1,18 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeftRight,
   CheckCircle2,
   ChevronDown,
+  Code2,
   Fingerprint,
   LogOut,
   Plus,
   RefreshCw,
-  ShieldCheck,
   Sparkles,
-  Wallet,
+  UserCheck,
 } from 'lucide-react';
 import {
   VERIFIED_REFLECTOR_CURRENCIES,
@@ -26,7 +26,16 @@ function shortAddress(addr: string): string {
 }
 
 export function TramaHeader() {
-  const { locale, setLocale, currency, setCurrency, t } = useTramaI18n();
+  const {
+    locale,
+    setLocale,
+    currency,
+    setCurrency,
+    viewMode,
+    isAdvancedView,
+    setViewMode,
+    t,
+  } = useTramaI18n();
   const {
     session,
     readiness,
@@ -42,6 +51,34 @@ export function TramaHeader() {
   } = useWallet();
   const [openMenu, setOpenMenu] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const menuContainerRef = useRef<HTMLDivElement | null>(null);
+  const triggerBtnRef = useRef<HTMLButtonElement | null>(null);
+
+  useEffect(() => {
+    if (!openMenu || typeof document === 'undefined') return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        setOpenMenu(false);
+        triggerBtnRef.current?.focus();
+      }
+    };
+    const handlePointerDown = (e: MouseEvent) => {
+      if (
+        menuContainerRef.current &&
+        e.target instanceof Node &&
+        !menuContainerRef.current.contains(e.target)
+      ) {
+        setOpenMenu(false);
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    document.addEventListener('mousedown', handlePointerDown);
+    return () => {
+      document.removeEventListener('keydown', handleKeyDown);
+      document.removeEventListener('mousedown', handlePointerDown);
+    };
+  }, [openMenu]);
 
   const handleConnect = async () => {
     setErrorMsg(null);
@@ -71,8 +108,8 @@ export function TramaHeader() {
         err instanceof Error
           ? err.message
           : t(
-              'Error al preparar cuenta en Testnet.',
-              'Error preparing Testnet account.'
+              'Error al preparar cuenta de práctica.',
+              'Error preparing practice account.'
             )
       );
     }
@@ -86,48 +123,134 @@ export function TramaHeader() {
 
   return (
     <header className="sticky top-0 z-30 border-b border-[#E2E8F0] bg-white/95 backdrop-blur">
-      <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-1.5 px-2.5 py-2.5 sm:flex-nowrap sm:gap-3 sm:px-6 sm:py-3">
-        {/* Brand + Network Pill */}
+      {/* WCAG 2.4.1 Skip to Main Content Link */}
+      <a
+        href="#main-content"
+        data-testid="skip-to-main-link"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-lg focus:bg-[#0F172A] focus:px-4 focus:py-2.5 focus:text-xs focus:font-bold focus:text-white focus:shadow-lg"
+      >
+        {t('Saltar al contenido principal', 'Skip to main content')}
+      </a>
+
+      <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-1.5 px-2.5 py-2.5 sm:gap-2.5 sm:px-6 sm:py-3">
+        {/* Official TRAMA Brand Mark + Practice/Network Pill */}
         <div className="flex min-w-0 items-center gap-1.5 sm:gap-2.5">
-          <Link href="/" className="flex items-center gap-1.5 sm:gap-2.5">
-            <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[#059669] text-white shadow-xs sm:h-9 sm:w-9">
-              <ShieldCheck className="h-4 w-4 sm:h-5 sm:w-5" />
-            </span>
+          <Link
+            href="/"
+            aria-label="TRAMA — Trust in Every Milestone"
+            className="flex items-center gap-1.5 rounded-lg py-0.5 sm:gap-2.5"
+          >
+            {/* Official TRAMA Isotipo: T formed by two interwoven ribbons (Violet #6D4AFF + Mint #42E8B4) */}
+            <svg
+              width="32"
+              height="32"
+              viewBox="6 6 52 52"
+              fill="none"
+              aria-hidden="true"
+              className="h-7 w-7 shrink-0 sm:h-8 sm:w-8"
+            >
+              <path
+                d="M10 14C10 11.7909 11.7909 10 14 10H36C41.5228 10 46 14.4772 46 20V22H36V20C36 19.4477 35.5523 19 35 19H14C11.7909 19 10 17.2091 10 15V14Z"
+                fill="#6D4AFF"
+              />
+              <path
+                d="M23 23H32V50C32 52.2091 30.2091 54 28 54H27C24.7909 54 23 52.2091 23 50V23Z"
+                fill="#6D4AFF"
+              />
+              <path
+                d="M54 14C54 11.7909 52.2091 10 50 10H40V19H50C52.2091 19 54 17.2091 54 15V14Z"
+                fill="#42E8B4"
+              />
+              <path
+                d="M18 25.5C18 23.567 19.567 22 21.5 22H40.5C42.9853 22 45 24.0147 45 26.5C45 28.9853 42.9853 31 40.5 31H35V50C35 52.2091 36.7909 54 39 54H40C41.6569 54 43 52.6569 43 51V33.5C46.5 32.2 49 28.9 49 25V22H35.5L21.5 22C19.567 22 18 23.567 18 25.5Z"
+                fill="#42E8B4"
+              />
+              <rect x="23" y="19" width="9" height="2.5" fill="#FFFFFF" />
+              <rect x="32" y="22" width="2.5" height="9" fill="#FFFFFF" />
+            </svg>
             <div className="min-w-0">
-              <span className="font-heading block text-sm font-bold tracking-tight text-[#0F172A] sm:text-lg">
+              <span className="font-heading block text-sm font-extrabold tracking-tight text-[#0B1020] sm:text-lg">
                 TRAMA
               </span>
-              <span className="hidden text-[11px] font-medium text-[#64748B] md:block">
-                {t(
-                  'Acuerdos y pagos protegidos',
-                  'Protected milestone agreements'
-                )}
+              <span className="hidden text-[11px] font-medium text-[#475569] lg:block">
+                Trust in Every Milestone
               </span>
             </div>
           </Link>
-          <span className="hidden rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 text-[10px] font-semibold text-[#059669] min-[375px]:inline-block sm:px-2.5 sm:text-[11px]">
-            Testnet
+          <span
+            data-testid="header-environment-pill"
+            className="hidden rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 text-[10px] font-bold text-[#047857] min-[390px]:inline-block sm:px-2.5 sm:text-[11px]"
+          >
+            {isAdvancedView
+              ? 'Stellar Testnet'
+              : t('Práctica', 'Practice')}
           </span>
         </div>
 
-        {/* Controls: Independent Language + Independent Currency + Account */}
-        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
+        {/* Controls: View Mode (D2) + Language + Currency + Account */}
+        <div className="flex shrink-0 flex-wrap items-center gap-1 sm:gap-1.5">
+          {/* Progressive Disclosure View Switcher (`D2`: Simple vs Auditoría · Web3) */}
+          <div
+            role="group"
+            aria-label={t('Nivel de detalle', 'Experience view mode')}
+            data-testid="view-mode-switcher"
+            className="inline-flex min-h-[38px] items-center rounded-lg border border-[#CBD5E1] bg-[#F8FAF9] p-0.5 text-[11px] font-bold sm:min-h-[40px]"
+          >
+            <button
+              type="button"
+              onClick={() => setViewMode('simple')}
+              aria-pressed={viewMode === 'simple'}
+              data-testid="view-mode-simple-btn"
+              className={`inline-flex min-h-[32px] items-center gap-1 rounded-md px-2 py-1 transition ${
+                viewMode === 'simple'
+                  ? 'bg-[#047857] text-white'
+                  : 'text-[#475569] hover:text-[#0F172A]'
+              }`}
+            >
+              <UserCheck className="hidden h-3 w-3 shrink-0 sm:inline" />
+              <span>Simple</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('advanced')}
+              aria-pressed={viewMode === 'advanced'}
+              data-testid="view-mode-advanced-btn"
+              title={t(
+                'Ver contratos, hashes SHA-256, direcciones y auditoría Stellar RPC',
+                'Show contracts, SHA-256 hashes, addresses & Stellar RPC audit'
+              )}
+              className={`inline-flex min-h-[32px] items-center gap-1 rounded-md px-2 py-1 transition ${
+                viewMode === 'advanced'
+                  ? 'bg-[#0F172A] text-white'
+                  : 'text-[#475569] hover:text-[#0F172A]'
+              }`}
+            >
+              <Code2 className="hidden h-3 w-3 shrink-0 sm:inline" />
+              <span className="hidden md:inline">
+                {t('Auditoría · Web3', 'Audit · Web3')}
+              </span>
+              <span className="md:hidden">
+                {t('Auditoría', 'Audit')}
+              </span>
+            </button>
+          </div>
+
           {/* Independent Language Switcher (ES / EN) */}
           <div
             role="group"
             aria-label={t('Selector de idioma', 'Language selector')}
             data-testid="locale-switcher"
-            className="inline-flex h-9 items-center rounded-lg border border-[#E2E8F0] bg-[#F8FAF9] p-0.5 text-[11px] font-bold"
+            className="inline-flex min-h-[38px] items-center rounded-lg border border-[#CBD5E1] bg-[#F8FAF9] p-0.5 text-[11px] font-bold sm:min-h-[40px]"
           >
             <button
               type="button"
               onClick={() => setLocale('es')}
               aria-pressed={locale === 'es'}
               data-testid="locale-es-btn"
-              className={`rounded-md px-1.5 py-1 transition sm:px-2 ${
+              className={`min-h-[32px] rounded-md px-2 py-1 transition ${
                 locale === 'es'
                   ? 'bg-[#0F172A] text-white'
-                  : 'text-[#64748B] hover:text-[#0F172A]'
+                  : 'text-[#475569] hover:text-[#0F172A]'
               }`}
             >
               ES
@@ -137,10 +260,10 @@ export function TramaHeader() {
               onClick={() => setLocale('en')}
               aria-pressed={locale === 'en'}
               data-testid="locale-en-btn"
-              className={`rounded-md px-1.5 py-1 transition sm:px-2 ${
+              className={`min-h-[32px] rounded-md px-2 py-1 transition ${
                 locale === 'en'
                   ? 'bg-[#0F172A] text-white'
-                  : 'text-[#64748B] hover:text-[#0F172A]'
+                  : 'text-[#475569] hover:text-[#0F172A]'
               }`}
             >
               EN
@@ -153,13 +276,12 @@ export function TramaHeader() {
           </label>
           <select
             id="trama-currency-select"
-            aria-label={t('Moneda referencial', 'Reference currency')}
             value={currency}
             onChange={(e) =>
               setCurrency(e.target.value as ReferenceCurrencyCode)
             }
             data-testid="currency-switcher"
-            className="h-9 max-w-[4.4rem] rounded-lg border border-[#E2E8F0] bg-[#F8FAF9] px-1.5 text-[11px] font-bold text-[#0F172A] focus:border-[#059669] focus:outline-none sm:max-w-[5.2rem] sm:px-2 sm:text-xs"
+            className="min-h-[38px] max-w-[4.4rem] rounded-lg border border-[#CBD5E1] bg-[#F8FAF9] px-1.5 text-[11px] font-bold text-[#0F172A] sm:min-h-[40px] sm:max-w-[5rem] sm:px-2 sm:text-xs"
           >
             {VERIFIED_REFLECTOR_CURRENCIES.map((code) => (
               <option key={code} value={code}>
@@ -170,9 +292,9 @@ export function TramaHeader() {
 
           <Link
             href="/nuevo"
-            className="hidden items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-xs font-semibold text-[#0F172A] transition hover:bg-[#F8FAF9] md:inline-flex"
+            className="hidden min-h-[40px] items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-xs font-semibold text-[#0F172A] transition hover:bg-[#F8FAF9] lg:inline-flex"
           >
-            <Plus className="h-3.5 w-3.5 text-[#059669]" />
+            <Plus className="h-3.5 w-3.5 text-[#047857]" />
             {t('Nuevo acuerdo', 'New agreement')}
           </Link>
 
@@ -181,82 +303,106 @@ export function TramaHeader() {
               type="button"
               onClick={handleConnect}
               data-testid="connect-wallet-btn"
-              className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-[#059669] px-2 py-1.5 text-[11px] font-semibold text-white transition hover:bg-[#047857] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#059669] sm:min-h-[40px] sm:gap-1.5 sm:px-3 sm:text-xs"
+              className="inline-flex min-h-[40px] items-center gap-1 rounded-lg bg-[#047857] px-2.5 py-1.5 text-[11px] font-semibold text-white transition hover:bg-[#065F46] sm:gap-1.5 sm:px-3 sm:text-xs"
             >
               <Fingerprint className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
-              <span className="hidden min-[380px]:inline">
-                {t('Acceder / Passkey', 'Sign in / Passkey')}
+              <span className="hidden min-[420px]:inline">
+                {isAdvancedView
+                  ? t('Acceder / Passkey', 'Sign in / Passkey')
+                  : t('Entrar con dispositivo', 'Sign in')}
               </span>
-              <span className="min-[380px]:hidden">
-                {t('Acceder', 'Sign in')}
+              <span className="min-[420px]:hidden">
+                {t('Entrar', 'Sign in')}
               </span>
             </button>
           ) : (
-            <div className="relative">
+            <div ref={menuContainerRef} className="relative">
               <button
+                ref={triggerBtnRef}
                 type="button"
                 aria-expanded={openMenu}
-                aria-haspopup="menu"
+                aria-controls="trama-account-popover"
                 onClick={() => setOpenMenu((v) => !v)}
                 data-testid="connected-account-btn"
-                className={`inline-flex min-h-[38px] items-center gap-1 rounded-lg border px-2 py-1.5 text-[11px] font-semibold transition focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#059669] sm:min-h-[40px] sm:gap-1.5 sm:px-3 sm:text-xs ${
+                className={`inline-flex min-h-[40px] items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition sm:gap-1.5 sm:px-3 sm:text-xs ${
                   isGuidedSandbox
                     ? 'border-[#FDE68A] bg-[#FFFBEB] text-[#92400E] hover:bg-[#FEF3C7]'
-                    : 'border-[#E2E8F0] bg-white text-[#0F172A] hover:bg-[#F8FAF9]'
+                    : 'border-[#CBD5E1] bg-white text-[#0F172A] hover:bg-[#F8FAF9]'
                 }`}
               >
                 <span
                   className={`h-2 w-2 shrink-0 rounded-full ${
-                    isGuidedSandbox ? 'bg-[#D97706]' : 'bg-[#059669]'
+                    isGuidedSandbox ? 'bg-[#B45309]' : 'bg-[#047857]'
                   }`}
                 />
                 <span className="tabular-nums font-semibold">
                   {formattedUsdc}
                   <span className="hidden min-[360px]:inline"> USDC</span>
                 </span>
-                <ChevronDown className="h-3 w-3 shrink-0 text-[#64748B] sm:h-3.5 sm:w-3.5" />
+                <ChevronDown className="h-3 w-3 shrink-0 text-[#475569] sm:h-3.5 sm:w-3.5" />
               </button>
 
               {openMenu && (
                 <div
-                  role="menu"
-                  className="absolute right-0 mt-2 w-[min(20rem,calc(100vw-1.5rem))] rounded-2xl border border-[#E2E8F0] bg-white p-4 shadow-lg"
+                  id="trama-account-popover"
+                  role="region"
+                  aria-label={t('Panel de cuenta', 'Account panel')}
+                  className="absolute right-0 mt-2 w-[min(20.5rem,calc(100vw-1.5rem))] rounded-2xl border border-[#CBD5E1] bg-white p-4 shadow-lg"
                 >
                   <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
                     <div>
-                      <p className="text-[11px] font-semibold uppercase tracking-wider text-[#64748B]">
+                      <p className="text-[11px] font-bold uppercase tracking-wider text-[#475569]">
                         {isGuidedSandbox
                           ? t(
                               `Demo Guiada · ${
                                 activeGuidedDemo?.activeRole === 'provider'
                                   ? 'Prestador'
-                                  : 'Contratante'
+                                  : activeGuidedDemo?.activeRole === 'arbitrator'
+                                    ? 'Árbitro'
+                                    : 'Contratante'
                               }`,
                               `Guided Demo · ${
                                 activeGuidedDemo?.activeRole === 'provider'
                                   ? 'Provider'
-                                  : 'Client'
+                                  : activeGuidedDemo?.activeRole === 'arbitrator'
+                                    ? 'Arbitrator'
+                                    : 'Client'
                               }`
                             )
                           : session.accountType === 'smart_c'
-                            ? t(
-                                'Smart Account Passkey',
-                                'Passkey Smart Account'
-                              )
+                            ? isAdvancedView
+                              ? t(
+                                  'Smart Account Passkey (C...)',
+                                  'Passkey Smart Account (C...)'
+                                )
+                              : t(
+                                  'Cuenta personal protegida (Passkey)',
+                                  'Personal protected account (Passkey)'
+                                )
                             : t(
                                 'Billetera Stellar conectada',
                                 'Connected Stellar Wallet'
                               )}
                       </p>
-                      <p className="mt-0.5 font-mono text-xs font-medium text-[#0F172A]">
-                        {shortAddress(session.address)}
-                      </p>
+                      {isAdvancedView ? (
+                        <p className="mt-0.5 font-mono text-xs font-medium text-[#0F172A]">
+                          {shortAddress(session.address)}
+                        </p>
+                      ) : (
+                        <p className="mt-0.5 text-xs font-medium text-[#475569]">
+                          {t(
+                            'Sin comisiones de red ($0) · Práctica sin dinero real',
+                            'Zero network fees ($0) · Practice mode'
+                          )}
+                        </p>
+                      )}
                     </div>
                     <button
                       type="button"
                       onClick={() => void refreshReadiness()}
-                      className="rounded-lg border border-[#E2E8F0] p-1.5 text-[#64748B] hover:text-[#0F172A]"
+                      aria-label={t('Actualizar saldo', 'Refresh balance')}
                       title={t('Actualizar saldo', 'Refresh balance')}
+                      className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center rounded-lg border border-[#CBD5E1] p-1.5 text-[#475569] hover:text-[#0F172A]"
                     >
                       <RefreshCw
                         className={`h-3.5 w-3.5 ${
@@ -276,7 +422,7 @@ export function TramaHeader() {
                       </span>
                     </div>
                     <div className="mt-1 flex items-center justify-between text-[11px]">
-                      <span className="text-[#64748B]">
+                      <span className="text-[#475569]">
                         {t('Moneda referencial', 'Reference currency')}
                       </span>
                       <span className="font-semibold text-[#0F172A]">
@@ -286,16 +432,16 @@ export function TramaHeader() {
                       </span>
                     </div>
                     <div className="mt-1 flex items-center justify-between text-[11px]">
-                      <span className="text-[#64748B]">
+                      <span className="text-[#475569]">
                         {t('Recepción USDC', 'USDC reception')}
                       </span>
                       {readiness?.hasUsdcTrustline ? (
-                        <span className="inline-flex items-center gap-1 font-semibold text-[#059669]">
+                        <span className="inline-flex items-center gap-1 font-semibold text-[#047857]">
                           <CheckCircle2 className="h-3 w-3" />{' '}
                           {t('Habilitada', 'Enabled')}
                         </span>
                       ) : (
-                        <span className="font-semibold text-[#D97706]">
+                        <span className="font-semibold text-[#92400E]">
                           {t('Requiere activación', 'Activation required')}
                         </span>
                       )}
@@ -315,7 +461,7 @@ export function TramaHeader() {
                             void switchGuidedDemoRole(nextRole);
                           }}
                           data-testid="header-switch-demo-role-btn"
-                          className="flex min-h-[38px] w-full items-center justify-center gap-1.5 rounded-lg bg-[#0F172A] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1E293B]"
+                          className="flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-lg bg-[#0F172A] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#1E293B]"
                         >
                           <ArrowLeftRight className="h-3.5 w-3.5 shrink-0" />
                           {activeGuidedDemo.activeRole === 'client'
@@ -331,7 +477,7 @@ export function TramaHeader() {
                         <Link
                           href={`/acuerdos/${activeGuidedDemo.agreementSlug}`}
                           onClick={() => setOpenMenu(false)}
-                          className="block text-center text-[11px] font-semibold text-[#92400E] hover:underline"
+                          className="block py-1 text-center text-[11px] font-semibold text-[#92400E] hover:underline"
                         >
                           {t(
                             'Ir a mi acuerdo de Demo Guiada →',
@@ -346,12 +492,12 @@ export function TramaHeader() {
                         type="button"
                         disabled={Boolean(busyAction)}
                         onClick={() => void handlePrepare()}
-                        className="flex w-full items-center justify-center gap-1.5 rounded-lg bg-[#059669] px-3 py-2 text-xs font-semibold text-white hover:bg-[#047857] disabled:opacity-50"
+                        className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-lg bg-[#047857] px-3 py-2 text-xs font-semibold text-white hover:bg-[#065F46] disabled:opacity-50"
                       >
                         <Sparkles className="h-3.5 w-3.5" />
                         {t(
-                          'Activar recepción de USDC (Testnet)',
-                          'Enable USDC reception (Testnet)'
+                          'Activar recepción de USDC (práctica)',
+                          'Enable USDC reception (practice)'
                         )}
                       </button>
                     )}
@@ -360,19 +506,19 @@ export function TramaHeader() {
                       type="button"
                       disabled={Boolean(busyAction)}
                       onClick={() => void handlePrepare('5')}
-                      className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-2 text-xs font-semibold text-[#059669] hover:bg-[#D1FAE5] disabled:opacity-50"
+                      className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-2 text-xs font-semibold text-[#047857] hover:bg-[#D1FAE5] disabled:opacity-50"
                     >
                       <Sparkles className="h-3.5 w-3.5 shrink-0" />
                       {t(
-                        'Obtener +5.00 USDC de prueba',
-                        'Get +5.00 free Testnet USDC'
+                        'Obtener +5.00 USDC de práctica',
+                        'Get +5.00 free practice USDC'
                       )}
                     </button>
 
-                    <p className="text-center text-[10px] text-[#64748B]">
+                    <p className="text-center text-[10px] text-[#475569]">
                       {t(
-                        'Fondos USDC Testnet sin valor monetario real.',
-                        'Stellar Testnet USDC funds have no real monetary value.'
+                        'Dólares digitales de prueba (Stellar Testnet) sin valor monetario real.',
+                        'Practice digital dollars (Stellar Testnet) with zero real monetary value.'
                       )}
                     </p>
 
@@ -384,24 +530,30 @@ export function TramaHeader() {
                           openSecurityModal();
                         }}
                         data-testid="open-smart-account-security-btn"
-                        className="flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-xs font-semibold text-[#0F172A] hover:border-[#059669]"
+                        className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-xs font-semibold text-[#0F172A] hover:border-[#047857]"
                       >
-                        <Fingerprint className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
+                        <Fingerprint className="h-3.5 w-3.5 shrink-0 text-[#047857]" />
                         {t(
-                          'Seguridad, Respaldo y Retiro USDC',
-                          'Security, Backup & USDC Withdrawal'
+                          'Dispositivos de respaldo y retiro USDC',
+                          'Backup devices & USDC withdrawal'
                         )}
                       </button>
                     )}
 
                     {busyAction && (
-                      <p className="text-center text-[11px] font-medium text-[#059669]">
+                      <p
+                        aria-live="polite"
+                        className="text-center text-[11px] font-semibold text-[#047857]"
+                      >
                         {busyAction}
                       </p>
                     )}
 
                     {errorMsg && (
-                      <p className="rounded-lg bg-red-50 p-2 text-[11px] text-red-700">
+                      <p
+                        role="alert"
+                        className="rounded-lg bg-red-50 p-2 text-[11px] font-medium text-red-800"
+                      >
                         {errorMsg}
                       </p>
                     )}
@@ -413,12 +565,12 @@ export function TramaHeader() {
                       setOpenMenu(false);
                       void disconnect();
                     }}
-                    className="mt-3 flex w-full items-center justify-center gap-1.5 border-t border-[#E2E8F0] pt-3 text-xs font-medium text-[#64748B] hover:text-red-600"
+                    className="mt-3 flex min-h-[38px] w-full items-center justify-center gap-1.5 border-t border-[#E2E8F0] pt-3 text-xs font-semibold text-[#475569] hover:text-red-700"
                   >
                     <LogOut className="h-3.5 w-3.5" />
                     {isGuidedSandbox
                       ? t('Salir de la Demo Guiada', 'Exit Guided Demo')
-                      : t('Desconectar cuenta', 'Disconnect account')}
+                      : t('Cerrar sesión', 'Sign out')}
                   </button>
                 </div>
               )}
@@ -428,7 +580,10 @@ export function TramaHeader() {
       </div>
 
       {errorMsg && !openMenu && (
-        <div className="border-t border-red-200 bg-red-50 px-4 py-2 text-center text-xs text-red-700">
+        <div
+          role="alert"
+          className="border-t border-red-200 bg-red-50 px-4 py-2 text-center text-xs font-medium text-red-800"
+        >
           {errorMsg}
         </div>
       )}

@@ -485,20 +485,23 @@ export class AgreementService {
     const organizerAccess =
       initiatorRole === 'client' ? generateOrganizerAccessToken() : null;
 
-    // Safe Lazy Deploy (`autoSubmit: false`): when a photographer/provider originates a proposal
-    // with an undeployed `C...` Smart Account, verify the deterministic sealed `CreateContractV2`
-    // constructor (0 txs / 0 XLM spent at draft creation!) and encrypt it at rest so it can be
-    // deployed JIT once a real client accepts the proposal.
+    // Safe Lazy Deploy (`autoSubmit: false`): when either a provider OR a client originates an
+    // agreement with an undeployed `C...` Smart Account, verify the deterministic sealed
+    // `CreateContractV2` constructor (`0` txs / `0 XLM` spent at draft creation!) and encrypt it
+    // at rest so it can be deployed JIT even if the user later continues from a second device.
     let pendingInitiatorDeployEncrypted: string | null = null;
+    const initiatorSmartAccountAddress =
+      initiatorRole === 'provider'
+        ? resolvedProviderAddress
+        : resolvedClientAddress;
     if (
-      initiatorRole === 'provider' &&
-      resolvedProviderAddress &&
-      isSmartAccountContractAddress(resolvedProviderAddress) &&
+      initiatorSmartAccountAddress &&
+      isSmartAccountContractAddress(initiatorSmartAccountAddress) &&
       input.pendingDeployPayload
     ) {
       verifyPendingSmartAccountDeployPayload(
         input.pendingDeployPayload,
-        resolvedProviderAddress
+        initiatorSmartAccountAddress
       );
       pendingInitiatorDeployEncrypted = encryptPendingDeployAtRest(
         JSON.stringify(input.pendingDeployPayload)
@@ -1839,16 +1842,35 @@ export class AgreementService {
         // 3. Safe Lazy Deploy JIT (`Pool A`):
         // Deploy `C_client` (and ensure `C_provider` is deployed) only now that real USDC backing & Pool C reserve are confirmed!
         if (isSmartAccountContractAddress(actorAddress)) {
+          let clientDeployPayload: PendingSmartAccountDeployPayload | null =
+            options?.pendingDeployPayload ?? null;
+          if (
+            !clientDeployPayload &&
+            agreement.initiatorRole === 'client' &&
+            agreement.pendingInitiatorDeployEncrypted
+          ) {
+            const decrypted = decryptPendingDeployAtRest(
+              agreement.pendingInitiatorDeployEncrypted
+            );
+            if (decrypted) {
+              clientDeployPayload = JSON.parse(
+                decrypted
+              ) as PendingSmartAccountDeployPayload;
+            }
+          }
           await ensureSmartAccountDeployedOnChain({
             contractId: actorAddress,
-            pendingDeployPayload: options?.pendingDeployPayload ?? null,
+            pendingDeployPayload: clientDeployPayload,
             clientIp: options?.clientIp,
             hasVerifiedAgreementContext: true,
           });
         }
         if (isSmartAccountContractAddress(agreement.providerAddress)) {
           let providerDeployPayload: PendingSmartAccountDeployPayload | null = null;
-          if (agreement.pendingInitiatorDeployEncrypted) {
+          if (
+            agreement.initiatorRole === 'provider' &&
+            agreement.pendingInitiatorDeployEncrypted
+          ) {
             const decrypted = decryptPendingDeployAtRest(
               agreement.pendingInitiatorDeployEncrypted
             );

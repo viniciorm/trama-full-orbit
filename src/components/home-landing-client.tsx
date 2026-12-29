@@ -121,17 +121,17 @@ export function HomeLandingClient({
       case 'awaiting_acceptance':
         return {
           label: t('Esperando aceptación', 'Awaiting acceptance'),
-          style: 'border-[#FDE68A] bg-[#FFFBEB] text-[#D97706]',
+          style: 'border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]',
         };
       case 'accepted_awaiting_funding':
         return {
           label: t('Pendiente de custodia', 'Awaiting escrow funding'),
-          style: 'border-[#FDE68A] bg-[#FFFBEB] text-[#D97706]',
+          style: 'border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]',
         };
       case 'funded_active':
         return {
           label: t('Fondos protegidos', 'Funds protected in escrow'),
-          style: 'border-[#A7F3D0] bg-[#ECFDF5] text-[#059669]',
+          style: 'border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]',
         };
       case 'milestone_1_released':
         return {
@@ -139,7 +139,7 @@ export function HomeLandingClient({
             'Liberación parcial · Fondos protegidos',
             'Partial release · Funds protected'
           ),
-          style: 'border-[#A7F3D0] bg-[#ECFDF5] text-[#059669]',
+          style: 'border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]',
         };
       case 'completed':
         return {
@@ -160,7 +160,7 @@ export function HomeLandingClient({
             'En disputa · Pendiente árbitro',
             'Disputed · Awaiting arbiter'
           ),
-          style: 'border-[#FDE68A] bg-[#FFFBEB] text-[#D97706]',
+          style: 'border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]',
         };
       case 'cancelled':
         return {
@@ -190,7 +190,7 @@ export function HomeLandingClient({
       {/* Hero — User-First Value Proposition */}
       <section className="rounded-2xl border border-[#E2E8F0] bg-white p-5 sm:p-9">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1 text-xs font-semibold text-[#059669]">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-3 py-1 text-xs font-semibold text-[#047857]">
             <ShieldCheck className="h-3.5 w-3.5 shrink-0" />
             {t(
               'Construido sobre Stellar · Diseñado para cualquier persona',
@@ -233,7 +233,7 @@ export function HomeLandingClient({
           <Link
             href="/nuevo?role=client"
             data-testid="hero-create-agreement-link"
-            className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg bg-[#059669] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#047857]"
+            className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg bg-[#047857] px-5 py-3 text-sm font-semibold text-white transition hover:bg-[#065F46]"
           >
             {t('Contratar un servicio', 'Hire a service')}
             <ArrowRight className="h-4 w-4 shrink-0" />
@@ -283,7 +283,7 @@ export function HomeLandingClient({
         className="rounded-2xl border-2 border-[#059669]/30 bg-gradient-to-br from-[#ECFDF5]/80 via-white to-[#FFFBEB]/60 p-5 sm:p-7"
       >
         <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#059669] bg-[#059669] px-3 py-1 text-xs font-semibold text-white">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-[#047857] bg-[#047857] px-3 py-1 text-xs font-semibold text-white">
             <Play className="h-3.5 w-3.5 shrink-0" />
             {t(
               'Acceso rápido para evaluadores · Sin instalar wallets',
@@ -334,8 +334,8 @@ export function HomeLandingClient({
                         data-testid={`demo-template-pill-${tplId}`}
                         className={`inline-flex min-h-[38px] items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-semibold transition ${
                           active
-                            ? 'border-[#059669] bg-[#059669] text-white'
-                            : 'border-[#CBD5E1] bg-white text-[#0F172A] hover:border-[#059669]'
+                            ? 'border-[#047857] bg-[#047857] text-white'
+                            : 'border-[#CBD5E1] bg-white text-[#0F172A] hover:border-[#047857]'
                         }`}
                       >
                         {tpl.name[locale]} ({tpl.milestones.length}{' '}
@@ -353,7 +353,7 @@ export function HomeLandingClient({
                 disabled={Boolean(launchingDemoRole)}
                 onClick={() => void handleLaunchGuidedDemo('client')}
                 data-testid="start-guided-demo-client-btn"
-                className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg bg-[#059669] px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-[#047857] disabled:opacity-60 sm:text-sm"
+                className="inline-flex min-h-[46px] items-center justify-center gap-2 rounded-lg bg-[#047857] px-5 py-2.5 text-xs font-semibold text-white transition hover:bg-[#065F46] disabled:opacity-60 sm:text-sm"
               >
                 {launchingDemoRole === 'client' ? (
                   <RefreshCw className="h-4 w-4 shrink-0 animate-spin" />
@@ -427,7 +427,7 @@ export function HomeLandingClient({
             </p>
             <ul className="mt-3 space-y-2.5 text-xs text-[#475569]">
               <li>
-                <strong className="text-[#059669]">
+                <strong className="text-[#047857]">
                   {t('1. Demo Guiada:', '1. Guided Demo:')}
                 </strong>{' '}
                 {t(
@@ -445,7 +445,7 @@ export function HomeLandingClient({
                 )}
               </li>
               <li>
-                <strong className="text-[#D97706]">
+                <strong className="text-[#92400E]">
                   {t('3. Koywe Sandbox (RampPort):', '3. Koywe Sandbox (RampPort):')}
                 </strong>{' '}
                 {t(
@@ -489,7 +489,7 @@ export function HomeLandingClient({
           </div>
           <Link
             href="/nuevo"
-            className="text-xs font-semibold text-[#059669] hover:underline"
+            className="text-xs font-semibold text-[#047857] hover:underline"
           >
             {t('Personalizar acuerdo →', 'Customize agreement →')}
           </Link>
@@ -528,7 +528,7 @@ export function HomeLandingClient({
                     {t('Ej.', 'e.g.')} {tpl.recommendedRealBudgetUsdc} USDC{' '}
                     {refBudget ? `(${refBudget})` : ''}
                   </span>
-                  <span className="font-semibold text-[#059669]">
+                  <span className="font-semibold text-[#047857]">
                     {t('Usar →', 'Use →')}
                   </span>
                 </div>
@@ -553,7 +553,7 @@ export function HomeLandingClient({
         >
           <div>
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-1 text-[11px] font-semibold text-[#059669]">
+              <span className="inline-flex items-center gap-1.5 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-1 text-[11px] font-semibold text-[#047857]">
                 <Eye className="h-3.5 w-3.5 shrink-0" />
                 {t(
                   'Casos auditables sin conectar cuenta (Solo lectura)',
@@ -582,7 +582,7 @@ export function HomeLandingClient({
               {/* Full Orbit v0.3.0 Verified Arbitrated Case (0% TRAMA Fee + Digital Certificate) */}
               <div className="rounded-xl border border-[#A7F3D0] bg-[#ECFDF5]/60 p-4 transition hover:border-[#059669]">
                 <div className="flex flex-wrap items-center gap-2">
-                  <span className="inline-flex items-center gap-1 rounded-full border border-[#059669] bg-[#059669] px-2.5 py-0.5 text-[11px] font-semibold text-white">
+                  <span className="inline-flex items-center gap-1 rounded-full border border-[#047857] bg-[#047857] px-2.5 py-0.5 text-[11px] font-semibold text-white">
                     <CheckCircle2 className="h-3 w-3 shrink-0" />
                     {t(
                       'Full Orbit v0.3.0 · 0% fee · Arbitraje 50/50',
@@ -609,7 +609,7 @@ export function HomeLandingClient({
                   <Link
                     href="/acuerdos/santiago-stage-summit-4ac1f43260a14e5a"
                     data-testid="demo-card-full-orbit-arbitrated-link"
-                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#059669] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#047857]"
+                    className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#047857] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#065F46]"
                   >
                     {t('Abrir acuerdo y comprobante', 'Open agreement & certificate')}
                     <ArrowRight className="h-3.5 w-3.5 shrink-0" />
@@ -638,7 +638,7 @@ export function HomeLandingClient({
               {activeCustodyDemo && (
                 <div className="rounded-xl border border-[#A7F3D0] bg-[#F8FAF9] p-4 transition hover:border-[#059669]">
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="inline-flex items-center gap-1 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#059669]">
+                    <span className="inline-flex items-center gap-1 rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2.5 py-0.5 text-[11px] font-semibold text-[#047857]">
                       <Lock className="h-3 w-3 shrink-0" />
                       {t('0.65 USDC protegidos en custodia', '0.65 USDC protected in escrow')}
                     </span>
@@ -663,7 +663,7 @@ export function HomeLandingClient({
                     <Link
                       href={`/acuerdos/${activeCustodyDemo.slug}`}
                       data-testid="demo-card-custody-link"
-                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#059669] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#047857]"
+                      className="inline-flex min-h-[38px] items-center gap-1.5 rounded-lg bg-[#047857] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[#065F46]"
                     >
                       {t('Abrir acuerdo en custodia', 'Open escrow agreement')}
                       <ArrowRight className="h-3.5 w-3.5 shrink-0" />
@@ -877,7 +877,7 @@ export function HomeLandingClient({
           </div>
           <Link
             href="/nuevo"
-            className="text-xs font-semibold text-[#059669] hover:underline"
+            className="text-xs font-semibold text-[#047857] hover:underline"
           >
             {t('+ Crear nuevo acuerdo', '+ Create new agreement')}
           </Link>
@@ -922,7 +922,7 @@ export function HomeLandingClient({
                   </div>
                   <div className="flex shrink-0 items-center gap-3">
                     <div className="text-left sm:text-right">
-                      <span className="tabular-nums block text-sm font-bold text-[#059669]">
+                      <span className="tabular-nums block text-sm font-bold text-[#047857]">
                         {item.totalAmountUsdc} USDC
                       </span>
                       {fmtRef(item.totalAmountUsdc) && (
