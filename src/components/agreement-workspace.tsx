@@ -48,8 +48,11 @@ import {
 } from '@/core/domain/settlement-certificate';
 import type { SmartBriefTemplateId } from '@/core/domain/smart-brief-templates';
 import {
+  evaluateAgreementLifecycleActions,
+  evaluateMilestoneLifecycleActions,
   formatExactStroopsToUsdc,
   parseUsdcToStroops,
+  type LifecycleViewerRole,
 } from '@/core/domain/state-machine';
 import { WalletModalCancelledError } from '@/core/ports/wallet-auth-port';
 import {
@@ -1618,6 +1621,21 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
     (m) => m.verificationType === 'checkin_pin_qr' && m.status === 'pending'
   );
 
+  const viewerRole: LifecycleViewerRole = isClient
+    ? 'client'
+    : isProvider
+      ? 'provider'
+      : isArbiter
+        ? 'arbiter'
+        : 'observer';
+
+  const agreementActions = evaluateAgreementLifecycleActions({
+    agreement,
+    milestones,
+    viewerRole,
+    isReadOnlyDemo,
+  });
+
   const translatedError = rawError
     ? translateRecoverableError(rawError, locale, errorMeta)
     : null;
@@ -2225,7 +2243,9 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                 ) : (
                   <>
                     <strong>
-                      {t('Es tu turno en este rol:', 'Your turn in this role:')}
+                      {neededRoleForNextStep
+                        ? t('Es tu turno en este rol:', 'Your turn in this role:')
+                        : t('Estado del recorrido:', 'Flow status:')}
                     </strong>{' '}
                     {locale === 'en' && guidance.nextStepTitleEn
                       ? guidance.nextStepTitleEn
@@ -2382,24 +2402,26 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
               )}
             </button>
           )}
-          <button
-            type="button"
-            onClick={() => void handleCopyShareLink()}
-            data-testid="copy-share-link-btn"
-            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3 py-1.5 text-xs font-semibold text-[#0F172A] transition hover:bg-[#F8FAF9]"
-          >
-            {copiedLink ? (
-              <>
-                <Check className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
-                {t('Enlace copiado', 'Link copied')}
-              </>
-            ) : (
-              <>
-                <Copy className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
-                {t('Copiar invitación', 'Copy invitation link')}
-              </>
-            )}
-          </button>
+          {agreementActions.canCopyInvitation && (
+            <button
+              type="button"
+              onClick={() => void handleCopyShareLink()}
+              data-testid="copy-share-link-btn"
+              className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-[#E2E8F0] bg-white px-3 py-1.5 text-xs font-semibold text-[#0F172A] transition hover:bg-[#F8FAF9]"
+            >
+              {copiedLink ? (
+                <>
+                  <Check className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
+                  {t('Enlace copiado', 'Link copied')}
+                </>
+              ) : (
+                <>
+                  <Copy className="h-3.5 w-3.5 shrink-0 text-[#059669]" />
+                  {t('Copiar invitación', 'Copy invitation link')}
+                </>
+              )}
+            </button>
+          )}
         </div>
       </div>
 
@@ -2895,8 +2917,8 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
         <div className="grid gap-6 lg:grid-cols-12">
           {/* Left 8 Cols: Primary Flow & Milestones */}
           <div className="min-w-0 space-y-5 lg:col-span-8">
-            {/* Testnet Quick Readiness Helper (Client & Provider only; Arbitrator never holds USDC) */}
-            {!isArbiter &&
+            {/* Testnet Quick Readiness Helper (Active open agreements only; Client & Provider only; Arbitrator never holds USDC) */}
+            {agreementActions.canPrepareTestnetAccount &&
               session &&
               readiness &&
               !readiness.hasUsdcTrustline && (
@@ -2982,8 +3004,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                         )}
                 </p>
 
-                {((isProviderInitiated && !isProvider) ||
-                  (!isProviderInitiated && !isClient)) && (
+                {agreementActions.canAcceptAgreement && (
                   <button
                     type="button"
                     disabled={Boolean(actionBusy)}
@@ -3002,6 +3023,31 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                           'Accept agreement as provider'
                         )}
                   </button>
+                )}
+
+                {agreementActions.acceptDisabledReason === 'arbiter_conflict' && (
+                  <div
+                    data-testid="accept-disabled-arbiter-notice"
+                    className="mt-4 space-y-1.5"
+                  >
+                    <button
+                      type="button"
+                      disabled
+                      className="inline-flex min-h-[44px] w-full cursor-not-allowed items-center justify-center gap-2 rounded-lg border border-[#CBD5E1] bg-[#F1F5F9] px-5 py-2.5 text-sm font-semibold text-[#64748B] sm:w-auto"
+                    >
+                      <Scale className="h-4 w-4 shrink-0" />
+                      {t(
+                        'Aceptación no disponible para el rol de Árbitro',
+                        'Acceptance unavailable for Arbitrator role'
+                      )}
+                    </button>
+                    <p className="text-xs text-[#64748B]">
+                      {t(
+                        'Por separación de funciones, la cuenta designada como árbitro no puede aceptar el acuerdo como contratante ni prestador.',
+                        'To preserve separation of duties, the designated arbitrator account cannot accept the agreement as client or provider.'
+                      )}
+                    </p>
+                  </div>
                 )}
               </div>
             )}
@@ -3180,11 +3226,8 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
               )}
 
             {/* Organizer Venue Check-in QR & PIN Card */}
-            {isClient &&
-              !data.organizerCheckinCredentials &&
-              (agreement.status === 'funded_active' ||
-                agreement.status === 'milestone_1_released') &&
-              Boolean(anyPendingCheckinMilestone) && (
+            {agreementActions.canRevealCheckinCredentials &&
+              !data.organizerCheckinCredentials && (
                 <div
                   data-testid="organizer-reveal-credentials-card"
                   className="rounded-2xl border border-[#A7F3D0] bg-white p-5 sm:p-6"
@@ -3218,8 +3261,8 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                 </div>
               )}
 
-            {data.organizerCheckinCredentials &&
-              Boolean(anyPendingCheckinMilestone) && (
+            {agreementActions.canRevealCheckinCredentials &&
+              data.organizerCheckinCredentials && (
                 <div
                   data-testid="organizer-checkin-credentials"
                   className="rounded-2xl border border-[#E2E8F0] bg-white p-5 sm:p-6"
@@ -3282,36 +3325,21 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                 (ext) => ext.status === 'pending'
               );
 
-              const isFundedStage =
-                agreement.status === 'funded_active' ||
-                agreement.status === 'milestone_1_released' ||
-                agreement.status === 'completed';
+              const mActions = evaluateMilestoneLifecycleActions({
+                agreement,
+                milestones,
+                milestone: m,
+                viewerRole,
+                isReadOnlyDemo,
+                pendingExtensionRequestedByRole:
+                  pendingExtension?.requestedByRole ?? null,
+              });
 
-              const previousMilestonesAdvanced =
-                m.index === 0 ||
-                milestones
-                  .slice(0, m.index)
-                  .every((prev) => prev.status !== 'pending');
-
-              const canProviderCheckin =
-                isProvider &&
-                isFundedStage &&
-                m.verificationType === 'checkin_pin_qr' &&
-                m.status === 'pending' &&
-                previousMilestonesAdvanced;
-
+              const canProviderCheckin = mActions.canProviderCheckin;
               const canProviderSubmitDelivery =
-                isProvider &&
-                isFundedStage &&
-                m.verificationType === 'deliverable_evidence' &&
-                m.status === 'pending' &&
-                previousMilestonesAdvanced;
-
-              const canClientApprove =
-                isClient && isFundedStage && m.status === 'evidence_submitted';
-
-              const canClientRelease =
-                isClient && isFundedStage && m.status === 'approved';
+                mActions.canProviderSubmitDelivery;
+              const canClientApprove = mActions.canClientApprove;
+              const canClientRelease = mActions.canClientRelease;
 
               const defaultGuidedDemoSampleUrl = isGuidedDemoAgreement
                 ? buildGuidedDemoDeliverableUrl({
@@ -3346,12 +3374,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                   ? `Completed deliverable for Milestone ${m.index + 1} (${m.title}) according to agreed scope.`
                   : `Entrega completada del Hito ${m.index + 1} (${m.title}) conforme al alcance acordado.`);
 
-              const canRespondExtension =
-                pendingExtension &&
-                ((pendingExtension.requestedByRole === 'provider' &&
-                  isClient) ||
-                  (pendingExtension.requestedByRole === 'client' &&
-                    isProvider));
+              const canRespondExtension = mActions.canRespondPendingExtension;
 
               return (
                 <div
@@ -3459,8 +3482,8 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                     </div>
                   </div>
 
-                  {/* Pending Bilateral Deadline Extension Banner (`P2`) */}
-                  {pendingExtension && (
+                  {/* Pending Bilateral Deadline Extension Banner (`P2` — strictly while milestone is `pending` & agreement open) */}
+                  {pendingExtension && mActions.showPendingExtensionBanner && (
                     <div
                       data-testid={`pending-extension-banner-${m.index}`}
                       className="mt-4 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3.5 text-xs"
@@ -3478,7 +3501,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                           : t('Contratante', 'Client')}{' '}
                         · {pendingExtension.reason}
                       </p>
-                      {canRespondExtension && (
+                      {canRespondExtension ? (
                         <div className="mt-2.5 flex flex-wrap gap-2">
                           <button
                             type="button"
@@ -3532,6 +3555,25 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                             {t('Rechazar', 'Decline')}
                           </button>
                         </div>
+                      ) : (
+                        mActions.showPendingExtensionWaitingForCounterparty && (
+                          <div
+                            data-testid={`extension-awaiting-counterparty-${m.index}`}
+                            className="mt-2.5 space-y-1"
+                          >
+                            <button
+                              type="button"
+                              disabled
+                              className="inline-flex min-h-[34px] cursor-not-allowed items-center gap-1.5 rounded-lg border border-[#FDE68A] bg-white/80 px-3 py-1 text-[11px] font-semibold text-[#92400E]"
+                            >
+                              <Clock className="h-3.5 w-3.5 shrink-0" />
+                              {t(
+                                'Solicitud enviada · Esperando respuesta de la contraparte',
+                                'Request sent · Awaiting counterparty response'
+                              )}
+                            </button>
+                          </div>
+                        )
                       )}
                     </div>
                   )}
@@ -3922,6 +3964,59 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                     </div>
                   )}
 
+                  {/* Temporarily Unavailable Provider Submission Notice (Requirement #4: Disabled + Explanation) */}
+                  {mActions.providerTemporarilyBlockedReason ===
+                    'previous_milestone_pending' && (
+                    <div
+                      data-testid={`milestone-blocked-prev-pending-${m.index}`}
+                      className="mt-4 rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] p-3.5 text-xs"
+                    >
+                      <button
+                        type="button"
+                        disabled
+                        className="inline-flex min-h-[40px] w-full cursor-not-allowed items-center justify-center gap-2 rounded-lg border border-[#CBD5E1] bg-[#F1F5F9] px-4 py-2 text-xs font-semibold text-[#64748B]"
+                      >
+                        <Lock className="h-3.5 w-3.5 shrink-0" />
+                        {t(
+                          `Entrega habilitada al registrar el avance del Hito ${m.index}`,
+                          `Delivery unlocks after recording Milestone ${m.index} progress`
+                        )}
+                      </button>
+                      <p className="mt-1.5 text-[11px] text-[#64748B]">
+                        {t(
+                          `Para mantener el orden contractual del acuerdo, completa primero el registro del Hito ${m.index} antes de entregar este hito.`,
+                          `To preserve milestone sequence, record Milestone ${m.index} progress first before submitting this milestone.`
+                        )}
+                      </p>
+                    </div>
+                  )}
+
+                  {mActions.providerTemporarilyBlockedReason ===
+                    'agreement_in_dispute' && (
+                    <div
+                      data-testid={`milestone-paused-by-dispute-${m.index}`}
+                      className="mt-4 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3.5 text-xs"
+                    >
+                      <button
+                        type="button"
+                        disabled
+                        className="inline-flex min-h-[40px] w-full cursor-not-allowed items-center justify-center gap-2 rounded-lg border border-[#FDE68A] bg-white/80 px-4 py-2 text-xs font-semibold text-[#92400E]"
+                      >
+                        <Scale className="h-3.5 w-3.5 shrink-0" />
+                        {t(
+                          'Entrega temporalmente en pausa por disputa activa',
+                          'Submission temporarily paused during active dispute'
+                        )}
+                      </button>
+                      <p className="mt-1.5 text-[11px] text-[#78350F]">
+                        {t(
+                          'El registro de nuevos avances se reanudará automáticamente cuando el árbitro resuelva el hito en disputa.',
+                          'Progress submission for remaining milestones resumes automatically once the arbitrator resolves the disputed milestone.'
+                        )}
+                      </p>
+                    </div>
+                  )}
+
                   {/* Provider Deliverable Evidence Form (`SHA-256`) */}
                   {canProviderSubmitDelivery && (
                     <div className="mt-5 space-y-3 rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] p-4">
@@ -4210,15 +4305,36 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                     </div>
                   )}
 
-                  {/* P2 — Off-Chain Bilateral Deadline Extension Request + Official Dispute/Refund Drawer */}
-                  {(isClient || isProvider) &&
-                    agreement.status !== 'completed' &&
-                    agreement.status !== 'cancelled' &&
-                    agreement.status !== 'dispute_resolved' &&
-                    m.status !== 'released' &&
-                    m.status !== 'resolved' && (
+                  {mActions.clientTemporarilyBlockedReason ===
+                    'agreement_in_dispute' && (
+                    <div
+                      data-testid={`client-release-paused-by-dispute-${m.index}`}
+                      className="mt-4 rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3.5 text-xs"
+                    >
+                      <button
+                        type="button"
+                        disabled
+                        className="inline-flex min-h-[40px] w-full cursor-not-allowed items-center justify-center gap-2 rounded-lg border border-[#FDE68A] bg-white/80 px-4 py-2 text-xs font-semibold text-[#92400E]"
+                      >
+                        <Scale className="h-3.5 w-3.5 shrink-0" />
+                        {t(
+                          'Aprobación y liberación en pausa por disputa activa',
+                          'Approval & release paused during active dispute'
+                        )}
+                      </button>
+                      <p className="mt-1.5 text-[11px] text-[#78350F]">
+                        {t(
+                          'Esta acción volverá a habilitarse en cuanto el árbitro resuelva el hito actualmente en disputa.',
+                          'This action re-enables as soon as the arbitrator resolves the currently disputed milestone.'
+                        )}
+                      </p>
+                    </div>
+                  )}
+
+                  {/* P2 — Off-Chain Bilateral Deadline Extension Request (`pending` milestones only!) + Official Dispute/Refund Drawer */}
+                  {(mActions.canRequestExtension || mActions.canOpenDispute) && (
                       <div className="mt-4 flex flex-col gap-2">
-                        {!pendingExtension && (
+                        {mActions.canRequestExtension && (
                           <details className="rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] p-3 text-xs">
                             <summary className="cursor-pointer font-semibold text-[#475569]">
                               {t(
@@ -4311,7 +4427,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                           </details>
                         )}
 
-                        {isFundedStage && m.status !== 'disputed' && (
+                        {mActions.canOpenDispute && (
                           <details className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-3 text-xs">
                             <summary className="cursor-pointer font-semibold text-[#D97706]">
                               {t(
@@ -4544,8 +4660,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                     </div>
                   )}
 
-                  {m.status === 'disputed' &&
-                    isArbiter &&
+                  {mActions.canArbiterResolve &&
                     (() => {
                       const milestoneTotalStroops = parseUsdcToStroops(
                         m.amountUsdc

@@ -258,6 +258,43 @@ export function translateRecoverableError(
   }
 
   if (
+    codeUpper === 'MILESTONE_NOT_ELIGIBLE_FOR_EXTENSION' ||
+    codeUpper === 'AGREEMENT_NOT_ACCEPTED_YET' ||
+    codeUpper === 'AGREEMENT_ALREADY_CLOSED' ||
+    codeUpper === 'AGREEMENT_IN_DISPUTE'
+  ) {
+    return locale === 'en'
+      ? {
+          title: 'Deadline extension is no longer available for this milestone',
+          detail:
+            'Extensions can only be requested while a milestone is still pending delivery on an active, bilaterally accepted agreement.',
+          diagnosticRef: diagRef,
+          technicalDetail: techDetail,
+        }
+      : {
+          title: 'La prórroga de plazo ya no aplica para este hito',
+          detail:
+            'Solo es posible solicitar o aprobar prórrogas en hitos pendientes de entrega dentro de un acuerdo activo aceptado por ambas partes.',
+          diagnosticRef: diagRef,
+          technicalDetail: techDetail,
+        };
+  }
+
+  if (codeUpper === 'CHECKIN_ALREADY_COMPLETED_OR_CLOSED') {
+    return locale === 'en'
+      ? {
+          title: 'On-site Check-in was already completed',
+          detail:
+            'The venue PIN and QR code are no longer needed because the check-in milestone has already been recorded.',
+        }
+      : {
+          title: 'El Check-in presencial ya fue completado',
+          detail:
+            'El PIN y código QR de recinto ya no son necesarios porque el hito de llegada ya quedó registrado.',
+        };
+  }
+
+  if (
     codeUpper === 'WALLET_NOT_FOUND_ONCHAIN' ||
     codeUpper === 'WALLET_NOT_FOUND' ||
     upper.includes('NOT FOUND ON-CHAIN FOR CREDENTIAL')

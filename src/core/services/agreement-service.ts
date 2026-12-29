@@ -61,7 +61,9 @@ import {
   assertCanDisputeMilestone,
   assertCanFundAgreement,
   assertCanReleaseMilestone,
+  assertCanRequestMilestoneExtension,
   assertCanResolveDispute,
+  assertCanRespondMilestoneExtension,
   assertCanSubmitMilestoneEvidence,
   assertCanWithdrawRemainingFunds,
   computeAgreementGuidance,
@@ -1044,6 +1046,35 @@ export class AgreementService {
         'UNAUTHORIZED_ORGANIZER',
         'Solo la cuenta contratante del acuerdo puede revelar las credenciales de Check-in.',
         403
+      );
+    }
+
+    if (
+      agreement.status !== 'funded_active' &&
+      agreement.status !== 'milestone_1_released' &&
+      agreement.status !== 'disputed'
+    ) {
+      throw new DomainRuleError(
+        'CHECKIN_ALREADY_COMPLETED_OR_CLOSED',
+        'Las credenciales presenciales de Check-in solo están disponibles mientras el acuerdo se encuentra en ejecución activa.',
+        409
+      );
+    }
+
+    const milestoneRowsForCheckin = await db
+      .select()
+      .from(milestones)
+      .where(eq(milestones.agreementId, agreement.id))
+      .orderBy(asc(milestones.index));
+
+    const hasPendingCheckin = milestoneRowsForCheckin.some(
+      (m) => m.verificationType === 'checkin_pin_qr' && m.status === 'pending'
+    );
+    if (!hasPendingCheckin) {
+      throw new DomainRuleError(
+        'CHECKIN_ALREADY_COMPLETED_OR_CLOSED',
+        'El hito de Check-in presencial ya fue completado, por lo que el PIN/QR dejó de estar activo.',
+        409
       );
     }
 
@@ -3122,6 +3153,21 @@ export class AgreementService {
             .where(eq(milestones.id, targetM.id));
         }
 
+        // BUG-FO-006: Once evidence is delivered, automatically close any unanswered pending deadline extension on this milestone
+        await tx
+          .update(milestoneExtensionRequests)
+          .set({
+            status: 'rejected',
+            respondedAt: new Date(),
+          })
+          .where(
+            and(
+              eq(milestoneExtensionRequests.agreementId, agreement.id),
+              eq(milestoneExtensionRequests.milestoneIndex, idx),
+              eq(milestoneExtensionRequests.status, 'pending')
+            )
+          );
+
         await tx.insert(evidenceRecords).values({
           agreementId: agreement.id,
           milestoneIndex: idx,
@@ -3220,6 +3266,22 @@ export class AgreementService {
             })
             .where(eq(milestones.id, targetM.id));
         }
+        await tx
+          .update(milestoneExtensionRequests)
+          .set({
+            status: 'rejected',
+            respondedAt: now,
+          })
+          .where(
+            and(
+              eq(milestoneExtensionRequests.agreementId, agreement.id),
+              eq(
+                milestoneExtensionRequests.milestoneIndex,
+                params.milestoneIndex
+              ),
+              eq(milestoneExtensionRequests.status, 'pending')
+            )
+          );
         await tx
           .update(agreements)
           .set({ status: 'disputed', updatedAt: now })
@@ -3735,33 +3797,20 @@ export class AgreementService {
     }
     assertNotReadOnlyDemo(agreement);
 
-    if (
-      agreement.status === 'completed' ||
-      agreement.status === 'cancelled' ||
-      agreement.status === 'dispute_resolved'
-    ) {
-      throw new DomainRuleError(
-        'AGREEMENT_ALREADY_CLOSED',
-        'No se pueden solicitar prórrogas en un acuerdo ya finalizado o cancelado.',
-        409
-      );
-    }
+    const milestoneRows = await db
+      .select()
+      .from(milestones)
+      .where(eq(milestones.agreementId, agreement.id))
+      .orderBy(asc(milestones.index));
 
     const cleanActor = params.actorAddress.trim();
-    const isClient =
-      cleanActor === agreement.clientAddress &&
-      cleanActor !== PENDING_CLIENT_PLACEHOLDER;
-    const isProvider = Boolean(
-      agreement.providerAddress && cleanActor === agreement.providerAddress
+    const targetM = assertCanRequestMilestoneExtension(
+      agreement,
+      milestoneRows,
+      params.milestoneIndex,
+      cleanActor
     );
-
-    if (!isClient && !isProvider) {
-      throw new DomainRuleError(
-        'UNAUTHORIZED_EXTENSION_REQUESTER',
-        'Solo el contratante o el prestador del acuerdo pueden solicitar una prórroga de plazo.',
-        403
-      );
-    }
+    const isClient = cleanActor === agreement.clientAddress;
 
     if (
       params.requireCryptographicProof ||
@@ -3795,29 +3844,6 @@ export class AgreementService {
         'INVALID_EXTENSION_REASON',
         'Indica el motivo de la prórroga (entre 6 y 500 caracteres).',
         400
-      );
-    }
-
-    const [targetM] = await db
-      .select()
-      .from(milestones)
-      .where(
-        and(
-          eq(milestones.agreementId, agreement.id),
-          eq(milestones.index, params.milestoneIndex)
-        )
-      )
-      .limit(1);
-
-    if (!targetM) {
-      throw new DomainRuleError('MILESTONE_NOT_FOUND', 'Hito no encontrado.', 404);
-    }
-
-    if (targetM.status === 'released' || targetM.status === 'resolved') {
-      throw new DomainRuleError(
-        'MILESTONE_ALREADY_SETTLED',
-        'No se puede prorrogar un hito cuyos fondos ya fueron liquidados.',
-        409
       );
     }
 
@@ -3910,23 +3936,20 @@ export class AgreementService {
       );
     }
 
-    const cleanActor = params.actorAddress.trim();
-    const expectedResponder =
-      extReq.requestedByRole === 'provider'
-        ? agreement.clientAddress
-        : agreement.providerAddress;
+    const milestoneRows = await db
+      .select()
+      .from(milestones)
+      .where(eq(milestones.agreementId, agreement.id))
+      .orderBy(asc(milestones.index));
 
-    if (
-      !expectedResponder ||
-      expectedResponder === PENDING_CLIENT_PLACEHOLDER ||
-      cleanActor !== expectedResponder
-    ) {
-      throw new DomainRuleError(
-        'UNAUTHORIZED_EXTENSION_RESPONDER',
-        'Solo la contraparte del acuerdo puede aceptar o rechazar una prórroga solicitada.',
-        403
-      );
-    }
+    const cleanActor = params.actorAddress.trim();
+    assertCanRespondMilestoneExtension(
+      agreement,
+      milestoneRows,
+      extReq.milestoneIndex,
+      extReq.requestedByRole,
+      cleanActor
+    );
 
     if (
       params.requireCryptographicProof ||
