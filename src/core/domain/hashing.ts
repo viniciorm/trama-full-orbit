@@ -187,6 +187,7 @@ type ServerSecretPurpose =
   | 'accept-challenge-hmac'
   | 'extension-challenge-hmac'
   | 'deliverable-challenge-hmac'
+  | 'cancel-challenge-hmac'
   | 'participant-view-token-hmac'
   | 'pending-deploy-payload';
 
@@ -374,7 +375,8 @@ export function createChallengeMac(
     | 'organizer-reveal'
     | 'accept-agreement'
     | 'extension-mutation'
-    | 'deliverable-reveal' = 'organizer-reveal'
+    | 'deliverable-reveal'
+    | 'cancel-unfunded' = 'organizer-reveal'
 ): string {
   const key = derivePurposeKey(
     domain === 'accept-agreement'
@@ -383,7 +385,9 @@ export function createChallengeMac(
         ? 'extension-challenge-hmac'
         : domain === 'deliverable-reveal'
           ? 'deliverable-challenge-hmac'
-          : 'challenge-hmac'
+          : domain === 'cancel-unfunded'
+            ? 'cancel-challenge-hmac'
+            : 'challenge-hmac'
   );
   return crypto
     .createHmac('sha256', key)

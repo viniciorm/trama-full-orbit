@@ -170,10 +170,115 @@ afterEach(() => {
 });
 
 describe('BUG-FO-005 — Expired Lazy-Deploy CreateContractV2 Refresh & Existing Passkey Reconnection', () => {
-  it('reproduces HostError: Error(Auth, InvalidInput) on expired CreateContractV2 auth and verifies refreshed payload passes live Soroban enforce simulation', async () => {
+  it('reproduces HostError: Error(Auth, InvalidInput) on expired CreateContractV2 auth and verifies refreshed payload passes Soroban enforce validation (100% offline-safe)', async () => {
     const fixture = await createLazyPasskeyFixture(0x51);
-    const rpc = new StellarSdk.rpc.Server(RPC_URL);
-    const currentLedger = (await rpc.getLatestLedger()).sequence;
+    const useLiveRpc = process.env.TRAMA_LIVE_RPC_UNIT_TEST === '1';
+    const currentLedger = useLiveRpc
+      ? (await new StellarSdk.rpc.Server(RPC_URL).getLatestLedger()).sequence
+      : 6_512_000;
+
+    if (!useLiveRpc) {
+      // Deterministic offline Soroban host `enforce` simulator validating exact Soroban
+      // `signatureExpirationLedger >= currentLedger` + Ed25519 signature over `buildAuthorizationEntryPreimage`!
+      const deployerPub = getSharedOzKitDeployerKeypair();
+      vi.stubGlobal(
+        'fetch',
+        vi.fn(async (_url: string | URL | Request, init?: RequestInit) => {
+          const parsedBody = JSON.parse(String(init?.body || '{}')) as {
+            id?: number;
+            method?: string;
+            params?: { transaction?: string; authMode?: string };
+          };
+          if (parsedBody.method === 'simulateTransaction') {
+            const tx = StellarSdk.TransactionBuilder.fromXDR(
+              parsedBody.params!.transaction!,
+              StellarSdk.Networks.TESTNET
+            ) as StellarSdk.Transaction;
+            const op = tx.operations[0] as StellarSdk.Operation.InvokeHostFunction;
+            for (const entry of op.auth || []) {
+              if (entry.credentials.type !== 'sorobanCredentialsAddress') {
+                throw new Error('Expected sorobanCredentialsAddress');
+              }
+              const cred = entry.credentials.address;
+              if (cred.signatureExpirationLedger < currentLedger) {
+                return new Response(
+                  JSON.stringify({
+                    jsonrpc: '2.0',
+                    id: parsedBody.id ?? 1,
+                    result: {
+                      error:
+                        'HostError: Error(Auth, InvalidInput) — signature has expired',
+                    },
+                  }),
+                  { status: 200 }
+                );
+              }
+              const unsigned = new StellarSdk.xdr.SorobanAuthorizationEntry({
+                credentials:
+                  StellarSdk.xdr.SorobanCredentials.sorobanCredentialsAddress(
+                    new StellarSdk.xdr.SorobanAddressCredentials({
+                      address: cred.address,
+                      nonce: cred.nonce,
+                      signatureExpirationLedger: cred.signatureExpirationLedger,
+                      signature: StellarSdk.xdr.ScVal.scvVoid(),
+                    })
+                  ),
+                rootInvocation: entry.rootInvocation,
+              });
+              const preimage = StellarSdk.buildAuthorizationEntryPreimage(
+                unsigned,
+                cred.signatureExpirationLedger,
+                StellarSdk.Networks.TESTNET
+              );
+              const sigVec =
+                cred.signature.type === 'scvVec'
+                  ? cred.signature.vec ?? []
+                  : [];
+              const firstItem = sigVec[0];
+              const sigMap =
+                firstItem && firstItem.type === 'scvMap'
+                  ? firstItem.map ?? []
+                  : [];
+              const sigEntry = sigMap.find(
+                (m: StellarSdk.xdr.ScMapEntry) =>
+                  m.key.type === 'scvSymbol' &&
+                  m.key.sym.toString() === 'signature'
+              );
+              const rawSig = Buffer.from(
+                sigEntry && sigEntry.val.type === 'scvBytes'
+                  ? sigEntry.val.bytes.toBytes()
+                  : new Uint8Array()
+              );
+              const ok = deployerPub.verify(
+                StellarSdk.hash(preimage.toXDR()),
+                rawSig
+              );
+              if (!ok) {
+                return new Response(
+                  JSON.stringify({
+                    jsonrpc: '2.0',
+                    id: parsedBody.id ?? 1,
+                    result: {
+                      error: 'HostError: Error(Auth, InvalidAction)',
+                    },
+                  }),
+                  { status: 200 }
+                );
+              }
+            }
+            return new Response(
+              JSON.stringify({
+                jsonrpc: '2.0',
+                id: parsedBody.id ?? 1,
+                result: { results: [{ xdr: 'AAAA' }], latestLedger: currentLedger },
+              }),
+              { status: 200 }
+            );
+          }
+          throw new Error(`Unexpected RPC method ${parsedBody.method}`);
+        })
+      );
+    }
 
     // Age signatureExpirationLedger by 7,400 ledgers (~10.3 hours, matching Vini's 00:22Z -> 11:43Z reproduction)
     const deployerKp = getSharedOzKitDeployerKeypair();

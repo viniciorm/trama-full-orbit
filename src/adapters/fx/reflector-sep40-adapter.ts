@@ -12,6 +12,10 @@ const PRIMARY_MAINNET_RPC = 'https://mainnet.sorobanrpc.com';
 const FALLBACK_MAINNET_RPC = 'https://soroban-rpc.mainnet.stellar.gateway.fm';
 const DEFAULT_REFLECTOR_FX_CONTRACT =
   'CBKGPWGKSKZF52CFHMTRR23TBWTPMRDIYZ4O2P5VS65BMHYH4DXMCJZC';
+// Permanent Mainnet public account (Circle USDC Mainnet Issuer) used strictly as read-only
+// simulation `sourceAccount` (`sequence: "0"`), avoiding blocking cold-start calls to Horizon.
+const STATIC_MAINNET_SIMULATION_ACCOUNT =
+  'GA5ZSEJYB37JRC5AVCIA5MOP4RHTM335X2KGX3IHOJAPP5RE34K4KZVN';
 const CACHE_TTL_MS = 3 * 60 * 1000;
 
 const KOYWE_LATAM_FIAT_SET = new Set<ReferenceCurrencyCode>([
@@ -174,21 +178,16 @@ export class ReflectorSep40Adapter implements FxRatePort {
     inFlightSnapshot = (async (): Promise<MultiCurrencyFxSnapshot> => {
       const nowSec = Math.floor(Date.now() / 1000);
       const quotes = {} as Record<ReferenceCurrencyCode, FxCurrencyQuote>;
-      let resolvedSourceAccount: string | null = null;
+      const candidateAccounts = [STATIC_MAINNET_SIMULATION_ACCOUNT];
 
-      try {
-        resolvedSourceAccount = await resolvePublicSimulationAccount();
-      } catch {
-        resolvedSourceAccount = null;
-      }
-
-      if (resolvedSourceAccount) {
+      let liveHitsTotal = 0;
+      for (const candidateSource of candidateAccounts) {
         for (const rpcUrl of this.rpcUrls) {
           try {
             const rpc = new StellarSdk.rpc.Server(rpcUrl);
             const results = await Promise.all(
               VERIFIED_REFLECTOR_CURRENCIES.map((code) =>
-                this.simulateSingleCurrency(rpc, resolvedSourceAccount!, code).catch(
+                this.simulateSingleCurrency(rpc, candidateSource, code).catch(
                   () => null
                 )
               )
@@ -200,11 +199,46 @@ export class ReflectorSep40Adapter implements FxRatePort {
                 if (q.quote !== 'USD') liveHits += 1;
               }
             }
+            liveHitsTotal = Math.max(liveHitsTotal, liveHits);
             if (liveHits >= 4) {
               break;
             }
           } catch {
             // Try fallback Mainnet RPC
+          }
+        }
+        if (liveHitsTotal >= 4) break;
+      }
+
+      if (liveHitsTotal < 4) {
+        const dynamicAccount = await resolvePublicSimulationAccount().catch(
+          () => null
+        );
+        if (
+          dynamicAccount &&
+          dynamicAccount !== STATIC_MAINNET_SIMULATION_ACCOUNT
+        ) {
+          for (const rpcUrl of this.rpcUrls) {
+            try {
+              const rpc = new StellarSdk.rpc.Server(rpcUrl);
+              const results = await Promise.all(
+                VERIFIED_REFLECTOR_CURRENCIES.map((code) =>
+                  this.simulateSingleCurrency(rpc, dynamicAccount, code).catch(
+                    () => null
+                  )
+                )
+              );
+              let liveHits = 0;
+              for (const q of results) {
+                if (q) {
+                  quotes[q.quote] = q;
+                  if (q.quote !== 'USD') liveHits += 1;
+                }
+              }
+              if (liveHits >= 4) break;
+            } catch {
+              // Fall through to cached verified snapshot
+            }
           }
         }
       }

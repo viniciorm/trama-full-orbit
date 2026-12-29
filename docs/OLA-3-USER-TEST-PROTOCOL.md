@@ -1,56 +1,64 @@
-# TRAMA Full Orbit — Protocolo de Validación Externa (Usuarios y Evaluadores)
+# TRAMA Full Orbit — Protocolo Breve de Validación Humana Independiente (`v0.3.5-full-orbit` · Decisión D6)
 
-Este protocolo breve permite validar la experiencia **User First** de TRAMA (`v0.3.0-full-orbit` sobre **Stellar Testnet**, sin dinero real) con dos perfiles:
+Este protocolo prepara y separa explícitamente **tres recorridos cortos de validación humana**, evitando mezclar evaluadores de hackatón, conocedores del ecosistema Stellar y personas sin ningún conocimiento de Web3:
 
-1. **Usuarios reales / pilotos externos (ej. Danilo — flujo del fotógrafo)** utilizando Passkeys o billeteras Stellar entre dos sesiones independientes.
-2. **Evaluadores internacionales de Stellar Hacks: Full Orbit** utilizando la **Demo Guiada con cambio de rol en 1 clic** (en inglés o español, sin instalar extensiones).
+1. **Categoría E1 — Evaluador de Hackatón (Demo Guiada aislada de 3 roles, 3 minutos):** Sin crear cuenta ni instalar extensiones.
+2. **Categoría E2 — Evaluador Independiente con Conocimiento de Stellar (Protocolo Danilo, 5–6 minutos):** Contraste directo frente a la exploración informal de `v0.2.0-testnet`, donde la propuesta de valor fue clara pero la exigencia previa de wallet Web3 impidió completar el flujo del fotógrafo.
+3. **Categoría E3 — Persona Independiente Sin Experiencia Web3 (Cero cripto / cero wallets, 5–7 minutos):** Evalúa TRAMA en **Modo Simple** predeterminado como herramienta cotidiana de acuerdos y pagos protegidos por hitos.
 
-> **Nota importante de diferenciación metodológica:** Las pruebas automatizadas ejecutadas por ingeniería utilizan autenticadores virtuales WebAuthn (`secp256r1`) y navegadores controlados. Las pruebas humanas con biometría física real (Touch ID, Face ID, huella Android, Windows Hello) deben registrarse por separado en la tabla de observación al final de este documento cuando el despliegue candidato independiente esté publicado.
-
----
-
-## Recorrido A — Evaluador Internacional (Demo Guiada sin instalar wallets, 3–4 minutos)
-
-1. Ingresar a la portada de TRAMA Full Orbit y cambiar el idioma a **`EN`** y la moneda referencial (ej. `USD`, `EUR`, `BRL` o `CLP`) desde la barra superior.
-2. En la tarjeta **"Evaluator Quick-Start · Guided Demo"**, elegir una plantilla (`Event Photography`, `Software Development` o `Technical & Home Services`) y pulsar **"Start Guided Demo as Client"**.
-3. En la barra superior del acuerdo (`GUIDED DEMO · STELLAR TESTNET`), pulsar **"Switch to Provider"** y luego **"Accept agreement as provider"**.
-4. Pulsar **"Switch to Client"** y luego **"Deposit 2.50 USDC into escrow"** → revisar el resumen transparente antes de autorizar (`0.3%` Trustless Work + `"Network fee covered by TRAMA"`) y confirmar.
-5. Pulsar **"Reveal organizer PIN & QR code"** para visualizar el PIN de 6 dígitos en pantalla.
-6. Pulsar **"Switch to Provider"**, verificar que el PIN presencial aparece listo en el Hito 1 y pulsar **"Confirm on-site Check-in (Milestone 1)"**.
-7. Pulsar **"Switch to Client"** y pulsar **"Approve & release ... USDC to provider (1 signature)"** (comprobando el aviso explícito de transferencia inmediata de fondos).
-8. Pulsar **"Switch to Provider"**, completar la entrega del siguiente hito (`SHA-256`) y volver a **"Switch to Client"** para liberar el pago final.
-9. Abrir la pestaña **"Receipts & transactions"**, pulsar **"Query live contract (Stellar RPC)"** y abrir un recibo en **Stellar Expert** / **Trustless Work Viewer**.
+> **Regla estricta de integridad:** Jamás registrar resultados estimados ni mezclar las pruebas manuales internas del desarrollador (documentadas en [`docs/OLA-4-PHYSICAL-WEBAUTHN-AND-HUMAN-TESTS.md`](./OLA-4-PHYSICAL-WEBAUTHN-AND-HUMAN-TESTS.md) sobre computador Windows y dispositivo Android, contrato `CALI3DU7UIFVU5QQYNLYYHJABJBVR5JQ5SOYIGM7EIM2DLIWF32K7RRF`) con sesiones de participantes externos independientes.
 
 ---
 
-## Recorrido B — Flujo Completo del Fotógrafo con Sesiones Reales (Protocolo Danilo, 5–7 minutos)
+## 1. Recorrido Breve para Danilo — Evaluador con Conocimiento del Ecosistema Stellar (`Categoría E2` · 5–6 min)
 
-**Requisitos:** Dos sesiones independientes (ej. celular del fotógrafo + computador/ventana incógnito del cliente, sin extensiones instaladas).
+**Objetivo específico:** Comprobar sin asistencia si el flujo del fotógrafo que no pudo completarse en `v0.2.0-testnet` ahora se completa de principio a fin sin fricción de wallet/XLM, y evaluar su percepción técnica al alternar a `Auditoría · Web3` (`Modo Avanzado`).
 
-1. **Sesión 1 (Fotógrafo / Prestador):**
-   - En la portada, pulsar **"Soy Fotógrafo / Prestador: crear propuesta"**.
-   - Verificar la plantilla **Fotografía de eventos** (2 hitos: Check-in PIN/QR + Galería editada SHA-256), ajustar presupuesto (ej. `1.00 USDC` para prueba rápida) y pulsar **"Crear propuesta y enlace para cliente"**.
-   - Cuando se abra la ventana de acceso, elegir **"Crear cuenta con Passkey (Huella / Face ID / PIN)"** (verificar que toma segundos y no pide XLM ni frases semilla).
-   - Copiar el enlace de invitación generado (`Copiar invitación`).
-2. **Sesión 2 (Contratante / Cliente):**
-   - Abrir el enlace recibido, pulsar **"Aceptar propuesta como contratante"** y crear su propia Passkey.
-   - Pulsar **"Obtener USDC de prueba primero"** (acredita USDC gratuitos de Stellar Testnet en 1 clic) y luego **"Depositar ... USDC en custodia"**.
-   - Pulsar **"Mostrar PIN y código QR de organizador"** y dictar el PIN de 6 dígitos al fotógrafo.
-3. **Sesión 1 (Fotógrafo):**
-   - Ingresar el PIN de 6 dígitos en el Hito 1 y confirmar con su Passkey.
-4. **Sesión 2 (Contratante):**
-   - Pulsar **"Aprobar y liberar ... USDC al prestador (1 firma)"**.
-5. **Sesión 1 (Fotógrafo):**
-   - Registrar el enlace de galería y cantidad de fotos en el Hito 2 (`Sellar evidencia SHA-256`).
-6. **Sesión 2 (Contratante):**
-   - Liberar el pago final en 1 firma.
-7. **Ambas sesiones:**
-   - Verificar en el menú superior (`USDC`) el saldo recibido por el fotógrafo y los comprobantes on-chain en la pestaña **Comprobantes y transacciones**.
+### Guion para compartir a Danilo (sin instrucciones técnicas previas)
+> *"Hola Danilo, evolucionamos TRAMA a partir de tu exploración anterior. ¿Podrías entrar a `https://trama-full-orbit.vercel.app/` e intentar nuevamente crear una propuesta como fotógrafo, aceptarla como cliente desde una segunda sesión o teléfono, completar los dos hitos y descargar el comprobante final? Si después quieres inspeccionar lo que ocurre por debajo en Stellar, puedes activar la vista `Auditoría · Web3` arriba."*
+
+### Pasos observados (sin intervenir salvo bloqueo total)
+1. **Inicio como Fotógrafo (`/nuevo?role=provider`):** Selecciona **Fotografía de eventos**, revisa los 2 hitos (`40%` llegada presencial + `60%` entrega digital) y crea la propuesta autenticándose con Passkey en su dispositivo (`0 XLM`, sin instalar extensiones).
+2. **Invitación y aceptación como Contratante (2ª sesión / móvil):** Abre el enlace copiado y acepta con Passkey (o con su wallet Stellar `G...` si prefiere probar interoperabilidad `C↔G`).
+3. **Fondeo protegido:** Obtiene `USDC` de práctica en 1 clic y deposita en custodia revisando el resumen previo (`0.3%` Trustless Work, `0%` TRAMA, red cubierta por TRAMA).
+4. **Hito 1 (Llegada presencial) + Pago 1:** Revela el PIN de 6 dígitos como contratante, lo ingresa como fotógrafo y libera el primer pago en **1 sola firma**.
+5. **Hito 2 (Entrega digital) + Pago final + Certificado:** Registra un enlace HTTPS de entrega, libera el saldo final, abre el **Comprobante digital (`PDF / JSON`)** y alterna opcionalmente a **`Auditoría · Web3`** (`Trustless Work Viewer` / `Stellar Expert`).
+
+### Preguntas breves al finalizar (2 minutos)
+1. *Respecto de la primera versión que probaste, ¿dónde sentiste la principal diferencia al completar el flujo del fotógrafo?*
+2. *¿Hubo algún paso, texto o confirmación donde dudaras qué hacer o quién tenía el turno?*
+3. *Al activar `Auditoría · Web3`, ¿la integración con Passkeys, Smart Accounts y Trustless Work V2 te transmite confianza técnica?*
 
 ---
 
-## Registro de Observación Humana (Completar tras prueba con usuario externo)
+## 2. Recorrido Breve para Persona Sin Experiencia Web3 (`Categoría E3` · 5–7 min)
 
-| Participante | Dispositivo / OS / Navegador | Rol originador | ¿Completó los 14 pasos sin asistencia? | Punto de fricción o comentario textual |
-| :--- | :--- | :--- | :--- | :--- |
-| _Pendiente (ej. Danilo)_ | _Pendiente_ | _Fotógrafo (`provider`)_ | _Pendiente de ejecución humana_ | _No inventar resultados; completar tras sesión real en URL candidata._ |
+**Perfil requerido:** Persona que contrata u ofrece servicios independientes (fotografía, diseño, producción, servicios técnicos) y **no utiliza criptomonedas ni conoce Stellar, wallets, escrow o hashes**.  
+**Condición:** Mantener **`Modo Simple`** predeterminado durante todo el recorrido. No mencionar palabras como *blockchain*, *wallet*, *smart contract* ni *Testnet* al presentarle la tarea.
+
+### Escenario cotidiano planteado al participante
+> *"Imagina que eres fotógrafo/a para un evento (o que vas a contratar a uno). Entra a `https://trama-full-orbit.vercel.app/` y revisa en voz alta qué entiendes que hace esta página. Luego crea una propuesta de fotografía y simulemos con este segundo dispositivo que tu cliente la acepta, protege el pago y te paga al cumplir las dos etapas."*
+
+### Métricas concretas a observar y anotar
+1. **Prueba de los primeros 10 segundos en portada:** ¿Explica con sus propias palabras qué problema resuelve TRAMA y elige por sí solo/a cómo empezar?
+2. **Registro con el dispositivo (Passkey):** ¿Comprende cómo crear su acceso sin contraseñas ni extensiones?
+3. **Claridad financiera:** Antes de confirmar el depósito y el pago, ¿entiende cuánto dinero queda protegido, cuánto recibirá neto el prestador (`0.3%` comisión) y que liberar un pago es inmediato?
+4. **Claridad de turnos y estados:** ¿Identifica sin ayuda cuándo le toca actuar al cliente y cuándo al fotógrafo, y diferencia *dinero protegido* de *dinero pagado*?
+5. **Cierre:** ¿Logra abrir/guardar el **Comprobante digital (`PDF`)** y siente que le serviría como respaldo real con un cliente?
+
+---
+
+## 3. Recorrido Rápido para Jurado Internacional (`Categoría E1` · 3 min)
+
+Documentado paso a paso en inglés en [`docs/EVALUATION-GUIDE-3-MIN.md`](./EVALUATION-GUIDE-3-MIN.md): **Demo Guiada de 3 roles (`Client · Provider · Arbitrator`)** sobre Stellar Testnet real + alternancia en 1 clic entre **`Simple`** y **`Audit · Web3`** (`?view=advanced`).
+
+---
+
+## 4. Registro Auditado de Sesiones Humanas Independientes
+
+*(Completar únicamente con observaciones reales tras ejecutar cada sesión; jamás inventar datos).*
+
+| Categoría | Participante / Perfil | Fecha y Dispositivos | ¿Completó el ciclo sin asistencia? | Tiempo total | Comprensión financiera y de turnos | Fricciones reales detectadas y cita textual |
+| :--- | :--- | :--- | :--- | :---: | :--- | :--- |
+| **`E2` (Ecosistema Stellar)** | Danilo *(exploró previamente `v0.2.0-testnet`)* | *Pendiente de sesión sobre `v0.3.5`* | *Pendiente* | — | *Pendiente* | *Baseline `v0.2.0-testnet`: entendió la propuesta al instante, pero no completó el flujo del fotógrafo cuando exigía wallet previa.* |
+| **`E3` (Persona No-Web3)** | *Participante externo sin experiencia cripto* | *Pendiente de sesión* | *Pendiente* | — | *Pendiente* | *Registrar observaciones literales en Modo Simple.* |

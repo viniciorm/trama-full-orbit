@@ -1,6 +1,6 @@
 # ROADMAP.md — Plan de Evolución por Etapas y Gobernanza Comercial de Arbitraje
 
-El roadmap de **TRAMA** prioriza entregar capacidades completas, auditables y sostenibles sobre **Stellar**, separando claramente lo verificado hoy en **Stellar Testnet (`v0.3.0-full-orbit`)** de las decisiones operativas, jurídicas y comerciales requeridas antes de operar con dinero real en **Stellar Mainnet**.
+El roadmap de **TRAMA** prioriza entregar capacidades completas, auditables y sostenibles sobre **Stellar**, separando claramente lo verificado hoy en **Stellar Testnet (`v0.3.5-full-orbit`)** de las decisiones operativas, jurídicas y comerciales requeridas antes de operar con dinero real en **Stellar Mainnet**.
 
 ---
 
@@ -10,7 +10,7 @@ El roadmap de **TRAMA** prioriza entregar capacidades completas, auditables y so
 
 ---
 
-## Etapa 2 (Completada — `v0.3.0-full-orbit` en Stellar Testnet): Experiencia User-First, Smart Accounts y Motor Multisectorial
+## Etapa 2 (Completada — `v0.3.5-full-orbit` en Stellar Testnet): Experiencia User-First, Divulgación Progresiva, Smart Accounts y Motor Multisectorial
 
 - **Onboarding sin fricción Web3 (`Passkeys` + OpenZeppelin Smart Accounts `C...`):** WebAuthn `secp256r1` nativo, **Safe Lazy Deploy** (`0` transacciones al registrarse), recuperación multidispositivo, Passkey de respaldo (`ContextRule 1+`), revocación on-chain y verificación directa contra Soroban RPC (`getLedgerEntries`).
 - **Patrocinio de gas (`0 XLM` para el usuario) y protección económica `Pool A/B/C`:** Integración con **OpenZeppelin Relayer Channels**, failover determinístico `FeeBump`, despliegue en 1 transacción vía **Factory oficial TW V2**, aprobación y liberación en 1 firma (`approve_and_release_milestones`) y reserva protegida `Pool C` (*Never-Strand-Funded-Escrow*).

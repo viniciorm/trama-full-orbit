@@ -20,7 +20,7 @@ La separación técnica (`viniciorm/trama-full-orbit` independiente de `vinicior
      - Se declare explícitamente el **baseline previo** (`viniciorm/trama-stellar`, tag `v0.2.0-testnet`, commit `2fd3b0c36858a22abc80e44d21d60acb4938aeec`).
      - Se documente con trazabilidad Git verificable qué se construyó **durante el período elegible de Full Orbit** (Passkeys WebAuthn, OpenZeppelin Smart Accounts `C...`, Relayer `0 XLM`, Lazy Deploy, TW Factory V2 `1-tx`, `Pool A/B/C`, Demo Guiada dual-rol, 6 Smart Brief Templates, i18n `ES/EN`, 8 divisas Reflector, `KoyweRampAdapter` y mitigaciones `SEC-01..SEC-05`).
    - **Multi-Hackathon Submissions:** Verificar si existe alguna restricción sobre proyectos que hayan participado previamente en una hackatón regional del ecosistema Stellar (*Build Your Bridge — Stellar Chile*) y si los jueces evalúan exclusivamente el **delta construido durante Full Orbit**.
-   - **Submission Deadline & Public Repo Requirement:** Confirmar la fecha y hora exacta de cierre vigente en el panel de envío (verificada previamente como **29 de diciembre de 2026, 17:00 UTC-3 / 20:00 UTC**) y que el repositorio público sea accesible sin login.
+   - **Submission Deadline & Public Repo Requirement:** Confirmar la fecha y hora exacta de cierre vigente en el panel de envío (extendida oficialmente en DoraHacks al **1 de enero de 2027, 14:00 UTC-3 / 17:00 UTC**) y que el repositorio público sea accesible sin login.
 
 ### Paso 2 — Verificar Bases Oficiales de *Stellar Chile — Build Your Bridge*
 1. Abre la convocatoria donde realizaste el envío original de `v0.2.0-testnet` (DoraHacks / plataforma oficial de Stellar Chile + correo o Discord oficial del programa).

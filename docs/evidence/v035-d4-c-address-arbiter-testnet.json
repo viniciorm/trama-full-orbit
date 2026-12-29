@@ -1,0 +1,40 @@
+{
+  "verifiedAtIso": "2026-12-29T22:35:43Z",
+  "decisionId": "D4",
+  "summary": "Live Stellar Testnet verification of an external Passkey Smart Account (C-address, OpenZeppelin stellar-accounts v0.8.0 secp256r1, undeployed Safe Lazy Deploy at escrow creation) acting as non-custodial dispute_resolver on the official Trustless Work Multi-Release V2 contract.",
+  "network": "Stellar Testnet (Test SDF Network ; September 2015)",
+  "officialFactoryContractId": "CCDDHX3DIEMW7LPXYSJ5QDNCRDGH7POPWT5FTKJY65KUMT5IYJUKNG4W",
+  "officialEscrowWasmHash": "e0cfb835862c4bef48e4f308b08d2a4b2fcd163a4ceb6c6e692b9afa604a65bf",
+  "escrowContractId": "CAAV2ODCUYUD5WUK7SU6TGQ6FSMEWYLNOQWATHTELQ5AR74GGXQ77T6D",
+  "trustlessWorkViewerUrl": "https://viewer.trustlesswork.com/testnet/v2/CAAV2ODCUYUD5WUK7SU6TGQ6FSMEWYLNOQWATHTELQ5AR74GGXQ77T6D",
+  "stellarExpertContractUrl": "https://stellar.expert/explorer/testnet/contract/CAAV2ODCUYUD5WUK7SU6TGQ6FSMEWYLNOQWATHTELQ5AR74GGXQ77T6D",
+  "participants": {
+    "clientSmartAccount": "CCZ3RMZYI5VKBMKQ3GAVUEA3XAQZY6CMDVQ5ERDWXUWEXP3WGZYZXPWO",
+    "providerSmartAccount": "CBUCLYUVMQLYZS2DDOWBVLOYQNMD7BNSYXQWWM4CY4NBNVHG6AOBLRVL",
+    "externalArbiterSmartAccount": "CCDSECVWRFEJQTCXNBNSLHOWV642PG5HEIXGOZ3Z4RADJMWPBHPGFI5H",
+    "arbiterUndeployedAtEscrowInit": true
+  },
+  "securityAssertionsVerified": [
+    "Backend role-conflict guard rejected arbiterAddress === clientAddress and arbiterAddress === providerAddress",
+    "Official TW V2 Factory deployed and initialized escrow with undeployed Lazy-Deploy C3 as dispute_resolver",
+    "Official TW V2 contract rejected C3 attempting to call dispute_milestone (strict role separation)",
+    "Client C1 opened formal dispute on Milestone 0 (0.40 USDC)",
+    "External Arbiter C3 JIT-deployed via Safe Lazy Deploy and signed CAP-0071-02 AddressV2 WebAuthn secp256r1 resolve_dispute (50/50 split: 0.20 USDC -> 0.1994 net each)",
+    "Provider C2 submitted salted SHA-256 evidence on Milestone 1 (0.60 USDC) and Client C1 executed 1-signature approve_and_release_milestones (0.5982 USDC net)",
+    "Final USDC SAC contract balance verified at 0.0000000 USDC (0 stroops)"
+  ],
+  "txHashes": {
+    "deployFactory": "2fc9de03e6b41d8b5ade9d7e2fc9e9a94dfd97dd67035f5cdcd96071168f850e",
+    "fund": "c3ce6d2d23898b570f52fd55305feff6d8c67f9a0974dbaf3c1bc8ad84cccf8d",
+    "disputeM0": "d97613c595d037224eeee044db9cd43accd33a28c056f2a5a4b7372f9d4d64b0",
+    "resolveDisputeByC3Arbiter": "ce555ca2da6496513b429176434fbabf5d1e6459cb3a289de59aee8fca7c2aee",
+    "evidenceM1": "973d6b4daf81421aa3a5374dbdaaae40c5616ef2b5ef20fdae9450c444c60300",
+    "approveAndReleaseM1": "229c339428e4daf162fb9fa6bf6fbaa607a22ec6114064c157fade7784d6ebc3"
+  },
+  "finalBalancesStroops": {
+    "escrow": "0",
+    "providerNetTotal": "7976000",
+    "clientNetRefundM0": "1994000",
+    "protocolFeeTw30Bps": "30000"
+  }
+}

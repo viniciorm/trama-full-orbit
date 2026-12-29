@@ -201,10 +201,15 @@ function mapToEconomicOperationKind(params: {
  * security & economic invariants BEFORE forwarding to OpenZeppelin Relayer Channels
  * or the pool-isolated Testnet fallback.
  */
+export type RelayerCallerContext =
+  | 'public_http'
+  | 'internal_agreement_service';
+
 export async function validateRelayerFuncAndAuthFirewall(params: {
   funcXdr: string;
   authEntriesXdr: string[];
   expectedActorAddress?: string;
+  callerContext?: RelayerCallerContext;
 }): Promise<{
   hostFunc: StellarSdk.xdr.HostFunction;
   authEntries: StellarSdk.xdr.SorobanAuthorizationEntry[];
@@ -468,10 +473,26 @@ export async function validateRelayerFuncAndAuthFirewall(params: {
       );
     }
   } else if (ALLOWED_ESCROW_FUNCTIONS.has(functionName)) {
-    // Allowlist check 3 (`V2c` closed): Must be an official TW Multi-Release V2 escrow REGISTERED in TRAMA!
+    const callerContext = params.callerContext ?? 'public_http';
+    if (callerContext !== 'internal_agreement_service') {
+      throw new DomainRuleError(
+        'RELAYER_DIRECT_ESCROW_BYPASS_FORBIDDEN',
+        'Las operaciones sobre contratos de custodia deben prepararse y validarse a través de AgreementService (/tx/prepare y /tx/submit).',
+        403
+      );
+    }
+
+    // Allowlist check 3 (`V2c` closed): Must be an official TW Multi-Release V2 escrow REGISTERED in TRAMA,
+    // and the signing Smart Account must belong to an authorized participant/arbiter of that agreement!
     if (isDatabaseConfigured()) {
       const [foundAg] = await db
-        .select({ id: agreements.id })
+        .select({
+          id: agreements.id,
+          clientAddress: agreements.clientAddress,
+          providerAddress: agreements.providerAddress,
+          arbiterAddress: agreements.arbiterAddress,
+          escrowResolverAddress: agreements.escrowResolverAddress,
+        })
         .from(agreements)
         .where(eq(agreements.escrowContractId, targetContractId))
         .limit(1);
@@ -479,6 +500,24 @@ export async function validateRelayerFuncAndAuthFirewall(params: {
         throw new DomainRuleError(
           'RELAYER_EXTERNAL_ESCROW_FORBIDDEN',
           'El Relayer de TRAMA solo patrocina acuerdos registrados en la plataforma.',
+          403
+        );
+      }
+      const allowedParticipants = new Set(
+        [
+          foundAg.clientAddress,
+          foundAg.providerAddress,
+          foundAg.arbiterAddress,
+          foundAg.escrowResolverAddress,
+        ].filter((addr): addr is string => Boolean(addr))
+      );
+      if (
+        allowedParticipants.size > 0 &&
+        !authorizedSmartAccounts.some((addr) => allowedParticipants.has(addr))
+      ) {
+        throw new DomainRuleError(
+          'RELAYER_ESCROW_PARTICIPANT_MISMATCH',
+          'La cuenta firmante no figura como participante o árbitro autorizado de este acuerdo.',
           403
         );
       }
@@ -915,6 +954,7 @@ export class OpenZeppelinRelayerService {
     funcXdr: string;
     authEntriesXdr: string[];
     expectedActorAddress?: string;
+    callerContext?: RelayerCallerContext;
     clientIp?: string | null;
     hasVerifiedAgreementContext?: boolean;
     ozFetchOverride?: typeof fetch;

@@ -331,7 +331,9 @@ function buildOffChainWebAuthnChallengeBase64Url(params: {
   domain:
     | 'organizer-reveal'
     | 'accept-agreement'
-    | 'extension-mutation';
+    | 'extension-mutation'
+    | 'deliverable-reveal'
+    | 'cancel-unfunded';
   slug: string;
   actorAddress: string;
   issuedAt: number;
@@ -391,10 +393,10 @@ export class AgreementService {
 
     const cleanArbiter = input.arbiterAddress?.trim() || null;
     if (cleanArbiter) {
-      if (!isValidClassicStellarAddress(cleanArbiter)) {
+      if (!isValidStellarAddress(cleanArbiter)) {
         throw new DomainRuleError(
           'INVALID_ARBITER_ADDRESS',
-          'La cuenta árbitro no custodial debe ser una dirección Stellar G... válida.',
+          'La cuenta árbitro no custodial debe ser una dirección Stellar válida (Passkey Smart Account C... o billetera G...).',
           400
         );
       }
@@ -744,12 +746,16 @@ export class AgreementService {
       (Boolean(verifiedParticipantTokenActor) &&
         verifiedParticipantTokenActor === agreement.clientAddress);
 
+    const hasPendingCheckinMilestone = milestoneRows.some(
+      (m) => m.verificationType === 'checkin_pin_qr' && m.status === 'pending'
+    );
+
     const canRevealCheckinCredentials =
       !agreement.isDemo &&
       (hasValidOrganizerToken || hasVerifiedWalletProof) &&
       (agreement.status === 'funded_active' ||
-        agreement.status === 'milestone_1_released' ||
-        agreement.status === 'completed');
+        agreement.status === 'milestone_1_released') &&
+      hasPendingCheckinMilestone;
 
     const plainCheckinPin = canRevealCheckinCredentials
       ? decryptCheckinPinAtRest(agreement.checkinPinEncrypted)
@@ -2127,24 +2133,33 @@ export class AgreementService {
           );
 
     if (!isValidCode) {
-      const baseFailures =
+      const resetExpiredWindow = Boolean(
         agreement.checkinLockedUntil && agreement.checkinLockedUntil <= now
-          ? 0
-          : agreement.failedCheckinAttempts ?? 0;
-      const nextFailures = baseFailures + 1;
+      );
+      const [updatedAttempts] = await db
+        .update(agreements)
+        .set({
+          failedCheckinAttempts: resetExpiredWindow
+            ? 1
+            : sql`COALESCE(${agreements.failedCheckinAttempts}, 0) + 1`,
+          updatedAt: now,
+        })
+        .where(eq(agreements.id, agreement.id))
+        .returning({ failedCheckinAttempts: agreements.failedCheckinAttempts });
+
+      const nextFailures = updatedAttempts?.failedCheckinAttempts ?? 1;
       const lockedUntil =
         nextFailures >= 5 ? new Date(now.getTime() + 10 * 60_000) : null;
 
-      await db
-        .update(agreements)
-        .set({
-          failedCheckinAttempts: nextFailures,
-          checkinLockedUntil: lockedUntil,
-          updatedAt: now,
-        })
-        .where(eq(agreements.id, agreement.id));
-
       if (lockedUntil) {
+        await db
+          .update(agreements)
+          .set({
+            checkinLockedUntil: lockedUntil,
+            updatedAt: now,
+          })
+          .where(eq(agreements.id, agreement.id));
+
         throw new DomainRuleError(
           'CHECKIN_LOCKED_OUT',
           'Se alcanzó el máximo de 5 intentos fallidos de PIN/QR en este acuerdo. Bloqueado temporalmente por 10 minutos.',
@@ -3474,7 +3489,10 @@ export class AgreementService {
     slug: string;
     actorAddress: string;
   }) {
-    return this.buildOffChainMutationChallenge(params);
+    return this.buildOffChainMutationChallenge({
+      ...params,
+      domain: 'deliverable-reveal',
+    });
   }
 
   async revealPrivateDeliverableWithChallenge(params: {
@@ -3518,6 +3536,7 @@ export class AgreementService {
     await this.verifyOffChainMutationProof({
       slug: agreement.slug,
       actorAddress: cleanActor,
+      domain: 'deliverable-reveal',
       signedChallengeXdr: params.signedChallengeXdr,
       webAuthnProof: params.webAuthnProof,
       pendingDeployPayload: params.pendingDeployPayload ?? null,
@@ -3546,6 +3565,7 @@ export class AgreementService {
   buildOffChainMutationChallenge(params: {
     slug: string;
     actorAddress: string;
+    domain?: 'extension-mutation' | 'deliverable-reveal' | 'cancel-unfunded';
   }): {
     challengeType: 'classic_sep10' | 'webauthn_p256';
     challengeXdr: string;
@@ -3563,17 +3583,25 @@ export class AgreementService {
       );
     }
 
+    const activeDomain = params.domain ?? 'extension-mutation';
+    const manageDataName =
+      activeDomain === 'deliverable-reveal'
+        ? 'trama_deliv_auth'
+        : activeDomain === 'cancel-unfunded'
+          ? 'trama_cancel_auth'
+          : 'trama_ext_auth';
+
     const issuedAt = Math.floor(Date.now() / 1000);
     const mac = createChallengeMac(
       params.slug,
       cleanActor,
       issuedAt,
-      'extension-mutation'
+      activeDomain
     );
 
     if (isSmartAccountContractAddress(cleanActor)) {
       const challengeBase64Url = buildOffChainWebAuthnChallengeBase64Url({
-        domain: 'extension-mutation',
+        domain: activeDomain,
         slug: params.slug,
         actorAddress: cleanActor,
         issuedAt,
@@ -3600,7 +3628,7 @@ export class AgreementService {
     })
       .addOperation(
         StellarSdk.Operation.manageData({
-          name: 'trama_ext_auth',
+          name: manageDataName,
           value: `${issuedAt}:${mac}`,
         })
       )
@@ -3616,6 +3644,7 @@ export class AgreementService {
   private async verifyOffChainMutationProof(params: {
     slug: string;
     actorAddress: string;
+    domain?: 'extension-mutation' | 'deliverable-reveal' | 'cancel-unfunded';
     signedChallengeXdr?: string | null;
     webAuthnProof?: WebAuthnOffChainProof | null;
     pendingDeployPayload?: PendingSmartAccountDeployPayload | null;
@@ -3624,6 +3653,14 @@ export class AgreementService {
     expectedOrigin?: string | null;
     expectedRpId?: string | null;
   }): Promise<void> {
+    const activeDomain = params.domain ?? 'extension-mutation';
+    const expectedManageDataName =
+      activeDomain === 'deliverable-reveal'
+        ? 'trama_deliv_auth'
+        : activeDomain === 'cancel-unfunded'
+          ? 'trama_cancel_auth'
+          : 'trama_ext_auth';
+
     if (isSmartAccountContractAddress(params.actorAddress)) {
       if (
         !params.webAuthnProof ||
@@ -3649,7 +3686,7 @@ export class AgreementService {
         params.slug,
         params.actorAddress,
         issuedAt,
-        'extension-mutation'
+        activeDomain
       );
       if (
         params.challengeMac.length !== expectedMac.length ||
@@ -3660,12 +3697,12 @@ export class AgreementService {
       ) {
         throw new DomainRuleError(
           'INVALID_CHALLENGE_MAC',
-          'El código de desafío no corresponde a este acuerdo.',
+          'El código de desafío no corresponde a esta operación del acuerdo.',
           403
         );
       }
       const expectedChallengeBase64Url = buildOffChainWebAuthnChallengeBase64Url({
-        domain: 'extension-mutation',
+        domain: activeDomain,
         slug: params.slug,
         actorAddress: params.actorAddress,
         issuedAt,
@@ -3709,7 +3746,7 @@ export class AgreementService {
     }
 
     const op = parsed.operations[0];
-    if (op.name !== 'trama_ext_auth' || !op.value) {
+    if (op.name !== expectedManageDataName || !op.value) {
       throw new DomainRuleError(
         'INVALID_CHALLENGE_PAYLOAD',
         'El desafío firmado no corresponde a esta acción.',
@@ -3737,7 +3774,7 @@ export class AgreementService {
       params.slug,
       params.actorAddress,
       issuedAt,
-      'extension-mutation'
+      activeDomain
     );
     if (
       mac.length !== expectedMac.length ||

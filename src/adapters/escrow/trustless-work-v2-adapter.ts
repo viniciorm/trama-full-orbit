@@ -904,7 +904,8 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
       infra.adminPublic === input.providerAddress ||
       designatedResolver === input.clientAddress ||
       designatedResolver === input.providerAddress ||
-      designatedResolver === infra.platformPublic
+      designatedResolver === infra.platformPublic ||
+      designatedResolver === infra.adminPublic
     ) {
       throw new DomainRuleError(
         'ROLE_CONFLICT',
@@ -1547,6 +1548,7 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
         funcXdr: params.funcXdr,
         authEntriesXdr: params.signedAuthEntriesXdr,
         expectedActorAddress: params.expectedSigner,
+        callerContext: 'internal_agreement_service',
       });
 
       const balanceStroops = await this.readUsdcBalancePostConfirm(
@@ -1675,21 +1677,6 @@ export class TrustlessWorkMultiReleaseV2Adapter implements EscrowPort {
       txToSend,
       params.operationType || 'submit_escrow_operation'
     );
-
-    if (feeSponsored) {
-      await recordSponsoredOperationMetric({
-        txHash: receipt.txHash,
-        operationKind: mappedEconOp,
-        actorAddress: params.expectedSigner,
-        isDispute:
-          mappedEconOp === 'milestone_dispute' ||
-          mappedEconOp === 'dispute_resolve',
-        providerUsed: 'trama-feebump-sponsor',
-        declaredMaxFeeStroops,
-        inFlightRequiredStroops,
-        actualNetFeeStroops: receipt.feeChargedStroops || declaredMaxFeeStroops,
-      }).catch(() => {});
-    }
 
     const balanceStroops = await this.readUsdcBalancePostConfirm(
       params.contractId,

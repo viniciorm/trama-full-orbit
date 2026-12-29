@@ -58,7 +58,14 @@ export async function POST(
     }
 
     const requestOrigin = request.headers.get('origin') || request.nextUrl.origin;
-    const requestRpId = request.nextUrl.hostname;
+    const configuredRpId =
+      process.env.NEXT_PUBLIC_WEBAUTHN_RP_ID?.trim() ||
+      request.nextUrl.hostname;
+    const requestRpId =
+      request.nextUrl.hostname === configuredRpId ||
+      request.nextUrl.hostname.endsWith(`.${configuredRpId}`)
+        ? configuredRpId
+        : request.nextUrl.hostname;
 
     if (body.action === 'request_extension') {
       if (body.milestoneIndex === undefined) {

@@ -1,9 +1,9 @@
-# PRODUCT.md — Visión User-First, Segmentos y Alcance (`v0.3.0-full-orbit`)
+# PRODUCT.md — Visión User-First, Segmentos y Alcance (`v0.3.5-full-orbit`)
 
 ## 1. Posicionamiento y Principio de Diseño
 
-- **Posicionamiento:** *TRAMA is a user-first, non-custodial platform for service agreements, verifiable milestones and protected payments on Stellar.*
-- **Principio rector:** **Built on Stellar. Designed for everyone.** Stellar opera como infraestructura financiera verificable bajo el capó, sin exigir conocimientos previos de Web3, extensiones de navegador ni compra manual de `XLM`.
+- **Posicionamiento:** *TRAMA — Trust in Every Milestone. · TRAMA is a user-first, non-custodial platform for service agreements, verifiable milestones and protected payments on Stellar.*
+- **Principio rector:** **Built on Stellar. Designed for everyone.** Stellar opera como infraestructura financiera verificable bajo el capó (**Modo Simple** predeterminado en lenguaje cotidiano y **Modo Avanzado `Auditoría · Web3`** opcional / `?view=advanced`), sin exigir conocimientos previos de Web3, extensiones de navegador ni compra manual de `XLM`.
 
 ---
 
@@ -17,12 +17,12 @@ En la contratación directa de servicios independientes (`USD 100 – USD 2,500`
 3. **Potencial integración futura en ecosistemas externos (Caso de uso futuro):** Consumo futuro vía API/webhooks como motor de acuerdos y pagos por hitos para plataformas culturales como **CulturaGO** *(caso potencial de integración futura; no constituye una integración operativa en `v0.3.0-full-orbit`)*.
 
 ### Hipótesis de Piloto (90 días) y Modelo Económico
-- En `v0.3.0-full-orbit` (Stellar Testnet), TRAMA aplica **`0%` de comisión propia** (únicamente opera el `0.3%` oficial del protocolo Trustless Work).
-- **Hipótesis pendientes de validación comercial y legal:** Un piloto cerrado de 90 días con 15–25 productoras y profesionales creativos en Chile/LatAm y una eventual comisión transaccional de **`0.75% – 1.50%`** por acuerdo liquidado (o plan B2B para productoras), suficiente para absorber holgadamente el patrocinio Soroban modelado en Mainnet (`~$0.0041–$0.0056 USD` por acuerdo de 2 hitos) manteniendo separados los costos de conversión fiduciaria de Koywe y planes comerciales de Relayer.
+- En `v0.3.5-full-orbit` (Stellar Testnet), TRAMA aplica **`0%` de comisión propia** (únicamente opera el `0.3%` oficial del protocolo Trustless Work).
+- **Hipótesis pendientes de validación comercial y legal:** Un piloto cerrado de 90 días con 15–25 productoras y profesionales creativos en Chile/LatAm y una eventual comisión transaccional de **`0.75% – 1.50%`** por acuerdo liquidado (especialmente competitiva en contratación transfronteriza con retención de `USDC`, eventos presenciales de alto riesgo `> USD 100–150` con piso mínimo de patrocinio en Mainnet, o planes B2B multi-cuadrilla para productoras), suficiente para absorber el patrocinio Soroban modelado en Mainnet (`~\$0.0041–\$0.0056 USD` por acuerdo de 2 hitos @ `\$0.30/XLM`) manteniendo separados los costos de conversión fiduciaria de Koywe y planes comerciales de Relayer.
 
 ---
 
-## 3. Capacidades Operativas en `v0.3.0-full-orbit` (Stellar Testnet)
+## 3. Capacidades Operativas en `v0.3.5-full-orbit` (Stellar Testnet)
 
 1. **Acceso User-First con Passkeys (`C...`) + Interoperabilidad `G...`:** WebAuthn `secp256r1`, Safe Lazy Deploy (`0` TXs al registrarse), recuperación multidispositivo, Passkey de respaldo, revocación on-chain y soporte completo `C↔C`, `C↔G`, `G↔C` y `G↔G` (`Stellar Wallets Kit v2`).
 2. **Motor Reutilizable de 6 Plantillas Smart Brief (`2..5` hitos):** Fotografía de Eventos (`40/60`), Desarrollo de Software (`30/40/30`), Servicios Técnicos (`25/50/25`), Producción Audiovisual (`35/35/30`), Fabricación Personalizada (`40/35/25`) y Acuerdo Personalizado (`100%` exacto), con originación bidireccional y prórrogas bilaterales off-chain.

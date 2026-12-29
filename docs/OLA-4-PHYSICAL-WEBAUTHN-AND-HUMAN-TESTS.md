@@ -1,14 +1,14 @@
-# TRAMA Full Orbit — Taxonomía de Verificación, Validación Física WebAuthn y Protocolo de Pruebas Humanas (`v0.3.0-full-orbit`)
+# TRAMA Full Orbit — Taxonomía de Verificación, Validación Manual en Dispositivos y Protocolo de Pruebas Humanas (`v0.3.5-full-orbit`)
 
 > **Transparencia metodológica estricta (4 categorías separadas):**
-> Para evitar cualquier ambigüedad ante evaluadores, TRAMA clasifica toda evidencia de prueba en **cuatro categorías independientes** y jamás presenta recorridos automatizados o asistidos por IA como pruebas humanas o de hardware físico:
-> 1. **Categoría 1 — Pruebas Automatizadas y Autenticadores Virtuales P-256 (`EJECUTADAS Y VERIFICADAS`):** `15` suites Vitest (`64/64` tests) + scripts E2E sobre **Stellar Testnet real** con autenticadores virtuales WebAuthn `secp256r1` (`CD2GK44V...`, `CBES5UTQ...`, `CBEUYOZM...`, `CAESPXRI...`).
+> Para evitar cualquier ambigüedad ante evaluadores, TRAMA clasifica toda evidencia de prueba en **cuatro categorías independientes** y jamás presenta recorridos automatizados, asistidos por IA o ejecutados por el desarrollador como estudios con participantes externos independientes:
+> 1. **Categoría 1 — Pruebas Automatizadas y Autenticadores Virtuales P-256 (`EJECUTADAS Y VERIFICADAS`):** `20+` suites Vitest (`83+` tests deterministas, `100%` ejecutables offline) + scripts E2E sobre **Stellar Testnet real** con autenticadores virtuales WebAuthn `secp256r1` (`CD2GK44V...`, `CBES5UTQ...`, `CBEUYOZM...`, `CAESPXRI...`).
 > 2. **Categoría 2 — Recorridos en Navegador Público Asistidos por Agente de IA (`EJECUTADOS Y VERIFICADOS`):** Ejecución completa sobre `https://trama-full-orbit.vercel.app/` operada por un **agente de IA en navegador** (incluyendo el recorrido del **28-dic-2026** de Fotografía de Eventos por `2.50 USDC` con disputa y reparto arbitral `50/50`, contrato `CDKE2TPWO4VT5OBTBK537ZSBQQOR7KXBVEZHRC7KSTCGQMYDJ22BQVJE`, `7` recibos confirmados y saldo final `0.00 USDC`). **No constituye una sesión de participante humano independiente.**
-> 3. **Categoría 3 — Exploración y Pruebas Humanas (`DOCUMENTADAS CON PRECISIÓN`):**
->    - *Exploración informal inicial (`v0.2.0-testnet`, Danilo — colaborador del ecosistema Stellar):* Comprendió inmediatamente la propuesta de valor en portada, pero no logró completar el flujo del fotógrafo cuando se exigía wallet Web3 previa.
->    - *Validación funcional interna del desarrollador (`Ola 4B`, `https://trama-full-orbit.vercel.app/`):* Detectó en pruebas reales `BUG-FO-001` (necesidad del 3er rol Árbitro en Demo Guiada) y `BUG-FO-002` (techo de tarifa previo al piso `CAP-0062` en Testnet), ambos resueltos y verificados on-chain.
->    - *Sesiones de usabilidad con participantes humanos externos independientes (`Recorrido B` / re-test con Danilo):* **Pendientes de ejecución post-sprint.**
-> 4. **Categoría 4 — Pruebas con Autenticadores Biométricos Físicos (`F1–F6` — `PENDIENTES DE EJECUCIÓN EN HARDWARE FÍSICO`):** Ningún dispositivo biométrico físico (Windows Hello, Touch ID, Android, iOS) se declara como validado hasta ejecutarse físicamente y registrar su `tx_hash` real en la matriz inferior.
+> 3. **Categoría 3 — Exploración y Pruebas Humanas (`SEPARADAS ENTRE DESARROLLADOR, PERFIL ECOSISTEMA STELLAR Y PERFIL NO-WEB3`):**
+>    - *Exploración informal inicial sobre baseline (`v0.2.0-testnet`, Danilo — colaborador del ecosistema Stellar):* Comprendió inmediatamente la propuesta de valor en portada, pero no logró completar el flujo del fotógrafo cuando se exigía wallet Web3 previa.
+>    - *Validación manual completa del desarrollador en dispositivos reales (`28–29 dic 2026`, `https://trama-full-orbit.vercel.app/`):* Recorrido completo entre **computador Windows** y **dispositivo Android** utilizando Passkeys WebAuthn (sin atribuir mecanismos biométricos específicos de hardware no auditados individualmente), documentado en el [video demostrativo en inglés de `1:56`](https://youtu.be/NnNQRZPsFJM) y en el acuerdo liquidado `encuentro-escenico-santiago-123ad8a2a5a0850d` (contrato oficial TW V2 `CALI3DU7UIFVU5QQYNLYYHJABJBVR5JQ5SOYIGM7EIM2DLIWF32K7RRF`, `1.00 USDC` → `0.40 + 0.60 USDC`, neto `0.9970 USDC`, `7` recibos confirmados y saldo final `0.00 USDC`), además de la detección y verificación de `BUG-FO-001` a `BUG-FO-006` (incluyendo reconexión de Passkey existente y renovación de autorización diferida expirada).
+>    - *Sesiones independientes con evaluadores externos ([`docs/OLA-3-USER-TEST-PROTOCOL.md`](./OLA-3-USER-TEST-PROTOCOL.md)):* Protocolo preparado diferenciando (a) **evaluador con experiencia en Stellar (Danilo)** y (b) **persona sin experiencia Web3** — **ejecución externa pendiente**.
+> 4. **Categoría 4 — Matriz de Dispositivos Físicos WebAuthn (`F1–F6` — `PARCIALMENTE VERIFICADA POR EL DESARROLLADOR`):** Se registran como verificados por el desarrollador únicamente los escenarios efectivamente ejecutados en **computador Windows** y **dispositivo Android**; **iOS (`F3`)** y los escenarios físicos no ejecutados (**`F6`** alta/revocación física con dos autenticadores físicos y recuperación cruzada fuera de la sesión probada) permanecen explícitamente como **`PENDIENTE`**.
 
 ---
 
@@ -48,21 +48,21 @@ Ejecutar sobre **`https://trama-full-orbit.vercel.app/`** (`rpId = trama-full-or
 
 *(Pruebas complementarias opcionales: **F3** en iOS/Safari si hay iPhone/iPad disponible; **F5** recuperación en ventana incógnito / 2º dispositivo con `"Ya tengo una Passkey"`; **F6** alta y revocación on-chain de Passkey de respaldo en el panel de seguridad de la cuenta `C...`).*
 
-### Matriz de Estado de Pruebas Físicas WebAuthn (Categoría 4)
+### Matriz de Estado de Pruebas en Dispositivos Físicos WebAuthn (Categoría 4)
 
-| ID | Caso de prueba físico | Plataforma / Autenticador | Estado actual | Evidencia automatizada equivalente (Cat. 1 — Virtual P-256) |
+| ID | Caso de prueba en dispositivo | Plataforma probada | Estado actual | Evidencia verificable (On-Chain Testnet / Automatizada) |
 | :--- | :--- | :--- | :--- | :--- |
-| **F1** | Registro Passkey Desktop + Lazy Deploy (`0` TXs al crear) | Windows Hello / Touch ID | **PENDIENTE PRUEBA FÍSICA** | Verificado con autenticador virtual P-256 (`CD2GK44V...`) |
-| **F2** | Registro biométrico móvil y aceptación desde teléfono | Biometría / PIN Android | **PENDIENTE PRUEBA FÍSICA** | Verificado en viewport móvil `320px–390px` + virtual P-256 |
-| **F3** | Registro / firma desde iOS (si hay dispositivo disponible) | Face ID / Touch ID iOS | **PENDIENTE / SUJETO A DISPOSITIVO** | No reclamado sin hardware físico iOS |
-| **F4** | Autorización financiera Passkey + patrocinio `0 XLM` + Certificado | Biometría física | **PENDIENTE PRUEBA FÍSICA** | Verificado on-chain en `CD2GK44V...` y `CBES5UTQ...` |
-| **F5** | Recuperación con `localStorage` vacío / 2º dispositivo | Passkey sincronizada / caBLE | **PENDIENTE PRUEBA FÍSICA** | Verificado contra `getLedgerEntries` Soroban RPC |
-| **F6** | Alta de Passkey de respaldo (`ContextRule 1+`) + revocación on-chain | 2 autenticadores físicos | **PENDIENTE PRUEBA FÍSICA** | Verificado on-chain en `docs/evidence/OLA-2-USER-FIRST-E2E.md` |
+| **F1** | Registro Passkey en computador + Lazy Deploy (`0` TXs al crear) | Computador **Windows** (autenticador WebAuthn del dispositivo, sin atribuir mecanismo biométrico específico) | **VERIFICADO MANUALMENTE POR DESARROLLADOR (28–29 Dic 2026)** | Acuerdo real [`encuentro-escenico-santiago-123ad8a2a5a0850d`](https://trama-full-orbit.vercel.app/acuerdos/encuentro-escenico-santiago-123ad8a2a5a0850d) · Smart Accounts `CA6POHFM...XZRBDT` y `CA7BUH2I...U7E3TQ` · [Video `1:56`](https://youtu.be/NnNQRZPsFJM) |
+| **F2** | Acceso con Passkey desde teléfono y aceptación del acuerdo | Dispositivo **Android** (autenticador WebAuthn del dispositivo, sin atribuir mecanismo biométrico específico) | **VERIFICADO MANUALMENTE POR DESARROLLADOR (28–29 Dic 2026)** | Aceptación bidireccional Passkey verificada tras `BUG-FO-004` + liquidación completa en contrato [`CALI3DU7UIFVU5QQYNLYYHJABJBVR5JQ5SOYIGM7EIM2DLIWF32K7RRF`](https://viewer.trustlesswork.com/testnet/v2/CALI3DU7UIFVU5QQYNLYYHJABJBVR5JQ5SOYIGM7EIM2DLIWF32K7RRF) |
+| **F3** | Registro y firma Passkey desde iOS / Safari | iPhone / iPad (iOS) | **PENDIENTE (NO EJECUTADO EN HARDWARE iOS)** | No reclamado sin dispositivo iOS físico |
+| **F4** | Autorización financiera Passkey + patrocinio `0 XLM` + Certificado Digital (`PDF / JSON`) | Computador **Windows** + dispositivo **Android** | **VERIFICADO MANUALMENTE POR DESARROLLADOR (28–29 Dic 2026)** | Contrato TW V2 `CALI3DU7UIFVU5QQYNLYYHJABJBVR5JQ5SOYIGM7EIM2DLIWF32K7RRF` (`1.00 USDC`: `0.40 + 0.60 USDC`, neto `0.9970 USDC`, `7` recibos, saldo final `0.00 USDC`) |
+| **F5** | Reconexión de Passkey existente / recuperación en segundo navegador o dispositivo | Reconexión de Passkey existente verificada en sesión real post-`BUG-FO-005`; recuperación cruzada en dispositivo limpio adicional pendiente | **PARCIAL (RECONEXIÓN VERIFICADA POR DESARROLLADOR; RECUPERACIÓN CRUZADA PENDIENTE)** | Verificado manualmente el 29-dic-2026 sobre `encuentro-escenico-santiago-123ad8a2a5a0850d` + suite `bug-fo-005` contra `getLedgerEntries` |
+| **F6** | Alta de Passkey de respaldo (`ContextRule 1+`) + revocación on-chain | 2 autenticadores físicos independientes | **PENDIENTE EN HARDWARE FÍSICO** | Verificado on-chain con autenticadores virtuales P-256 en `docs/evidence/OLA-2-USER-FIRST-E2E.md` |
 
 ---
 
-## Parte 3 — Protocolo para Futuras Sesiones Humanas Independientes (Categoría 3)
+## Parte 3 — Protocolo Diferenciado para Sesiones Humanas Independientes (Categoría 3 · Decisión D6)
 
-Se rige por [`docs/OLA-3-USER-TEST-PROTOCOL.md`](./OLA-3-USER-TEST-PROTOCOL.md):
-- **Recorrido A (Evaluador humano externo en Demo Guiada de 3 roles):** Pendiente de registro con participante externo (el recorrido del 28-dic-2026 en `CDKE2TPW...` queda registrado en la Parte 1 bajo **Categoría 2: Agente de IA**).
-- **Recorrido B (Usuario humano externo sin experiencia blockchain / re-test con Danilo):** Pendiente de coordinación post-entrega para contrastar empíricamente la eliminación de la barrera Web3 detectada en `v0.2.0-testnet`.
+Se rige por [`docs/OLA-3-USER-TEST-PROTOCOL.md`](./OLA-3-USER-TEST-PROTOCOL.md), separando estrictamente **dos perfiles de evaluadores externos independientes**:
+- **Perfil 3A — Conocedor del ecosistema Stellar (ej. Danilo):** Prueba focalizada de 5–6 minutos para contrastar empíricamente la resolución del bloqueo previo en `v0.2.0-testnet` (flujo completo del fotógrafo con Passkeys / `0 XLM`, más inspección opcional en Modo Avanzado). **Estado: Pendiente de sesión con Danilo.**
+- **Perfil 3B — Persona sin experiencia Web3 (cero conocimientos de cripto, wallets o Stellar):** Prueba no asistida de 5–7 minutos en **Modo Simple** para validar comprensión en primeros 10 segundos, claridad de montos/protección, firma con su dispositivo y descarga de comprobante PDF. **Estado: Pendiente de sesión externa.**

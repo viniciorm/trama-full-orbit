@@ -1,4 +1,4 @@
-# ARCHITECTURE.md — Arquitectura Hexagonal User-First (`v0.3.0-full-orbit`)
+# ARCHITECTURE.md — Arquitectura Hexagonal User-First (`v0.3.5-full-orbit`)
 
 ## 1. Diseño Modular Hexagonal (Ports & Adapters)
 
@@ -49,7 +49,7 @@ flowchart TD
 
 ---
 
-## 2. Invariantes Arquitectónicos y de Seguridad (`v0.3.0-full-orbit`)
+## 2. Invariantes Arquitectónicos y de Seguridad (`v0.3.5-full-orbit`)
 
 1. **No-Custodialidad y Autoridad On-Chain:** Ninguna llave privada de usuario transita ni se almacena en el servidor. PostgreSQL actúa únicamente como registro auxiliar de metadatos y archivo permanente de recibos (`> 7 días` de retención de Soroban RPC); la titularidad de cada Smart Account `C...` se verifica directamente contra `getLedgerEntries` en Soroban RPC (`OZ_SMART_ACCOUNT_WASM_V080` + verificador oficial `secp256r1` `CC7EKIHQP3TN4CARQDND6CEOY2UXLWWC2X5GHTD5NLAT7BG5GPZIOM3F`).
 2. **Safe Lazy Deploy (`autoSubmit: false`):** El registro con Passkey deriva determinísticamente la dirección `C...` (`salt == SHA-256(credentialId)`) con **`0` transacciones on-chain**, desplegando Just-In-Time únicamente cuando se verifica respaldo real en `USDC` y reserva en `Pool C`.

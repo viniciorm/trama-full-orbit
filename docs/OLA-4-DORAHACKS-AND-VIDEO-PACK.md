@@ -1,7 +1,8 @@
-# TRAMA Full Orbit — DoraHacks Submission Pack & 2–3 Minute English Video Script (`v0.3.0-full-orbit`)
+# TRAMA Full Orbit — DoraHacks Submission Pack & English Video Scripts (`v0.3.5-full-orbit`)
 
 > **Submission Control Rule:**
 > - **Do NOT auto-submit to DoraHacks.** All copy below is finalized and verified so you can review and paste it directly into your authenticated DoraHacks submission session.
+> - **Published English Demo Video (`1:56`):** https://youtu.be/NnNQRZPsFJM *(recorded on real desktop Windows + Android device walkthrough, `0.40 + 0.60 USDC` Event Photography Passkey lifecycle, settlement certificate, and Trustless Work Viewer)*.
 > - Every claim below corresponds strictly to verifiable artifacts on **`https://trama-full-orbit.vercel.app/`**, **[`viniciorm/trama-full-orbit`](https://github.com/viniciorm/trama-full-orbit)**, and **Stellar Testnet**.
 
 ---
@@ -25,7 +26,8 @@
 
 ### 5. Public Links
 - **Live Public Application:** `https://trama-full-orbit.vercel.app/`
-- **GitHub Repository:** `https://github.com/viniciorm/trama-full-orbit` (`v0.3.0-full-orbit`, MIT License)
+- **English Demo Video (`1:56`):** `https://youtu.be/NnNQRZPsFJM`
+- **GitHub Repository:** `https://github.com/viniciorm/trama-full-orbit` (`v0.3.4-full-orbit` / `v0.3.5-full-orbit`, MIT License)
 - **3-Minute Evaluator Guide:** `https://github.com/viniciorm/trama-full-orbit/blob/main/docs/EVALUATION-GUIDE-3-MIN.md`
 - **Forensic Soroban Cost Audit:** `https://github.com/viniciorm/trama-full-orbit/blob/main/docs/evidence/TRAMA-SOROBAN-COST-AUDIT.md`
 
@@ -37,9 +39,9 @@
 #### The Problem
 Independent photographers, audiovisual crews, cultural service providers, and freelance professionals across Latin America and global markets lose deals and income every day to a bilateral trust gap: clients hesitate to wire 50% upfront over chat without proof of attendance, while creators routinely face 30–90 day payment delays, informal scope disputes, or non-payment after delivering their work. Closed marketplaces charge `10%–20%` fees even when the professional brings their own client, and traditional Web3 escrow tools block everyday users at step one by demanding browser wallet extensions, seed phrases, and manual `XLM` gas purchases.
 
-#### Our Solution: TRAMA (`v0.3.0-full-orbit`)
+#### Our Solution: TRAMA (`v0.3.5-full-orbit`)
 **TRAMA is a user-first, non-custodial platform for service agreements, verifiable milestones and protected payments on Stellar.**  
-*Built on Stellar. Designed for everyone.*
+*TRAMA — Trust in Every Milestone. · Built on Stellar. Designed for everyone.*
 
 With TRAMA, an event photographer or creative contractor can send a structured proposal in 60 seconds, sign in with their device's fingerprint or Face ID (**WebAuthn Passkeys + OpenZeppelin Smart Accounts `C...`**), share a direct link, verify on-site arrival and digital delivery without exposing personal data on-chain, get paid milestone-by-milestone in **`USDC` (`SAC SEP-41`)** with **`0 XLM` required**, and export a **Zero-PII Digital Fulfillment & Settlement Certificate (`PDF / JSON`)**.
 
@@ -52,17 +54,18 @@ With TRAMA, an event photographer or creative contractor can send a structured p
 
 #### Market Fit, Pilot Strategy & Economic Model *(Explicit Hypotheses)*
 - **Initial Beachhead:** Event photography, audiovisual production, cultural services, and independent professionals contracting direct engagements (`\$100–\$2,500 USD`), plus potential future headless API integration into cultural/event ecosystems such as **CulturaGO** *(potential future integration use case, not currently active)*.
-- **90-Day Pilot & Commercial Hypothesis:** In `v0.3.0-full-orbit`, TRAMA charges **`0%` platform fee** on Stellar Testnet. As a commercial hypothesis pending field and legal validation, a future **`0.75%–1.50%`** transactional fee (or B2B multi-crew SaaS tier) covers modeled Mainnet Soroban gas (`~\$0.0041–\$0.0056 USD` per 2-milestone Passkey agreement, `< 1.5%` of gross fee revenue even on a `\$50` deal), keeping Koywe fiat conversion spreads and Mainnet relayer plans separate.
+- **90-Day Pilot & Commercial Hypothesis:** In `v0.3.5-full-orbit`, TRAMA charges **`0%` platform fee** on Stellar Testnet. As a commercial hypothesis pending field and legal validation, a future **`0.75%–1.50%`** transactional fee (particularly compelling on cross-border LatAm creative/software engagements where providers hold `USDC` at `~1.05%–1.80%` all-in vs. `5%–12%` traditional rails, high-stakes live-event engagements `> \$100–\$150 USD`, or B2B multi-crew SaaS tiers) covers modeled Mainnet Soroban gas (`~\$0.0041–\$0.0056 USD` per 2-milestone Passkey agreement at `\$0.30/XLM`, `< 1.5%` of gross fee revenue), keeping Koywe fiat conversion spreads and Mainnet relayer plans explicitly separate.
 - **Authentic Feedback Signal:** An informal exploration of our earlier `v0.2.0-testnet` prototype by Danilo (a Stellar ecosystem contributor) confirmed that the value proposition was immediately clear on arrival, while mandatory Web3 wallet setup blocked completing the photographer flow—directly driving Full Orbit's Passkey + 3-Role Guided Demo architecture.
 
 #### Provenance, Baseline & Full Orbit Delta
-**TRAMA Full Orbit (`v0.3.0-full-orbit`)** is an independent evolution of our own regional prototype [`viniciorm/trama-stellar`](https://github.com/viniciorm/trama-stellar) (preserved untouched at tag `v0.2.0-testnet`, commit `2fd3b0c36858a22abc80e44d21d60acb4938aeec`, which supported only `G...` browser wallets, a fixed 2-milestone Spanish/CLP form, and REST-only escrow calls). All Passkey/Smart Account (`C...`) flows, Safe Lazy Deploy, OpenZeppelin Relayer + `Pool A/B/C` economic guards, 1-tx Official TW V2 Factory & `G↔C` direct RPC interoperability, 3-Role Guided Demo (`Client / Provider / Arbitrator`), 6 Smart Brief templates, `ES/EN` + 8 Reflector currencies, Digital Settlement Certificates (`PDF/JSON`), and `KoyweRampAdapter` were built during **Stellar Hacks: Full Orbit**.
+**TRAMA Full Orbit (`v0.3.5-full-orbit`)** is an independent evolution of our own regional prototype [`viniciorm/trama-stellar`](https://github.com/viniciorm/trama-stellar) (preserved untouched at tag `v0.2.0-testnet`, commit `2fd3b0c36858a22abc80e44d21d60acb4938aeec`, which supported only `G...` browser wallets, a fixed 2-milestone Spanish/CLP form, and REST-only escrow calls). All Passkey/Smart Account (`C...`) flows, Safe Lazy Deploy, OpenZeppelin Relayer + `Pool A/B/C` economic guards, 1-tx Official TW V2 Factory & `G↔C` direct RPC interoperability, 3-Role Guided Demo (`Client / Provider / Arbitrator`), Simple/Advanced progressive disclosure (`?view=advanced`), WCAG 2.1 AA hardening, 6 Smart Brief templates, `ES/EN` + 8 Reflector currencies, Digital Settlement Certificates (`PDF/JSON`), and `KoyweRampAdapter` were built during **Stellar Hacks: Full Orbit**.
 
 #### Verification Status & Honest Boundaries
-- **Automated & Virtual P-256 On-Chain E2E:** `15` Vitest suites (`64/64` tests) + verified live Testnet contracts across `C↔C / C↔G / G↔C / G↔G` (`CD2GK44V4WOGXLNHR3JFU4UKMETYPJY6UDO46OE5W43Z2WWUSRF3DUSY`).
-- **AI-Agent-Assisted Public Browser Walkthrough (Dec 28, 2026):** Full `2.50 USDC` Event Photography cycle with PIN check-in, 1-sig payout, `SHA-256` delivery, dispute, and **50/50 Arbitrator split** verified on `https://trama-full-orbit.vercel.app/` (`CDKE2TPWO4VT5OBTBK537ZSBQQOR7KXBVEZHRC7KSTCGQMYDJ22BQVJE`, `0.00 USDC` final escrow balance, `7` confirmed receipts).
-- **Physical Biometric Device Matrix & External Human Usability Sessions:** Documented transparently as pending physical/external execution in `docs/OLA-4-PHYSICAL-WEBAUTHN-AND-HUMAN-TESTS.md`.
-- **Protocol Boundaries:** Operates strictly on **Stellar Testnet** (Trustless Work Multi-Release V2 is currently an official Testnet Beta; `KoyweRampAdapter` awaits partner Sandbox credentials).
+- **Automated & Virtual P-256 On-Chain E2E:** `20+` Vitest suites (`83+` offline-safe deterministic tests) + verified live Testnet contracts across `C↔C / C↔G / G↔C / G↔G` (`CD2GK44V4WOGXLNHR3JFU4UKMETYPJY6UDO46OE5W43Z2WWUSRF3DUSY`).
+- **Developer Manual Multi-Device Passkey Walkthrough (`28–29 Dec 2026`):** Full `1.00 USDC` (`0.40 + 0.60 USDC`) Event Photography Passkey lifecycle verified across **Windows PC and Android device** (`CALI3DU7UIFVU5QQYNLYYHJABJBVR5JQ5SOYIGM7EIM2DLIWF32K7RRF`, `0.00 USDC` final escrow balance, `7` confirmed receipts, recorded in [https://youtu.be/NnNQRZPsFJM](https://youtu.be/NnNQRZPsFJM)).
+- **AI-Agent-Assisted Public Browser Walkthrough (`28 Dec 2026`):** Full `2.50 USDC` Event Photography cycle with PIN check-in, 1-sig payout, `SHA-256` delivery, dispute, and **50/50 Arbitrator split** verified on `https://trama-full-orbit.vercel.app/` (`CDKE2TPWO4VT5OBTBK537ZSBQQOR7KXBVEZHRC7KSTCGQMYDJ22BQVJE`, `0.00 USDC` final escrow balance, `7` confirmed receipts).
+- **Remaining Physical Matrix & External Human Usability Sessions:** iOS (`F3`), physical dual-authenticator revocation (`F6`), and independent external human test sessions (`Danilo` / non-Web3 user) remain honestly documented as pending in `docs/OLA-4-PHYSICAL-WEBAUTHN-AND-HUMAN-TESTS.md`.
+- **Protocol & Audit Boundaries:** Operates strictly on **Stellar Testnet** (Trustless Work Multi-Release V2 is currently an official Testnet Beta; while on-chain `OpenZeppelin/stellar-contracts` v0.8.0 has published Stellar Security Portal audits, the client-side `smart-account-kit` TypeScript SDK has not yet completed an independent public audit; `KoyweRampAdapter` awaits partner Sandbox credentials).
 
 ---
 

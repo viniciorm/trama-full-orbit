@@ -40,6 +40,7 @@ export async function POST(request: NextRequest) {
     const receipt = await ozRelayerService.sponsorAndSubmitFuncAuth({
       funcXdr: body.func,
       authEntriesXdr: Array.isArray(body.auth) ? body.auth : [],
+      callerContext: 'public_http',
       clientIp: ip,
     });
 

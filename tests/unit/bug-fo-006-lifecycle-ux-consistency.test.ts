@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import * as StellarSdk from '@stellar/stellar-sdk';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it } from 'vitest';
@@ -110,12 +111,9 @@ function buildMockEscrowPort(): EscrowPort {
       };
     },
     async submitSignedTransaction(params) {
-      const seed = `${params.signedXdr || 'tx'}_${counter++}`;
+      const seed = `${params.signedXdr || 'tx'}_${Date.now()}_${counter++}_${crypto.randomUUID()}`;
       return {
-        txHash: Buffer.from(seed, 'utf8')
-          .toString('hex')
-          .padEnd(64, 'c')
-          .slice(0, 64),
+        txHash: crypto.createHash('sha256').update(seed, 'utf8').digest('hex'),
         ledger: 6700100 + counter,
         contractId: params.contractId || fakeContractId,
         feeSponsored: true,

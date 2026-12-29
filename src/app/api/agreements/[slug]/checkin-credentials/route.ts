@@ -4,7 +4,7 @@ import { agreementService } from '@/core/services/agreement-service';
 import { handleApiError } from '@/lib/api-error';
 import {
   assertMaxPayloadBytes,
-  enforceRateLimit,
+  enforcePersistentRateLimit,
   extractClientIp,
 } from '@/lib/rate-limit';
 
@@ -14,7 +14,7 @@ export async function GET(
 ) {
   try {
     const ip = extractClientIp(request);
-    enforceRateLimit({
+    await enforcePersistentRateLimit({
       bucket: 'agreements:checkin-reveal',
       identifier: ip,
       maxRequests: 10,
@@ -39,7 +39,7 @@ export async function POST(
 ) {
   try {
     const ip = extractClientIp(request);
-    enforceRateLimit({
+    await enforcePersistentRateLimit({
       bucket: 'agreements:checkin-reveal',
       identifier: ip,
       maxRequests: 10,
