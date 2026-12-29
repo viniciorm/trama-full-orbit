@@ -31,7 +31,10 @@ import type {
   GuidedDemoRole,
   StoredGuidedDemoSession,
 } from '@/adapters/wallet/testnet-sandbox-wallet-adapter';
-import { useTramaI18n } from '@/lib/i18n';
+import {
+  translateRecoverableError,
+  useTramaI18n,
+} from '@/lib/i18n';
 
 export interface AccountReadiness {
   address: string;
@@ -204,19 +207,13 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       } catch (err) {
         setModalBusy(null);
         if (!isWalletModalCancelled(err)) {
-          setModalError(
-            err instanceof Error
-              ? err.message
-              : t(
-                  'No se pudo crear la cuenta Passkey.',
-                  'Could not create Passkey account.'
-                )
-          );
+          const translated = translateRecoverableError(err, locale);
+          setModalError(`${translated.title}: ${translated.detail}`);
         }
         throw err;
       }
     },
-    [finishAccessModalSuccess, passkeyLabel, t]
+    [finishAccessModalSuccess, locale, passkeyLabel, t]
   );
 
   const connectExistingPasskey = useCallback(
@@ -239,19 +236,13 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       } catch (err) {
         setModalBusy(null);
         if (!isWalletModalCancelled(err)) {
-          setModalError(
-            err instanceof Error
-              ? err.message
-              : t(
-                  'No se encontró una cuenta Passkey asociada en este dispositivo.',
-                  'No Passkey account was found on this device.'
-                )
-          );
+          const translated = translateRecoverableError(err, locale);
+          setModalError(`${translated.title}: ${translated.detail}`);
         }
         throw err;
       }
     },
-    [finishAccessModalSuccess, t]
+    [finishAccessModalSuccess, locale, t]
   );
 
   const connectClassicWallet = useCallback(async () => {
@@ -266,20 +257,14 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       const connected = await compositeWalletAuthAdapter.connectClassicWallet();
       return await finishAccessModalSuccess(connected);
     } catch (err) {
-      setModalBusy(null);
-      if (!isWalletModalCancelled(err)) {
-        setModalError(
-          err instanceof Error
-            ? err.message
-            : t(
-                'No se pudo conectar la billetera Stellar.',
-                'Could not connect Stellar wallet.'
-              )
-        );
+        setModalBusy(null);
+        if (!isWalletModalCancelled(err)) {
+          const translated = translateRecoverableError(err, locale);
+          setModalError(`${translated.title}: ${translated.detail}`);
+        }
+        throw err;
       }
-      throw err;
-    }
-  }, [finishAccessModalSuccess, t]);
+  }, [finishAccessModalSuccess, locale, t]);
 
   const startGuidedDemo = useCallback(
     async (options?: {
@@ -642,14 +627,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       await loadRulesForCurrentSmartAccount();
     } catch (err) {
       if (!isWalletModalCancelled(err)) {
-        setSecurityError(
-          err instanceof Error
-            ? err.message
-            : t(
-                'No se pudo agregar la Passkey de respaldo.',
-                'Could not enroll backup Passkey.'
-              )
-        );
+        const translated = translateRecoverableError(err, locale);
+        setSecurityError(`${translated.title}: ${translated.detail}`);
       }
     } finally {
       setSecurityBusy(null);
@@ -676,11 +655,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       await loadRulesForCurrentSmartAccount();
     } catch (err) {
       if (!isWalletModalCancelled(err)) {
-        setSecurityError(
-          err instanceof Error
-            ? err.message
-            : t('No se pudo revocar la credencial.', 'Could not revoke credential.')
-        );
+        const translated = translateRecoverableError(err, locale);
+        setSecurityError(`${translated.title}: ${translated.detail}`);
       }
     } finally {
       setSecurityBusy(null);
@@ -721,14 +697,8 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       await refreshReadiness();
     } catch (err) {
       if (!isWalletModalCancelled(err)) {
-        setSecurityError(
-          err instanceof Error
-            ? err.message
-            : t(
-                'Error al transferir USDC desde la Smart Account.',
-                'Failed to transfer USDC from Smart Account.'
-              )
-        );
+        const translated = translateRecoverableError(err, locale);
+        setSecurityError(`${translated.title}: ${translated.detail}`);
       }
     } finally {
       setSecurityBusy(null);

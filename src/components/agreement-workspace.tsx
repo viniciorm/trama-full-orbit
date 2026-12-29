@@ -613,6 +613,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
         revealPayload = {
           actorAddress: session.address,
           webAuthnProof,
+          pendingDeployPayload: session.pendingDeployPayload ?? null,
           challengeIssuedAt: chalBody.challengeIssuedAt,
           challengeMac: chalBody.challengeMac,
         };
@@ -908,6 +909,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
         revealPayload = {
           actorAddress: session.address,
           webAuthnProof,
+          pendingDeployPayload: session.pendingDeployPayload ?? null,
           challengeIssuedAt: chalBody.challengeIssuedAt,
           challengeMac: chalBody.challengeMac,
         };

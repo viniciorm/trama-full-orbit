@@ -147,7 +147,11 @@ export function translateRecoverableError(
       : typeof rawError === 'string'
         ? rawError
         : '');
-  const codeUpper = (meta?.code || '').toUpperCase();
+  const errCode =
+    typeof (rawError as { code?: unknown })?.code === 'string'
+      ? (rawError as { code: string }).code
+      : '';
+  const codeUpper = (meta?.code || errCode).toUpperCase();
   const upper = `${codeUpper} ${rawMsg}`.toUpperCase();
   const fundsSafeVerified = Boolean(meta?.fundsSafeVerified);
   const diagRef = meta?.diagnosticRef;
@@ -240,6 +244,127 @@ export function translateRecoverableError(
           detail:
             'Activa la recepción de USDC en un clic con el asistente de Stellar Testnet y vuelve a confirmar la acción.',
           canTopupTestnetUsdc: true,
+        };
+  }
+
+  if (
+    codeUpper === 'INVALID_RECOVERY_BUNDLE_CODE' ||
+    upper.includes('INVALID_RECOVERY_BUNDLE_CODE') ||
+    upper.includes('CÓDIGO DE ASOCIACIÓN DE RESPALDO')
+  ) {
+    return locale === 'en'
+      ? {
+          title: 'Invalid backup Passkey recovery code',
+          detail:
+            'Verify that you copied the complete backup association code generated from your primary device and try again.',
+        }
+      : {
+          title: 'Código de respaldo Passkey no válido',
+          detail:
+            'Verifica que copiaste completo el código de asociación generado desde tu dispositivo principal e inténtalo nuevamente.',
+        };
+  }
+
+  if (
+    codeUpper === 'INVALID_BASE64URL_ENCODING' ||
+    upper.includes('INVALID_BASE64URL_ENCODING') ||
+    upper.includes("FAILED TO EXECUTE 'ATOB'") ||
+    upper.includes('NOT CORRECTLY ENCODED')
+  ) {
+    return locale === 'en'
+      ? {
+          title: 'Invalid Passkey verification payload',
+          detail:
+            'The security credential or verification code could not be decoded. Retry the Passkey confirmation on your device.',
+          canSafeRetry: true,
+        }
+      : {
+          title: 'Formato inválido en los datos de verificación Passkey',
+          detail:
+            'No se pudo decodificar la credencial o el código de verificación recibido. Vuelve a confirmar la acción con tu Passkey.',
+          canSafeRetry: true,
+        };
+  }
+
+  if (
+    codeUpper === 'WEBAUTHN_CHALLENGE_MISMATCH' ||
+    codeUpper === 'INVALID_WEBAUTHN_P256_SIGNATURE' ||
+    codeUpper === 'CHALLENGE_EXPIRED' ||
+    codeUpper === 'INVALID_CHALLENGE_MAC' ||
+    upper.includes('WEBAUTHN_CHALLENGE_MISMATCH') ||
+    upper.includes('CHALLENGE_EXPIRED') ||
+    upper.includes('DESAFÍO DE VERIFICACIÓN EXPIRÓ')
+  ) {
+    return locale === 'en'
+      ? {
+          title: 'Passkey security challenge expired or did not match',
+          detail:
+            'No changes were made. Click the action button again to request a fresh Passkey confirmation on your device.',
+          canSafeRetry: true,
+        }
+      : {
+          title: 'La solicitud de confirmación con Passkey expiró o no coincide',
+          detail:
+            'No se realizó ningún cambio. Pulsa nuevamente el botón para solicitar una confirmación fresca en tu dispositivo.',
+          canSafeRetry: true,
+        };
+  }
+
+  if (
+    codeUpper === 'WEBAUTHN_RPID_MISMATCH' ||
+    codeUpper === 'WEBAUTHN_ORIGIN_MISMATCH' ||
+    upper.includes('WEBAUTHN_RPID_MISMATCH') ||
+    upper.includes('WEBAUTHN_ORIGIN_MISMATCH')
+  ) {
+    return locale === 'en'
+      ? {
+          title: 'Passkey domain does not match this site',
+          detail:
+            'Make sure you are accessing TRAMA from its official domain (trama-full-orbit.vercel.app) using a Passkey created on the same domain.',
+        }
+      : {
+          title: 'El dominio de la Passkey no coincide con este sitio',
+          detail:
+            'Asegúrate de abrir TRAMA desde su dirección oficial (trama-full-orbit.vercel.app) y usar una Passkey creada en ese mismo dominio.',
+        };
+  }
+
+  if (
+    codeUpper === 'WEBAUTHN_USER_VERIFICATION_REQUIRED' ||
+    upper.includes('WEBAUTHN_USER_VERIFICATION_REQUIRED')
+  ) {
+    return locale === 'en'
+      ? {
+          title: 'Biometric or device PIN verification required',
+          detail:
+            'Confirm the prompt using your device fingerprint, Face ID, or screen-lock PIN to authorize this action.',
+          canSafeRetry: true,
+        }
+      : {
+          title: 'Se requiere huella, Face ID o PIN del dispositivo',
+          detail:
+            'Confirma el aviso en pantalla usando tu huella, Face ID o PIN de bloqueo del dispositivo para autorizar esta acción.',
+          canSafeRetry: true,
+        };
+  }
+
+  if (
+    codeUpper === 'WEBAUTHN_SIGNER_NOT_AUTHORIZED_ONCHAIN' ||
+    codeUpper === 'SMART_ACCOUNT_NOT_DEPLOYED' ||
+    codeUpper === 'SMART_ACCOUNT_LAZY_DEPLOY_PAYLOAD_REQUIRED' ||
+    upper.includes('WEBAUTHN_SIGNER_NOT_AUTHORIZED_ONCHAIN') ||
+    upper.includes('SMART_ACCOUNT_LAZY_DEPLOY_PAYLOAD_REQUIRED')
+  ) {
+    return locale === 'en'
+      ? {
+          title: 'Selected Passkey does not match the active account',
+          detail:
+            'Reconnect your Passkey account from the top bar so TRAMA uses the credential linked to this agreement role, then try again.',
+        }
+      : {
+          title: 'La Passkey seleccionada no corresponde a la cuenta activa',
+          detail:
+            'Vuelve a conectar tu cuenta Passkey desde la barra superior para sincronizar la credencial asociada a este rol e inténtalo nuevamente.',
         };
   }
 

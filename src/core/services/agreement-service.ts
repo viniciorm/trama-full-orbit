@@ -1021,6 +1021,7 @@ export class AgreementService {
     actorAddress: string;
     signedChallengeXdr?: string;
     webAuthnProof?: WebAuthnOffChainProof | null;
+    pendingDeployPayload?: PendingSmartAccountDeployPayload | null;
     challengeIssuedAt?: number;
     challengeMac?: string;
     expectedOrigin?: string | null;
@@ -1101,6 +1102,7 @@ export class AgreementService {
         proof: params.webAuthnProof,
         expectedOrigin: params.expectedOrigin,
         expectedRpId: params.expectedRpId,
+        pendingDeployPayload: params.pendingDeployPayload ?? null,
       });
     } else {
       const parsed = StellarSdk.TransactionBuilder.fromXDR(

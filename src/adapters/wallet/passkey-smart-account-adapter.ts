@@ -9,6 +9,11 @@ import {
   createWebAuthnSigner,
 } from 'smart-account-kit';
 import {
+  decodeBase64UrlToUint8Array,
+  encodeBase64Url,
+} from '@/core/domain/base64url';
+import { DomainRuleError } from '@/core/domain/state-machine';
+import {
   WalletModalCancelledError,
   type PortableSecondaryAssociationBundle,
   type SmartAccountRuleSummary,
@@ -36,25 +41,12 @@ const USDC_SAC =
   process.env.NEXT_PUBLIC_USDC_SAC ||
   'CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA';
 
-function bytesToBase64Url(bytes: ArrayBuffer | Uint8Array): string {
-  const arr = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes);
-  let binary = '';
-  for (let i = 0; i < arr.length; i++) {
-    binary += String.fromCharCode(arr[i]);
-  }
-  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/g, '');
+export function bytesToBase64Url(bytes: ArrayBuffer | Uint8Array): string {
+  return encodeBase64Url(bytes);
 }
 
-function base64UrlToUint8Array(input: string): Uint8Array {
-  const normalized = input.trim().replace(/-/g, '+').replace(/\//g, '/');
-  const pad =
-    normalized.length % 4 === 0 ? '' : '='.repeat(4 - (normalized.length % 4));
-  const binary = atob(normalized + pad);
-  const out = new Uint8Array(binary.length);
-  for (let i = 0; i < binary.length; i++) {
-    out[i] = binary.charCodeAt(i);
-  }
-  return out;
+export function base64UrlToUint8Array(input: string): Uint8Array {
+  return decodeBase64UrlToUint8Array(input);
 }
 
 function toArrayBuffer(bytes: Uint8Array): ArrayBuffer {
@@ -182,6 +174,15 @@ export class PasskeySmartAccountAdapter implements WalletAuthPort {
     try {
       const parsed = JSON.parse(raw) as WalletSession;
       if (!parsed.address || parsed.accountType !== 'smart_c') return null;
+      if (!parsed.isDeployedOnChain && !parsed.pendingDeployPayload) {
+        const storedPending = this.loadPendingDeployArtifact(parsed.address);
+        if (storedPending) {
+          return {
+            ...parsed,
+            pendingDeployPayload: storedPending,
+          };
+        }
+      }
       return parsed;
     } catch {
       return null;
@@ -374,22 +375,35 @@ export class PasskeySmartAccountAdapter implements WalletAuthPort {
       let importedRuleId: number | undefined;
 
       if (options?.recoveryBundleCode?.trim()) {
-        const rawJson = new TextDecoder().decode(
-          base64UrlToUint8Array(options.recoveryBundleCode.trim())
-        );
-        const bundle = JSON.parse(rawJson) as PortableSecondaryAssociationBundle;
-        if (
-          bundle.version !== 1 ||
-          !bundle.contractId ||
-          !bundle.credentialId ||
-          !bundle.publicKeyBase64Url
-        ) {
-          throw new Error('El código de asociación de respaldo no es válido.');
+        let bundle: PortableSecondaryAssociationBundle;
+        let backupPubKeyBytes: Uint8Array;
+        try {
+          const rawJson = new TextDecoder().decode(
+            base64UrlToUint8Array(options.recoveryBundleCode.trim())
+          );
+          bundle = JSON.parse(rawJson) as PortableSecondaryAssociationBundle;
+          if (
+            bundle.version !== 1 ||
+            !bundle.contractId ||
+            !bundle.credentialId ||
+            !bundle.publicKeyBase64Url
+          ) {
+            throw new Error('INVALID_BUNDLE_FIELDS');
+          }
+          // Validate both credentialId and publicKeyBase64Url upfront with strict RFC 4648 Base64URL
+          base64UrlToUint8Array(bundle.credentialId);
+          backupPubKeyBytes = base64UrlToUint8Array(bundle.publicKeyBase64Url);
+        } catch {
+          throw new DomainRuleError(
+            'INVALID_RECOVERY_BUNDLE_CODE',
+            'El código de asociación de respaldo no es válido o está incompleto.',
+            400
+          );
         }
 
         await this.getStorage().save({
           credentialId: bundle.credentialId,
-          publicKey: base64UrlToUint8Array(bundle.publicKeyBase64Url),
+          publicKey: backupPubKeyBytes,
           contractId: bundle.contractId,
           nickname: bundle.nickname || 'Passkey de respaldo',
           createdAt: Date.now(),

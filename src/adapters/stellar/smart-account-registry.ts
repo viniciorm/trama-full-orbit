@@ -8,6 +8,10 @@ import {
   RPC_URL,
 } from '@/adapters/escrow/trustless-work-v2-adapter';
 import {
+  decodeBase64UrlToUint8Array,
+  encodeBase64Url,
+} from '@/core/domain/base64url';
+import {
   DomainRuleError,
   isSmartAccountContractAddress,
 } from '@/core/domain/state-machine';
@@ -31,18 +35,11 @@ const WEBAUTHN_UP_FLAG = 0x01;
 const WEBAUTHN_UV_FLAG = 0x04;
 
 export function toBase64Url(bytes: Uint8Array | Buffer): string {
-  return Buffer.from(bytes)
-    .toString('base64')
-    .replace(/\+/g, '-')
-    .replace(/\//g, '_')
-    .replace(/=+$/g, '');
+  return encodeBase64Url(bytes);
 }
 
 export function fromBase64Url(input: string): Buffer {
-  const normalized = input.trim().replace(/-/g, '+').replace(/_/g, '/');
-  const pad =
-    normalized.length % 4 === 0 ? '' : '='.repeat(4 - (normalized.length % 4));
-  return Buffer.from(normalized + pad, 'base64');
+  return Buffer.from(decodeBase64UrlToUint8Array(input));
 }
 
 export interface VerifiedSmartAccountBirth {
@@ -1185,8 +1182,32 @@ export async function verifySmartAccountWebAuthnOffChainProof(params: {
 
   if (
     clientData.type !== 'webauthn.get' ||
-    clientData.challenge !== params.expectedChallengeBase64Url ||
+    typeof clientData.challenge !== 'string' ||
     clientData.crossOrigin === true
+  ) {
+    throw new DomainRuleError(
+      'WEBAUTHN_CHALLENGE_MISMATCH',
+      'El desafío WebAuthn firmado no coincide con la operación solicitada.',
+      403
+    );
+  }
+
+  let actualChallengeBytes: Buffer;
+  let expectedChallengeBytes: Buffer;
+  try {
+    actualChallengeBytes = fromBase64Url(clientData.challenge);
+    expectedChallengeBytes = fromBase64Url(params.expectedChallengeBase64Url);
+  } catch {
+    throw new DomainRuleError(
+      'WEBAUTHN_CHALLENGE_MISMATCH',
+      'El desafío WebAuthn firmado tiene una codificación inválida o no coincide.',
+      403
+    );
+  }
+
+  if (
+    actualChallengeBytes.length !== expectedChallengeBytes.length ||
+    !crypto.timingSafeEqual(actualChallengeBytes, expectedChallengeBytes)
   ) {
     throw new DomainRuleError(
       'WEBAUTHN_CHALLENGE_MISMATCH',

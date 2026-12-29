@@ -58,6 +58,10 @@ export async function POST(
         clientDataJSON: string;
         signature: string;
       };
+      pendingDeployPayload?: {
+        func: string;
+        auth: string[];
+      } | null;
       challengeIssuedAt?: number;
       challengeMac?: string;
     };
@@ -71,6 +75,7 @@ export async function POST(
         actorAddress: body.actorAddress?.trim() || '',
         signedChallengeXdr: body.signedChallengeXdr?.trim() || '',
         webAuthnProof: body.webAuthnProof,
+        pendingDeployPayload: body.pendingDeployPayload ?? null,
         challengeIssuedAt: body.challengeIssuedAt,
         challengeMac: body.challengeMac,
         expectedOrigin: originHeader,
