@@ -11,6 +11,7 @@ import {
   LogOut,
   Plus,
   RefreshCw,
+  SlidersHorizontal,
   Sparkles,
   UserCheck,
 } from 'lucide-react';
@@ -25,7 +26,7 @@ function shortAddress(addr: string): string {
   return `${addr.slice(0, 5)}…${addr.slice(-4)}`;
 }
 
-export function TramaHeader() {
+export function TramaHeader({ isLanding = false }: { isLanding?: boolean }) {
   const {
     locale,
     setLocale,
@@ -50,21 +51,31 @@ export function TramaHeader() {
     prepareTestnetAccount,
   } = useWallet();
   const [openMenu, setOpenMenu] = useState(false);
+  const [mobilePrefsOpen, setMobilePrefsOpen] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
   const triggerBtnRef = useRef<HTMLButtonElement | null>(null);
+  const mobilePrefsBtnRef = useRef<HTMLButtonElement | null>(null);
 
   useEffect(() => {
-    if (!openMenu || typeof document === 'undefined') return;
+    if ((!openMenu && !mobilePrefsOpen) || typeof document === 'undefined') {
+      return;
+    }
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         e.preventDefault();
-        setOpenMenu(false);
-        triggerBtnRef.current?.focus();
+        if (openMenu) {
+          setOpenMenu(false);
+          triggerBtnRef.current?.focus();
+        } else if (mobilePrefsOpen) {
+          setMobilePrefsOpen(false);
+          mobilePrefsBtnRef.current?.focus();
+        }
       }
     };
     const handlePointerDown = (e: MouseEvent) => {
       if (
+        openMenu &&
         menuContainerRef.current &&
         e.target instanceof Node &&
         !menuContainerRef.current.contains(e.target)
@@ -78,7 +89,7 @@ export function TramaHeader() {
       document.removeEventListener('keydown', handleKeyDown);
       document.removeEventListener('mousedown', handlePointerDown);
     };
-  }, [openMenu]);
+  }, [openMenu, mobilePrefsOpen]);
 
   const handleConnect = async () => {
     setErrorMsg(null);
@@ -122,196 +133,250 @@ export function TramaHeader() {
   const isGuidedSandbox = session?.providerKind === 'testnet_judge_sandbox';
 
   return (
-    <header className="sticky top-0 z-30 border-b border-[#E2E8F0] bg-white/95 backdrop-blur">
+    <header
+      className={`sticky top-0 z-30 border-b backdrop-blur ${
+        isLanding
+          ? 'border-white/10 bg-[#0B1020]/96 text-[#F5F7FB]'
+          : 'border-[#E2E8F0] bg-white/95 text-[#0F172A]'
+      }`}
+    >
       {/* WCAG 2.4.1 Skip to Main Content Link */}
       <a
         href="#main-content"
         data-testid="skip-to-main-link"
-        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-lg focus:bg-[#0F172A] focus:px-4 focus:py-2.5 focus:text-xs focus:font-bold focus:text-white focus:shadow-lg"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-50 focus:rounded-lg focus:bg-[#047857] focus:px-4 focus:py-2.5 focus:text-xs focus:font-bold focus:text-white focus:shadow-lg"
       >
         {t('Saltar al contenido principal', 'Skip to main content')}
       </a>
 
-      <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-1.5 px-2.5 py-2.5 sm:gap-2.5 sm:px-6 sm:py-3">
-        {/* Official TRAMA Brand Mark + Practice/Network Pill */}
-        <div className="flex min-w-0 items-center gap-1.5 sm:gap-2.5">
+      <div
+        className={`mx-auto flex items-center justify-between gap-2 px-3 py-2.5 sm:px-6 sm:py-3 ${
+          isLanding ? 'max-w-6xl' : 'max-w-5xl'
+        }`}
+      >
+        {/* Official TRAMA SVG Logo (`public/brand/trama-logo-primary.svg` on dark landing; `trama-logo-light.svg` on internal light views) */}
+        <div className="flex min-w-0 items-center gap-2 sm:gap-3">
           <Link
             href="/"
             aria-label="TRAMA — Trust in Every Milestone"
-            className="flex items-center gap-1.5 rounded-lg py-0.5 sm:gap-2.5"
+            className="flex shrink-0 items-center rounded-lg py-0.5"
           >
-            {/* Official TRAMA Isotipo: T formed by two interwoven ribbons (Violet #6D4AFF + Mint #42E8B4) */}
-            <svg
-              width="32"
-              height="32"
-              viewBox="6 6 52 52"
-              fill="none"
-              aria-hidden="true"
-              className="h-7 w-7 shrink-0 sm:h-8 sm:w-8"
-            >
-              <path
-                d="M10 14C10 11.7909 11.7909 10 14 10H36C41.5228 10 46 14.4772 46 20V22H36V20C36 19.4477 35.5523 19 35 19H14C11.7909 19 10 17.2091 10 15V14Z"
-                fill="#6D4AFF"
-              />
-              <path
-                d="M23 23H32V50C32 52.2091 30.2091 54 28 54H27C24.7909 54 23 52.2091 23 50V23Z"
-                fill="#6D4AFF"
-              />
-              <path
-                d="M54 14C54 11.7909 52.2091 10 50 10H40V19H50C52.2091 19 54 17.2091 54 15V14Z"
-                fill="#42E8B4"
-              />
-              <path
-                d="M18 25.5C18 23.567 19.567 22 21.5 22H40.5C42.9853 22 45 24.0147 45 26.5C45 28.9853 42.9853 31 40.5 31H35V50C35 52.2091 36.7909 54 39 54H40C41.6569 54 43 52.6569 43 51V33.5C46.5 32.2 49 28.9 49 25V22H35.5L21.5 22C19.567 22 18 23.567 18 25.5Z"
-                fill="#42E8B4"
-              />
-              <rect x="23" y="19" width="9" height="2.5" fill="#FFFFFF" />
-              <rect x="32" y="22" width="2.5" height="9" fill="#FFFFFF" />
-            </svg>
-            <div className="min-w-0">
-              <span className="font-heading block text-sm font-extrabold tracking-tight text-[#0B1020] sm:text-lg">
-                TRAMA
-              </span>
-              <span className="hidden text-[11px] font-medium text-[#475569] lg:block">
-                Trust in Every Milestone
-              </span>
-            </div>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img
+              src={
+                isLanding
+                  ? '/brand/trama-logo-primary.svg'
+                  : '/brand/trama-logo-light.svg'
+              }
+              alt="TRAMA"
+              width={152}
+              height={40}
+              className="h-7 w-auto sm:h-8"
+            />
           </Link>
+
           <span
             data-testid="header-environment-pill"
-            className="hidden rounded-full border border-[#A7F3D0] bg-[#ECFDF5] px-2 py-0.5 text-[10px] font-bold text-[#047857] min-[390px]:inline-block sm:px-2.5 sm:text-[11px]"
+            className={`hidden rounded-full border px-2.5 py-0.5 text-[11px] font-bold sm:inline-block ${
+              isLanding
+                ? 'border-[#42E8B4]/30 bg-[#42E8B4]/10 text-[#42E8B4]'
+                : 'border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]'
+            }`}
           >
             {isAdvancedView
               ? 'Stellar Testnet'
-              : t('Práctica', 'Practice')}
+              : t('Testnet · Práctica', 'Testnet · Practice')}
           </span>
         </div>
 
-        {/* Controls: View Mode (D2) + Language + Currency + Account */}
-        <div className="flex shrink-0 flex-wrap items-center gap-1 sm:gap-1.5">
-          {/* Progressive Disclosure View Switcher (`D2`: Simple vs Auditoría · Web3) */}
-          <div
-            role="group"
-            aria-label={t('Nivel de detalle', 'Experience view mode')}
-            data-testid="view-mode-switcher"
-            className="inline-flex min-h-[38px] items-center rounded-lg border border-[#CBD5E1] bg-[#F8FAF9] p-0.5 text-[11px] font-bold sm:min-h-[40px]"
-          >
-            <button
-              type="button"
-              onClick={() => setViewMode('simple')}
-              aria-pressed={viewMode === 'simple'}
-              data-testid="view-mode-simple-btn"
-              className={`inline-flex min-h-[32px] items-center gap-1 rounded-md px-2 py-1 transition ${
-                viewMode === 'simple'
-                  ? 'bg-[#047857] text-white'
-                  : 'text-[#475569] hover:text-[#0F172A]'
+        {/* Right Controls: Simplified on Mobile (`< md`), Full Inline Bar on Desktop (`>= md`) */}
+        <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+          {/* Desktop Inline Controls (`>= md`) */}
+          <div className="hidden items-center gap-2 md:flex">
+            {/* Progressive Disclosure View Switcher (`D2`: Simple vs Auditoría · Web3) */}
+            <div
+              role="group"
+              aria-label={t('Nivel de detalle', 'Experience view mode')}
+              data-testid="view-mode-switcher"
+              className={`inline-flex min-h-[40px] items-center rounded-lg border p-0.5 text-[11px] font-bold ${
+                isLanding
+                  ? 'border-white/15 bg-white/6'
+                  : 'border-[#CBD5E1] bg-[#F8FAF9]'
               }`}
             >
-              <UserCheck className="hidden h-3 w-3 shrink-0 sm:inline" />
-              <span>Simple</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => setViewMode('advanced')}
-              aria-pressed={viewMode === 'advanced'}
-              data-testid="view-mode-advanced-btn"
-              title={t(
-                'Ver contratos, hashes SHA-256, direcciones y auditoría Stellar RPC',
-                'Show contracts, SHA-256 hashes, addresses & Stellar RPC audit'
-              )}
-              className={`inline-flex min-h-[32px] items-center gap-1 rounded-md px-2 py-1 transition ${
-                viewMode === 'advanced'
-                  ? 'bg-[#0F172A] text-white'
-                  : 'text-[#475569] hover:text-[#0F172A]'
+              <button
+                type="button"
+                onClick={() => setViewMode('simple')}
+                aria-pressed={viewMode === 'simple'}
+                data-testid="view-mode-simple-btn"
+                className={`inline-flex min-h-[32px] items-center gap-1 rounded-md px-2.5 py-1 transition ${
+                  viewMode === 'simple'
+                    ? isLanding
+                      ? 'bg-[#42E8B4] text-[#0B1020]'
+                      : 'bg-[#047857] text-white'
+                    : isLanding
+                      ? 'text-[#CBD5E1] hover:text-white'
+                      : 'text-[#475569] hover:text-[#0F172A]'
+                }`}
+              >
+                <UserCheck className="h-3 w-3 shrink-0" />
+                <span>Simple</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('advanced')}
+                aria-pressed={viewMode === 'advanced'}
+                data-testid="view-mode-advanced-btn"
+                title={t(
+                  'Ver contratos, hashes SHA-256, direcciones y auditoría Stellar RPC',
+                  'Show contracts, SHA-256 hashes, addresses & Stellar RPC audit'
+                )}
+                className={`inline-flex min-h-[32px] items-center gap-1 rounded-md px-2.5 py-1 transition ${
+                  viewMode === 'advanced'
+                    ? isLanding
+                      ? 'bg-[#6D4AFF] text-white'
+                      : 'bg-[#0F172A] text-white'
+                    : isLanding
+                      ? 'text-[#CBD5E1] hover:text-white'
+                      : 'text-[#475569] hover:text-[#0F172A]'
+                }`}
+              >
+                <Code2 className="h-3 w-3 shrink-0" />
+                <span>{t('Auditoría · Web3', 'Audit · Web3')}</span>
+              </button>
+            </div>
+
+            {/* Independent Language Switcher (ES / EN) */}
+            <div
+              role="group"
+              aria-label={t('Selector de idioma', 'Language selector')}
+              data-testid="locale-switcher"
+              className={`inline-flex min-h-[40px] items-center rounded-lg border p-0.5 text-[11px] font-bold ${
+                isLanding
+                  ? 'border-white/15 bg-white/6'
+                  : 'border-[#CBD5E1] bg-[#F8FAF9]'
               }`}
             >
-              <Code2 className="hidden h-3 w-3 shrink-0 sm:inline" />
-              <span className="hidden md:inline">
-                {t('Auditoría · Web3', 'Audit · Web3')}
-              </span>
-              <span className="md:hidden">
-                {t('Auditoría', 'Audit')}
-              </span>
-            </button>
+              <button
+                type="button"
+                onClick={() => setLocale('es')}
+                aria-pressed={locale === 'es'}
+                data-testid="locale-es-btn"
+                className={`min-h-[32px] rounded-md px-2 py-1 transition ${
+                  locale === 'es'
+                    ? isLanding
+                      ? 'bg-white text-[#0B1020]'
+                      : 'bg-[#0F172A] text-white'
+                    : isLanding
+                      ? 'text-[#CBD5E1] hover:text-white'
+                      : 'text-[#475569] hover:text-[#0F172A]'
+                }`}
+              >
+                ES
+              </button>
+              <button
+                type="button"
+                onClick={() => setLocale('en')}
+                aria-pressed={locale === 'en'}
+                data-testid="locale-en-btn"
+                className={`min-h-[32px] rounded-md px-2 py-1 transition ${
+                  locale === 'en'
+                    ? isLanding
+                      ? 'bg-white text-[#0B1020]'
+                      : 'bg-[#0F172A] text-white'
+                    : isLanding
+                      ? 'text-[#CBD5E1] hover:text-white'
+                      : 'text-[#475569] hover:text-[#0F172A]'
+                }`}
+              >
+                EN
+              </button>
+            </div>
+
+            {/* Independent Reference Currency Selector (8 Verified Reflector Pairs) */}
+            <label className="sr-only" htmlFor="trama-currency-select">
+              {t('Moneda referencial', 'Reference currency')}
+            </label>
+            <select
+              id="trama-currency-select"
+              value={currency}
+              onChange={(e) =>
+                setCurrency(e.target.value as ReferenceCurrencyCode)
+              }
+              data-testid="currency-switcher"
+              className={`min-h-[40px] rounded-lg border px-2 text-xs font-bold ${
+                isLanding
+                  ? 'border-white/15 bg-[#151D36] text-white'
+                  : 'border-[#CBD5E1] bg-[#F8FAF9] text-[#0F172A]'
+              }`}
+            >
+              {VERIFIED_REFLECTOR_CURRENCIES.map((code) => (
+                <option
+                  key={code}
+                  value={code}
+                  className={
+                    isLanding ? 'bg-[#0B1020] text-white' : 'bg-white text-[#0F172A]'
+                  }
+                >
+                  {code}
+                </option>
+              ))}
+            </select>
+
+            {!isLanding && (
+              <Link
+                href="/nuevo"
+                className="hidden min-h-[40px] items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-xs font-semibold text-[#0F172A] transition hover:bg-[#F8FAF9] lg:inline-flex"
+              >
+                <Plus className="h-3.5 w-3.5 text-[#047857]" />
+                {t('Nuevo acuerdo', 'New agreement')}
+              </Link>
+            )}
           </div>
 
-          {/* Independent Language Switcher (ES / EN) */}
-          <div
-            role="group"
-            aria-label={t('Selector de idioma', 'Language selector')}
-            data-testid="locale-switcher"
-            className="inline-flex min-h-[38px] items-center rounded-lg border border-[#CBD5E1] bg-[#F8FAF9] p-0.5 text-[11px] font-bold sm:min-h-[40px]"
+          {/* Mobile Simplified Preferences Pill (`< md` — keeps mobile header uncluttered!) */}
+          <button
+            ref={mobilePrefsBtnRef}
+            type="button"
+            aria-expanded={mobilePrefsOpen}
+            aria-controls="trama-mobile-prefs-bar"
+            aria-label={t(
+              'Idioma, moneda y modo de vista',
+              'Language, currency, and view mode'
+            )}
+            onClick={() => setMobilePrefsOpen((v) => !v)}
+            data-testid="mobile-preferences-toggle"
+            className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-[11px] font-bold md:hidden ${
+              isLanding
+                ? 'border-white/20 bg-white/10 text-white'
+                : 'border-[#CBD5E1] bg-[#F8FAF9] text-[#0F172A]'
+            }`}
           >
-            <button
-              type="button"
-              onClick={() => setLocale('es')}
-              aria-pressed={locale === 'es'}
-              data-testid="locale-es-btn"
-              className={`min-h-[32px] rounded-md px-2 py-1 transition ${
-                locale === 'es'
-                  ? 'bg-[#0F172A] text-white'
-                  : 'text-[#475569] hover:text-[#0F172A]'
-              }`}
-            >
-              ES
-            </button>
-            <button
-              type="button"
-              onClick={() => setLocale('en')}
-              aria-pressed={locale === 'en'}
-              data-testid="locale-en-btn"
-              className={`min-h-[32px] rounded-md px-2 py-1 transition ${
-                locale === 'en'
-                  ? 'bg-[#0F172A] text-white'
-                  : 'text-[#475569] hover:text-[#0F172A]'
-              }`}
-            >
-              EN
-            </button>
-          </div>
+            <SlidersHorizontal className="h-3.5 w-3.5 shrink-0" />
+            <span>
+              {locale.toUpperCase()} · {currency}
+            </span>
+          </button>
 
-          {/* Independent Reference Currency Selector (8 Verified Reflector Pairs) */}
-          <label className="sr-only" htmlFor="trama-currency-select">
-            {t('Moneda referencial', 'Reference currency')}
-          </label>
-          <select
-            id="trama-currency-select"
-            value={currency}
-            onChange={(e) =>
-              setCurrency(e.target.value as ReferenceCurrencyCode)
-            }
-            data-testid="currency-switcher"
-            className="min-h-[38px] max-w-[4.4rem] rounded-lg border border-[#CBD5E1] bg-[#F8FAF9] px-1.5 text-[11px] font-bold text-[#0F172A] sm:min-h-[40px] sm:max-w-[5rem] sm:px-2 sm:text-xs"
-          >
-            {VERIFIED_REFLECTOR_CURRENCIES.map((code) => (
-              <option key={code} value={code}>
-                {code}
-              </option>
-            ))}
-          </select>
-
-          <Link
-            href="/nuevo"
-            className="hidden min-h-[40px] items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-xs font-semibold text-[#0F172A] transition hover:bg-[#F8FAF9] lg:inline-flex"
-          >
-            <Plus className="h-3.5 w-3.5 text-[#047857]" />
-            {t('Nuevo acuerdo', 'New agreement')}
-          </Link>
-
+          {/* Primary Sign-In or Connected Account Trigger */}
           {!session ? (
             <button
               type="button"
               onClick={handleConnect}
               data-testid="connect-wallet-btn"
-              className="inline-flex min-h-[40px] items-center gap-1 rounded-lg bg-[#047857] px-2.5 py-1.5 text-[11px] font-semibold text-white transition hover:bg-[#065F46] sm:gap-1.5 sm:px-3 sm:text-xs"
+              className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-bold transition ${
+                isLanding
+                  ? 'bg-[#42E8B4] text-[#0B1020] hover:bg-[#6EE7B7]'
+                  : 'bg-[#047857] text-white hover:bg-[#065F46]'
+              }`}
             >
-              <Fingerprint className="h-3.5 w-3.5 shrink-0 sm:h-4 sm:w-4" />
-              <span className="hidden min-[420px]:inline">
+              <Fingerprint className="h-4 w-4 shrink-0" />
+              <span className="hidden min-[400px]:inline">
                 {isAdvancedView
                   ? t('Acceder / Passkey', 'Sign in / Passkey')
-                  : t('Entrar con dispositivo', 'Sign in')}
+                  : t('Entrar con Passkey', 'Sign in')}
               </span>
-              <span className="min-[420px]:hidden">
+              <span className="min-[400px]:hidden">
                 {t('Entrar', 'Sign in')}
               </span>
             </button>
@@ -324,22 +389,36 @@ export function TramaHeader() {
                 aria-controls="trama-account-popover"
                 onClick={() => setOpenMenu((v) => !v)}
                 data-testid="connected-account-btn"
-                className={`inline-flex min-h-[40px] items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition sm:gap-1.5 sm:px-3 sm:text-xs ${
+                className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition sm:px-3 ${
                   isGuidedSandbox
                     ? 'border-[#FDE68A] bg-[#FFFBEB] text-[#92400E] hover:bg-[#FEF3C7]'
-                    : 'border-[#CBD5E1] bg-white text-[#0F172A] hover:bg-[#F8FAF9]'
+                    : isLanding
+                      ? 'border-white/20 bg-white/10 text-white hover:bg-white/15'
+                      : 'border-[#CBD5E1] bg-white text-[#0F172A] hover:bg-[#F8FAF9]'
                 }`}
               >
                 <span
                   className={`h-2 w-2 shrink-0 rounded-full ${
-                    isGuidedSandbox ? 'bg-[#B45309]' : 'bg-[#047857]'
+                    isGuidedSandbox
+                      ? 'bg-[#B45309]'
+                      : isLanding
+                        ? 'bg-[#42E8B4]'
+                        : 'bg-[#047857]'
                   }`}
                 />
                 <span className="tabular-nums font-semibold">
                   {formattedUsdc}
                   <span className="hidden min-[360px]:inline"> USDC</span>
                 </span>
-                <ChevronDown className="h-3 w-3 shrink-0 text-[#475569] sm:h-3.5 sm:w-3.5" />
+                <ChevronDown
+                  className={`h-3.5 w-3.5 shrink-0 ${
+                    isGuidedSandbox
+                      ? 'text-[#92400E]'
+                      : isLanding
+                        ? 'text-[#CBD5E1]'
+                        : 'text-[#475569]'
+                  }`}
+                />
               </button>
 
               {openMenu && (
@@ -347,7 +426,7 @@ export function TramaHeader() {
                   id="trama-account-popover"
                   role="region"
                   aria-label={t('Panel de cuenta', 'Account panel')}
-                  className="absolute right-0 mt-2 w-[min(20.5rem,calc(100vw-1.5rem))] rounded-2xl border border-[#CBD5E1] bg-white p-4 shadow-lg"
+                  className="absolute right-0 mt-2 w-[min(20.5rem,calc(100vw-1.5rem))] rounded-2xl border border-[#CBD5E1] bg-white p-4 text-[#0F172A] shadow-xl"
                 >
                   <div className="flex items-center justify-between border-b border-[#E2E8F0] pb-3">
                     <div>
@@ -391,8 +470,8 @@ export function TramaHeader() {
                       ) : (
                         <p className="mt-0.5 text-xs font-medium text-[#475569]">
                           {t(
-                            'Sin comisiones de red ($0) · Práctica sin dinero real',
-                            'Zero network fees ($0) · Practice mode'
+                            'Sin comisiones de red ($0) · Práctica Testnet',
+                            'Zero network fees ($0) · Testnet practice'
                           )}
                         </p>
                       )}
@@ -466,8 +545,8 @@ export function TramaHeader() {
                           <ArrowLeftRight className="h-3.5 w-3.5 shrink-0" />
                           {activeGuidedDemo.activeRole === 'client'
                             ? t(
-                                'Cambiar a rol Prestador (Fotógrafo)',
-                                'Switch to Provider (Photographer) role'
+                                'Cambiar a rol Prestador',
+                                'Switch to Provider role'
                               )
                             : t(
                                 'Cambiar a rol Contratante',
@@ -496,8 +575,8 @@ export function TramaHeader() {
                       >
                         <Sparkles className="h-3.5 w-3.5" />
                         {t(
-                          'Activar recepción de USDC (práctica)',
-                          'Enable USDC reception (practice)'
+                          'Activar recepción de USDC (Testnet)',
+                          'Enable USDC reception (Testnet)'
                         )}
                       </button>
                     )}
@@ -578,6 +657,120 @@ export function TramaHeader() {
           )}
         </div>
       </div>
+
+      {/* Collapsible Mobile Preferences Drawer (`< md` only) */}
+      {mobilePrefsOpen && (
+        <div
+          id="trama-mobile-prefs-bar"
+          data-testid="mobile-preferences-drawer"
+          className={`border-t px-3 py-3 md:hidden ${
+            isLanding
+              ? 'border-white/10 bg-[#11182E] text-white'
+              : 'border-[#E2E8F0] bg-[#F8FAF9] text-[#0F172A]'
+          }`}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="inline-flex items-center rounded-lg border border-current/15 p-0.5 text-[11px] font-bold">
+              <button
+                type="button"
+                aria-pressed={viewMode === 'simple'}
+                onClick={() => setViewMode('simple')}
+                data-testid="mobile-view-mode-simple-btn"
+                className={`min-h-[34px] rounded-md px-2.5 py-1 ${
+                  viewMode === 'simple'
+                    ? isLanding
+                      ? 'bg-[#42E8B4] text-[#0B1020]'
+                      : 'bg-[#047857] text-white'
+                    : ''
+                }`}
+              >
+                Simple
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === 'advanced'}
+                onClick={() => setViewMode('advanced')}
+                data-testid="mobile-view-mode-advanced-btn"
+                className={`min-h-[34px] rounded-md px-2.5 py-1 ${
+                  viewMode === 'advanced'
+                    ? isLanding
+                      ? 'bg-[#6D4AFF] text-white'
+                      : 'bg-[#0F172A] text-white'
+                    : ''
+                }`}
+              >
+                {t('Auditoría · Web3', 'Audit · Web3')}
+              </button>
+            </div>
+
+            <div className="flex items-center gap-2">
+              <div className="inline-flex items-center rounded-lg border border-current/15 p-0.5 text-[11px] font-bold">
+                <button
+                  type="button"
+                  aria-pressed={locale === 'es'}
+                  onClick={() => setLocale('es')}
+                  data-testid="mobile-locale-es-btn"
+                  className={`min-h-[34px] rounded-md px-2.5 py-1 ${
+                    locale === 'es'
+                      ? isLanding
+                        ? 'bg-white text-[#0B1020]'
+                        : 'bg-[#0F172A] text-white'
+                      : ''
+                  }`}
+                >
+                  ES
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={locale === 'en'}
+                  onClick={() => setLocale('en')}
+                  data-testid="mobile-locale-en-btn"
+                  className={`min-h-[34px] rounded-md px-2.5 py-1 ${
+                    locale === 'en'
+                      ? isLanding
+                        ? 'bg-white text-[#0B1020]'
+                        : 'bg-[#0F172A] text-white'
+                      : ''
+                  }`}
+                >
+                  EN
+                </button>
+              </div>
+
+              <label className="sr-only" htmlFor="trama-mobile-currency-select">
+                {t('Moneda referencial', 'Reference currency')}
+              </label>
+              <select
+                id="trama-mobile-currency-select"
+                value={currency}
+                onChange={(e) =>
+                  setCurrency(e.target.value as ReferenceCurrencyCode)
+                }
+                data-testid="mobile-currency-switcher"
+                className={`min-h-[36px] rounded-lg border px-2 text-xs font-bold ${
+                  isLanding
+                    ? 'border-white/20 bg-[#0B1020] text-white'
+                    : 'border-[#CBD5E1] bg-white text-[#0F172A]'
+                }`}
+              >
+                {VERIFIED_REFLECTOR_CURRENCIES.map((code) => (
+                  <option
+                    key={code}
+                    value={code}
+                    className={
+                      isLanding
+                        ? 'bg-[#0B1020] text-white'
+                        : 'bg-white text-[#0F172A]'
+                    }
+                  >
+                    {code}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+        </div>
+      )}
 
       {errorMsg && !openMenu && (
         <div

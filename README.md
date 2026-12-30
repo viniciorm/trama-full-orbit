@@ -6,8 +6,8 @@
   </picture>
 </p>
 
-<h3 align="center">Protected payments for real-world services — agree on the work, protect the funds, verify milestones and get paid on Stellar.</h3>
-<p align="center"><strong>Built on Stellar. Designed for everyone.</strong></p>
+<h3 align="center">TRAMA — Trust in Every Milestone.</h3>
+<p align="center"><strong>Your work matters. So does your money. · Built on Stellar. Designed for everyone.</strong></p>
 
 <p align="center">
   <a href="https://trama-full-orbit.vercel.app/"><img alt="Live Demo: trama-full-orbit.vercel.app" src="https://img.shields.io/badge/Live%20Demo-trama--full--orbit.vercel.app-059669.svg"></a>
@@ -61,7 +61,7 @@ The video is an edited recording of the developer's actual desktop/mobile Testne
 > 2. **Sponsored Gas (`0 XLM` UX), Dynamic 3-Level Fee Tolerance & `Pool A/B/C` Protection:** Non-custodial `/api/relayer` firewall integrated with **OpenZeppelin Relayer Channels** + deterministic `FeeBump` failover, Protocol 30 (`CAP-0062`) dynamic rent-floor calibration, and `Pool C` *Never-Strand-Funded-Escrow* exit-gas reservations.
 > 3. **Official Trustless Work V2 1-Tx Factory, Full `G↔C` Interoperability & Arbitral Resolution:** Atomic 1-transaction escrow deployment via the official TW V2 Factory (`tw_new_multi_release_escrow`), direct Soroban RPC `CAP-0071-02` `C-address` authorizations (`C↔C`, `C↔G`, `G↔C`, `G↔G`), 1-signature `approve_and_release_milestones`, milestone disputes (`dispute_milestone`), and non-custodial arbiter resolution (`resolve_dispute`: 100% refund, 100% payout, or stroop-exact partial split).
 > 4. **Multi-Sector Product Engine, 3-Role Guided Demo & Verifiable Settlement Certificates:** Bidirectional origination (provider or client), **1-Click Guided Evaluator Demo with 3 isolated per-session roles (`Client`, `Provider`, `Arbitrator`)**, **6 Smart Brief Templates** on a single `2..5` milestone engine, full **English & Spanish (`ES/EN`)** localization, **8 live Reflector (`SEP-40`) reference currencies**, bilateral off-chain deadline extensions, `0%` TRAMA default fee reconciliation, **printable (`PDF`) & downloadable (`JSON`) Zero-PII Fulfillment & Settlement Certificates**, and decoupled **`KoyweRampAdapter` (`RampPort`)** architecture (executable fiat settlement is not active).
-> 5. **Final stabilization (`v0.3.1`–`v0.3.4`):** valid sample deliverable previews and private URL access; Base64URL handling; renewal of expired lazy-deploy authorization and existing-Passkey reconnection; lifecycle-aware UI and server restrictions. Earlier Full Orbit fixes addressed guided arbitration, fee tolerance and RPC replica lag.
+> 5. **Final stabilization (`v0.3.1`–`v0.3.4`) & `v0.3.5` User-First Polish (`feature/v0.3.5-user-first-polish`):** valid sample deliverable previews and private URL access; Base64URL handling; renewal of expired lazy-deploy authorization and existing-Passkey reconnection; lifecycle-aware UI and server restrictions; **Progressive Disclosure (`Simple Mode` default + `Audit · Web3` Mode via selector and `?view=advanced`)**; **WCAG 2.1 AA contrast & keyboard-accessible modals**; **external Passkey `C...` dispute arbiters (`D4`)**; `/api/relayer` caller-context isolation; and human-first hybrid editorial brand landing (*"TRAMA doesn't sell blockchain. It builds trust between people who work together."*).
 
 *(Resumen en español: TRAMA es una plataforma no custodial y User-First sobre Stellar para formalizar acuerdos de servicios, verificar cumplimiento presencial o digital sin exponer datos personales on-chain, liberar pagos protegidos por hitos en `USDC` firmando con Passkeys sin exigir extensiones ni `XLM`, y emitir comprobantes digitales verificables de liquidación).*
 
@@ -103,7 +103,7 @@ Independent professionals, creative crews, and cultural producers across Latin A
 2. **Independent Professionals & Technical Contractors:** Freelance software developers, designers, on-site technical specialists, and custom workshops using the same milestone engine.
 3. **Potential Future Ecosystem Integrations (Roadmap Use Case):** Headless milestone contracting and verifiable payout infrastructure for third-party cultural and ticketing platforms such as **CulturaGO** *(potential future integration case—not an active operational integration today)*.
 
-**TRAMA's Differentiation:** Shareable direct agreement links in 60 seconds (*no cold-start marketplace required*) + biometric **Passkey onboarding (`0 XLM`, Safe Lazy Deploy)** + hybrid field/digital verification (**encrypted PIN/QR + `SHA-256` with zero PII on-chain**) + non-custodial **`USDC`** settlement on official **Trustless Work Multi-Release V2** contracts + instant **PDF/JSON Digital Settlement Certificates**.
+**TRAMA's Differentiation:** Direct shareable agreement links (*no cold-start marketplace required*) + biometric **Passkey onboarding (`0 XLM`, Safe Lazy Deploy)** + progressive disclosure (**Simple Mode** by default, **`?view=advanced` Audit Mode** on demand) + hybrid field/digital verification (**encrypted PIN/QR + `SHA-256` with zero PII on-chain**) + non-custodial **`USDC`** settlement on official **Trustless Work Multi-Release V2** contracts + instant **PDF/JSON Digital Settlement Certificates**.
 
 ### 90-Day Pilot Strategy & Commercial Model *(Explicit Hypotheses Pending Validation)*
 > **Transparency Note:** In `v0.3.4-full-orbit` (and the `v0.3.5` candidate branch), TRAMA operates strictly on **Stellar Testnet** with **`0%` TRAMA platform fee** (only the official `0.3%` Trustless Work protocol fee applies). Both the pilot design and commercial take-rate below are **working hypotheses pending real-world market and legal validation**:
@@ -229,7 +229,7 @@ Full XDR `TransactionMeta` forensic audit and projections live in [`docs/evidenc
 
 To ensure rigorous transparency for evaluators, TRAMA strictly separates **four verification categories** (never conflating virtual or AI-assisted tests with independent human or physical hardware tests):
 
-1. **Automated Suites & Virtual P-256 Authenticator On-Chain E2E (`VERIFIED`):** `20+` Vitest suites (`83+` tests on the `v0.3.5` polish branch; `19` suites / `79` tests in frozen `v0.3.4-full-orbit`), zero TypeScript errors, a successful production build and zero Git hygiene findings, alongside live Stellar Testnet scripts validating `C↔C`, `C↔G`, `G↔C`, and `G↔G` agreements, external `C...` Passkey dispute arbiters (`CAAV2ODCUYUD5WUK7SU6TGQ6FSMEWYLNOQWATHTELQ5AR74GGXQ77T6D`), Safe Lazy Deploy, backup Passkeys, on-chain revocation, `Pool A/B/C` guards, and `0%` fee stroop reconciliation ([`docs/evidence/ola4a-zero-fee-reconciliation.json`](./docs/evidence/ola4a-zero-fee-reconciliation.json)).
+1. **Automated Suites & Virtual P-256 Authenticator On-Chain E2E (`VERIFIED`):** `21` Vitest suites (`87/87` tests on `v0.3.5` candidate branch; `19` suites / `79` tests in frozen `v0.3.4-full-orbit`), zero TypeScript errors, a successful production build and zero Git hygiene findings, alongside live Stellar Testnet scripts validating `C↔C`, `C↔G`, `G↔C`, and `G↔G` agreements, external `C...` Passkey dispute arbiters (`CAAV2ODCUYUD5WUK7SU6TGQ6FSMEWYLNOQWATHTELQ5AR74GGXQ77T6D` & `CBB3QH27FSLKFGP5CCSYZFP7RBJJEC2FTXF5WQEYGR36XUKTW7STINWE`), Safe Lazy Deploy, backup Passkeys, on-chain revocation, `Pool A/B/C` guards, and `0%` fee stroop reconciliation ([`docs/evidence/ola4a-zero-fee-reconciliation.json`](./docs/evidence/ola4a-zero-fee-reconciliation.json)).
 2. **AI-Agent-Assisted Public Browser Walkthroughs (`VERIFIED ON LIVE DEPLOYMENT`):** Full browser execution on `https://trama-full-orbit.vercel.app/` operated by an AI browser agent—including the Dec 28, 2026 `2.50 USDC` Event Photography walkthrough with PIN check-in, 1-sig payout, `SHA-256` delivery, Milestone 2 dispute, **3rd-role Arbitrator 50/50 split**, `0.00 USDC` final escrow balance, and `7` confirmed Testnet receipts (`CDKE2TPWO4VT5OBTBK537ZSBQQOR7KXBVEZHRC7KSTCGQMYDJ22BQVJE`).
 3. **Human Developer Validation & Product Observations (`VERIFIED INTERNALLY; EXTERNAL VALIDATION PENDING`):**
    - *Baseline `v0.2.0-testnet` signal (Danilo, Stellar ecosystem contributor):* Understood TRAMA's value proposition immediately on the landing page, but could not complete the photographer flow when mandatory Web3 wallet setup was required—motivating the Wave 2–3 User-First Passkey & Guided Demo redesign.
@@ -296,17 +296,17 @@ pnpm dev
 ```bash
 node scripts/audit-git-hygiene.mjs   # Full Git history & working-tree zero-secret audit
 pnpm typecheck                       # Strict TypeScript check (tsc --noEmit)
-pnpm test                            # Final v0.3.4 report: 19 suites · 79 tests (Vitest)
+pnpm test                            # v0.3.5 candidate: 21 suites · 87/87 tests (v0.3.4 frozen: 19 suites · 79 tests)
 pnpm build                           # Production Next.js 15 build
 ```
 
 ---
 
-## Final Release & Next Steps
+## Release Status & Next Steps
 
-[Release v0.3.4-full-orbit](https://github.com/viniciorm/trama-full-orbit/releases/tag/v0.3.4-full-orbit) is the frozen final Full Orbit build. The companion [demo video](https://youtu.be/NnNQRZPsFJM), [3-minute evaluation guide](./docs/EVALUATION-GUIDE-3-MIN.md) and [on-chain evidence dossier](./docs/evidence/README.md) allow judges to evaluate the product at different technical depths.
+[Release v0.3.4-full-orbit](https://github.com/viniciorm/trama-full-orbit/releases/tag/v0.3.4-full-orbit) is the active published baseline on `main`, while `v0.3.5` (`feature/v0.3.5-user-first-polish`) adds the progressive-disclosure **Simple / Audit (`?view=advanced`)** experience, WCAG 2.1 AA accessibility hardening, external `C...` Passkey dispute arbiters, and the human-first editorial landing while preserving full internal layout continuity with the companion [demo video](https://youtu.be/NnNQRZPsFJM), [3-minute evaluation guide](./docs/EVALUATION-GUIDE-3-MIN.md) and [on-chain evidence dossier](./docs/evidence/README.md).
 
-Future work includes independent non-Web3 user testing, a simpler user-facing view with optional advanced audit information, Koywe fiat execution once partner credentials and requirements are satisfied, and Mainnet readiness validation. These are roadmap items, not currently active features.
+Future roadmap items (not currently active features) include independent external non-Web3 user sessions, Koywe fiat execution once partner credentials and activation requirements are satisfied, and Mainnet readiness validation.
 
 ## Documentation Index
 

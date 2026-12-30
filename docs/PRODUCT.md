@@ -2,8 +2,8 @@
 
 ## 1. Posicionamiento y Principio de Diseño
 
-- **Posicionamiento:** *TRAMA — Trust in Every Milestone. · TRAMA is a user-first, non-custodial platform for service agreements, verifiable milestones and protected payments on Stellar.*
-- **Principio rector:** **Built on Stellar. Designed for everyone.** Stellar opera como infraestructura financiera verificable bajo el capó (**Modo Simple** predeterminado en lenguaje cotidiano y **Modo Avanzado `Auditoría · Web3`** opcional / `?view=advanced`), sin exigir conocimientos previos de Web3, extensiones de navegador ni compra manual de `XLM`.
+- **Posicionamiento:** *TRAMA — Trust in Every Milestone. · Tu trabajo vale. Tu dinero también. / Your work matters. So does your money.*
+- **Premisa de marca:** *TRAMA no vende blockchain. Construye confianza entre personas que trabajan juntas.* (**Built on Stellar. Designed for everyone.**) Stellar opera como infraestructura financiera verificable bajo el capó (**Modo Simple** predeterminado en lenguaje cotidiano y **Modo Avanzado `Auditoría · Web3`** opcional / `?view=advanced`), sin exigir conocimientos previos de Web3, extensiones de navegador ni compra manual de `XLM`.
 
 ---
 
@@ -14,7 +14,7 @@ En la contratación directa de servicios independientes (`USD 100 – USD 2,500`
 ### Segmentos Iniciales Priorizados
 1. **Fotografía de eventos, producción audiovisual y servicios culturales (Beachhead principal):** Fotógrafos, videógrafos, sonidistas, iluminadores, productoras independientes, festivales y espacios culturales.
 2. **Profesionales independientes y servicios técnicos:** Desarrolladores de software freelance, diseñadores, técnicos domiciliarios y talleres de fabricación a pedido.
-3. **Potencial integración futura en ecosistemas externos (Caso de uso futuro):** Consumo futuro vía API/webhooks como motor de acuerdos y pagos por hitos para plataformas culturales como **CulturaGO** *(caso potencial de integración futura; no constituye una integración operativa en `v0.3.0-full-orbit`)*.
+3. **Potencial integración futura en ecosistemas externos (Caso de uso futuro):** Consumo futuro vía API/webhooks como motor de acuerdos y pagos por hitos para plataformas culturales como **CulturaGO** *(caso potencial de integración futura; no constituye una integración operativa en `v0.3.5-full-orbit`)*.
 
 ### Hipótesis de Piloto (90 días) y Modelo Económico
 - En `v0.3.5-full-orbit` (Stellar Testnet), TRAMA aplica **`0%` de comisión propia** (únicamente opera el `0.3%` oficial del protocolo Trustless Work).

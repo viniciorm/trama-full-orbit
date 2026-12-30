@@ -122,6 +122,13 @@ describe('v0.3.5 Gate 2 — Progressive Disclosure View Modes (D2), WCAG 2.1 AA 
       { name: 'Body Ink on Canvas (#0F172A on #F8FAF9)', fg: '#0F172A', bg: '#F8FAF9' },
       { name: 'Secondary Slate on Canvas (#475569 on #F8FAF9)', fg: '#475569', bg: '#F8FAF9' },
       { name: 'Secondary Slate on Soft Slate (#475569 on #F1F5F9)', fg: '#475569', bg: '#F1F5F9' },
+      { name: 'D7 Provider Violet CTA (#FFFFFF on #5835EB)', fg: '#FFFFFF', bg: '#5835EB' },
+      { name: 'D7 Brand Violet CTA (#FFFFFF on #6D4AFF)', fg: '#FFFFFF', bg: '#6D4AFF' },
+      { name: 'D7 Obsidian Header Mint CTA (#0B1020 on #42E8B4)', fg: '#0B1020', bg: '#42E8B4' },
+      { name: 'D7 Obsidian Ink on Warm Ivory (#0B1020 on #FAF8F4)', fg: '#0B1020', bg: '#FAF8F4' },
+      { name: 'D7 Editorial Body Slate on Warm Ivory (#3F4756 on #FAF8F4)', fg: '#3F4756', bg: '#FAF8F4' },
+      { name: 'D7 Powered-by-Stellar Copy (#CBD5E1 on #0B1020)', fg: '#CBD5E1', bg: '#0B1020' },
+      { name: 'D7 Powered-by-Stellar Mint Accent (#42E8B4 on #0B1020)', fg: '#42E8B4', bg: '#0B1020' },
     ];
 
     for (const pair of verifiedPairs) {
