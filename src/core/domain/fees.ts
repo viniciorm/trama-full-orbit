@@ -140,8 +140,7 @@ export function bpsToApiV2IntegerPercent(bps: number): number {
 /**
  * Resolves the configurable TRAMA platform fee from environment variables.
  * Supports `TRAMA_PLATFORM_FEE_PERCENT` (preferred, integer 0..99) or legacy
- * `TRAMA_PLATFORM_FEE_BPS` (multiple of 100), defaulting to 1% (100 bps) as a
- * documented test value.
+ * `TRAMA_PLATFORM_FEE_BPS` (multiple of 100), defaulting to 0% (0 bps) in Full Orbit.
  */
 export function resolveConfiguredTramaPlatformFee(
   env: Record<string, string | undefined> = process.env
@@ -256,6 +255,8 @@ export interface DisputeResolutionBreakdown {
   totalProtocolFeeStroops: bigint;
   totalPlatformFeeUsdc: string;
   totalPlatformFeeStroops: bigint;
+  totalCombinedFeeUsdc: string;
+  totalCombinedFeeStroops: bigint;
   canonicalDistributions: Array<{
     recipientAddress: string;
     amountUsdc: string;
@@ -362,6 +363,7 @@ export function calculateDisputeResolutionBreakdown(params: {
 
   const totalTwFee = clientTwFee + providerTwFee;
   const totalPlatFee = clientPlatFee + providerPlatFee;
+  const totalCombinedFee = totalTwFee + totalPlatFee;
 
   const canonicalDistributions: Array<{
     recipientAddress: string;
@@ -399,6 +401,104 @@ export function calculateDisputeResolutionBreakdown(params: {
     totalProtocolFeeStroops: totalTwFee,
     totalPlatformFeeUsdc: formatExactStroopsToUsdc(totalPlatFee),
     totalPlatformFeeStroops: totalPlatFee,
+    totalCombinedFeeUsdc: formatExactStroopsToUsdc(totalCombinedFee),
+    totalCombinedFeeStroops: totalCombinedFee,
     canonicalDistributions,
   };
+}
+
+/**
+ * Frozen baseline showcase agreements preserved unaltered from Build Your Bridge — Stellar Chile
+ * (`v0.2.0-testnet`, created <= 2026-12-20 UTC with `platformFeeBps = 100`).
+ */
+export const STELLAR_CHILE_HISTORICAL_BASELINE_CUTOFF_ISO =
+  '2026-12-21T00:00:00.000Z';
+
+export const STELLAR_CHILE_HISTORICAL_BASELINE_SLUGS: ReadonlySet<string> =
+  new Set([
+    'festival-fauna-otono-8762e0',
+    'ciclo-acustico-matucana-61f458',
+    'gala-anual-teatro-municipal-6bfe60',
+    'encuentro-escenico-gam-a1f8de',
+    'feria-diseno-barrio-italia-1a0314',
+  ]);
+
+export type AgreementFeeRegime =
+  | 'full_orbit_zero_trama_fee'
+  | 'historical_stellar_chile_v020_baseline'
+  | 'configurable_test_parameter';
+
+export function isHistoricalStellarChileBaselineAgreement(input: {
+  slug?: string | null;
+  isDemo?: boolean | null;
+  createdAt?: string | null;
+}): boolean {
+  const cleanSlug = input.slug?.trim() || '';
+  if (cleanSlug && STELLAR_CHILE_HISTORICAL_BASELINE_SLUGS.has(cleanSlug)) {
+    return true;
+  }
+  if (!input.isDemo || !input.createdAt) {
+    return false;
+  }
+  const createdMs = Date.parse(input.createdAt);
+  return (
+    Number.isFinite(createdMs) &&
+    createdMs < Date.parse(STELLAR_CHILE_HISTORICAL_BASELINE_CUTOFF_ISO)
+  );
+}
+
+export function resolveAgreementFeeRegime(input: {
+  platformFeeBps?: number | null;
+  slug?: string | null;
+  isDemo?: boolean | null;
+  createdAt?: string | null;
+}): AgreementFeeRegime {
+  const bps = input.platformFeeBps ?? 0;
+  if (bps <= 0) {
+    return 'full_orbit_zero_trama_fee';
+  }
+  if (isHistoricalStellarChileBaselineAgreement(input)) {
+    return 'historical_stellar_chile_v020_baseline';
+  }
+  return 'configurable_test_parameter';
+}
+
+export function formatFeePolicyParenthetical(params: {
+  platformFeeBps?: number | null;
+  regime: AgreementFeeRegime;
+  locale: 'es' | 'en';
+}): string {
+  const bps = params.platformFeeBps ?? 0;
+  if (params.regime === 'full_orbit_zero_trama_fee' || bps <= 0) {
+    return params.locale === 'en'
+      ? 'Trustless Work protocol 0.3% · TRAMA fee 0%'
+      : 'Protocolo Trustless Work 0.3% · Comisión TRAMA 0%';
+  }
+  const pctLabel = `${Number((bps / 100).toFixed(2))}%`;
+  if (params.regime === 'historical_stellar_chile_v020_baseline') {
+    return params.locale === 'en'
+      ? `Trustless Work protocol 0.3% + ${pctLabel} historical Stellar Chile parameter (v0.2.0-testnet)`
+      : `Protocolo Trustless Work 0.3% + ${pctLabel} parámetro histórico Stellar Chile (v0.2.0-testnet)`;
+  }
+  return params.locale === 'en'
+    ? `Trustless Work protocol 0.3% + ${pctLabel} configurable TRAMA test parameter`
+    : `Protocolo Trustless Work 0.3% + ${pctLabel} parámetro configurable de prueba TRAMA`;
+}
+
+/**
+ * Safely sums two non-negative USDC string amounts (including `"0"` or `"0.00"`)
+ * at exact 7-decimal stroop precision without throwing when either term is zero.
+ */
+export function sumNonNegativeUsdcAmounts(
+  firstUsdc?: string | null,
+  secondUsdc?: string | null
+): string {
+  const parseOrZero = (raw?: string | null): bigint => {
+    const trimmed = raw?.trim() || '';
+    if (!trimmed || Number(trimmed) <= 0) return 0n;
+    return parseUsdcToStroops(trimmed);
+  };
+  return formatExactStroopsToUsdc(
+    parseOrZero(firstUsdc) + parseOrZero(secondUsdc)
+  );
 }

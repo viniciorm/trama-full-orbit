@@ -121,6 +121,9 @@ describe('Verifiable Digital Fulfillment & Settlement Certificate (Zero PII + Pa
     expect(cert.financialSummary.protocolAndPlatformFeesDeductedUsdc).toBe(
       '0.0075'
     );
+    expect(cert.financialSummary.feePolicyRegime).toBe(
+      'full_orbit_zero_trama_fee'
+    );
     expect(cert.agreement.trustlessWorkViewerUrl).toBe(
       'https://viewer.trustlesswork.com/testnet/v2/CDKE2TPWO4VT5OBTBK537ZSBQQOR7KXBVEZHRC7KSTCGQMYDJ22BQVJE'
     );

@@ -41,6 +41,10 @@ import {
 } from '@/core/domain/deliverable-url';
 import {
   calculateDisputeResolutionBreakdown,
+  formatFeePolicyParenthetical,
+  isHistoricalStellarChileBaselineAgreement,
+  resolveAgreementFeeRegime,
+  sumNonNegativeUsdcAmounts,
   type DisputeResolutionBreakdown,
 } from '@/core/domain/fees';
 import {
@@ -276,6 +280,7 @@ interface PreSignSummary {
     providerNetUsdc: string;
     totalProtocolFeeUsdc: string;
     totalPlatformFeeUsdc: string;
+    totalCombinedFeeUsdc: string;
     offChainReasonPreview: string | null;
   } | null;
 }
@@ -1222,6 +1227,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
             providerNetUsdc: string;
             totalProtocolFeeUsdc?: string;
             totalPlatformFeeUsdc?: string;
+            totalCombinedFeeUsdc?: string;
             resolutionReasonOffChain?: string | null;
           };
           const cg = Number(pr.clientGrossUsdc || '0');
@@ -1249,6 +1255,12 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
             providerNetUsdc: pr.providerNetUsdc,
             totalProtocolFeeUsdc: pr.totalProtocolFeeUsdc || '0.00',
             totalPlatformFeeUsdc: pr.totalPlatformFeeUsdc || '0.00',
+            totalCombinedFeeUsdc:
+              pr.totalCombinedFeeUsdc ||
+              sumNonNegativeUsdcAmounts(
+                pr.totalProtocolFeeUsdc,
+                pr.totalPlatformFeeUsdc
+              ),
             offChainReasonPreview: pr.resolutionReasonOffChain ?? null,
           };
         }
@@ -1551,13 +1563,27 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
   });
   const isHistoricalStellarChileBaseline = Boolean(
     isReadOnlyDemo &&
-      (new Date(agreement.createdAt).getTime() <
-        Date.parse('2026-12-21T00:00:00Z') ||
-        (data.feePolicy?.platformFeeBps ?? 0) === 100)
+      isHistoricalStellarChileBaselineAgreement({
+        slug: agreement.slug,
+        isDemo: agreement.isDemo,
+        createdAt: agreement.createdAt,
+      })
   );
+  const activePlatformFeeBps =
+    agreement.platformFeeBps ?? data.feePolicy?.platformFeeBps ?? 0;
+  const activeFeeRegime = resolveAgreementFeeRegime({
+    platformFeeBps: activePlatformFeeBps,
+    slug: agreement.slug,
+    isDemo: agreement.isDemo,
+    createdAt: agreement.createdAt,
+  });
   const verifiableCertificate = settlementSummary.canIssueCertificate
     ? buildVerifiableSettlementCertificate({
-        agreement,
+        agreement: {
+          ...agreement,
+          slug: agreement.slug,
+          isDemo: agreement.isDemo,
+        },
         milestones,
         evidences,
         transactions,
@@ -1826,12 +1852,13 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                 }{' '}
                 USDC
               </strong>{' '}
-              (Trustless Work 0.3%
-              {verifiableCertificate.financialSummary.platformFeeBps > 0
-                ? ` + ${
-                    verifiableCertificate.financialSummary.platformFeeBps / 100
-                  }% baseline param`
-                : ' · TRAMA 0%'}
+              (
+              {formatFeePolicyParenthetical({
+                platformFeeBps:
+                  verifiableCertificate.financialSummary.platformFeeBps,
+                regime: verifiableCertificate.financialSummary.feePolicyRegime,
+                locale,
+              })}
               ).
             </p>
 
@@ -2079,11 +2106,17 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
               {preSign.netReceiverUsdc && (
                 <div className="flex justify-between gap-3">
                   <dt className="text-[#64748B]">
-                    {(data?.feePolicy?.platformFeeBps ?? 0) > 0
-                      ? t(
-                          `Neto al prestador (tras 0.3% TW + ${data?.feePolicy?.platformFeePercentLabel} prueba)`,
-                          `Net to provider (after 0.3% TW + ${data?.feePolicy?.platformFeePercentLabel} test param)`
-                        )
+                    {activePlatformFeeBps > 0
+                      ? activeFeeRegime ===
+                        'historical_stellar_chile_v020_baseline'
+                        ? t(
+                            `Neto al prestador (tras 0.3% TW + ${data?.feePolicy?.platformFeePercentLabel} histórico v0.2.0)`,
+                            `Net to provider (after 0.3% TW + ${data?.feePolicy?.platformFeePercentLabel} historical v0.2.0)`
+                          )
+                        : t(
+                            `Neto al prestador (tras 0.3% TW + ${data?.feePolicy?.platformFeePercentLabel} parámetro prueba)`,
+                            `Net to provider (after 0.3% TW + ${data?.feePolicy?.platformFeePercentLabel} test param)`
+                          )
                       : t(
                           'Neto al prestador (tras 0.3% TW · 0% TRAMA)',
                           'Net to provider (after 0.3% TW · 0% TRAMA)'
@@ -2126,13 +2159,19 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                   </div>
                   <div className="flex justify-between gap-2 text-[#64748B]">
                     <span>
-                      {t(
-                        'Comisiones (0.3% Trustless Work · 0% TRAMA):',
-                        'Applicable fees (0.3% Trustless Work · 0% TRAMA):'
-                      )}
+                      {activePlatformFeeBps > 0
+                        ? t(
+                            `Comisiones aplicables (0.3% Trustless Work + ${data?.feePolicy?.platformFeePercentLabel || `${activePlatformFeeBps / 100}%`} parámetro):`,
+                            `Applicable fees (0.3% Trustless Work + ${data?.feePolicy?.platformFeePercentLabel || `${activePlatformFeeBps / 100}%`} param):`
+                          )
+                        : t(
+                            'Comisiones (0.3% Trustless Work · 0% TRAMA):',
+                            'Applicable fees (0.3% Trustless Work · 0% TRAMA):'
+                          )}
                     </span>
                     <span className="tabular-nums">
-                      {preSign.disputeResolutionDetails.totalProtocolFeeUsdc} USDC
+                      {preSign.disputeResolutionDetails.totalCombinedFeeUsdc}{' '}
+                      USDC
                     </span>
                   </div>
                   {preSign.disputeResolutionDetails.offChainReasonPreview && (
@@ -5336,13 +5375,18 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                                   </div>
                                   <div>
                                     <span className="text-[#475569]">
-                                      {t(
-                                        'Comisión 0.3% TW · 0% TRAMA:',
-                                        '0.3% TW fee · 0% TRAMA:'
-                                      )}
+                                      {activePlatformFeeBps > 0
+                                        ? t(
+                                            `Comisiones 0.3% TW + ${data?.feePolicy?.platformFeePercentLabel || `${activePlatformFeeBps / 100}%`} parámetro:`,
+                                            `0.3% TW + ${data?.feePolicy?.platformFeePercentLabel || `${activePlatformFeeBps / 100}%`} param fees:`
+                                          )
+                                        : t(
+                                            'Comisión 0.3% TW · 0% TRAMA:',
+                                            '0.3% TW fee · 0% TRAMA:'
+                                          )}
                                     </span>
                                     <p className="tabular-nums font-semibold text-[#475569]">
-                                      {liveBreakdown.totalProtocolFeeUsdc} USDC
+                                      {liveBreakdown.totalCombinedFeeUsdc} USDC
                                     </p>
                                   </div>
                                 </div>
@@ -5579,14 +5623,30 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                       <strong>{data.feePolicy.protocolFeePercentLabel}</strong> (
                       {data.feePolicy.protocolFeeTotalUsdc} USDC) ·{' '}
                       {data.feePolicy.platformFeeBps > 0 ? (
-                        <>
-                          {t(
-                            'Parámetro configurable prueba:',
-                            'Configurable test parameter:'
-                          )}{' '}
-                          <strong>{data.feePolicy.platformFeePercentLabel}</strong>{' '}
-                          ({data.feePolicy.platformFeeTotalUsdc} USDC).
-                        </>
+                        activeFeeRegime ===
+                        'historical_stellar_chile_v020_baseline' ? (
+                          <>
+                            {t(
+                              'Parámetro histórico Stellar Chile (v0.2.0-testnet):',
+                              'Historical Stellar Chile parameter (v0.2.0-testnet):'
+                            )}{' '}
+                            <strong>
+                              {data.feePolicy.platformFeePercentLabel}
+                            </strong>{' '}
+                            ({data.feePolicy.platformFeeTotalUsdc} USDC).
+                          </>
+                        ) : (
+                          <>
+                            {t(
+                              'Parámetro configurable de prueba TRAMA:',
+                              'Configurable TRAMA test parameter:'
+                            )}{' '}
+                            <strong>
+                              {data.feePolicy.platformFeePercentLabel}
+                            </strong>{' '}
+                            ({data.feePolicy.platformFeeTotalUsdc} USDC).
+                          </>
+                        )
                       ) : (
                         <>
                           {t('Comisión TRAMA:', 'TRAMA fee:')}{' '}
@@ -5594,6 +5654,15 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                         </>
                       )}
                     </dd>
+                    {activeFeeRegime ===
+                      'historical_stellar_chile_v020_baseline' && (
+                      <dd className="mt-1 text-[10px] leading-relaxed text-[#475569]">
+                        {t(
+                          'Registro histórico preservado sin alteración: las nuevas operaciones en Full Orbit aplican 0% de comisión TRAMA.',
+                          'Historical record preserved unaltered: new Full Orbit operations apply a 0% TRAMA fee.'
+                        )}
+                      </dd>
+                    )}
                     <dd className="tabular-nums mt-1 text-[11px] font-semibold text-[#047857]">
                       {t(
                         'Neto total estimado prestador:',

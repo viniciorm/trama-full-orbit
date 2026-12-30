@@ -196,11 +196,13 @@ export function HomeLandingClient({
   recentAgreements,
   activeCustodyDemo,
   completedDemo,
+  configuredPlatformFeePercent = 0,
 }: {
   initialFxSnapshot: MultiCurrencyFxSnapshot | null;
   recentAgreements: PublicShowcaseAgreementItem[];
   activeCustodyDemo: PublicShowcaseAgreementItem | null;
   completedDemo: PublicShowcaseAgreementItem | null;
+  configuredPlatformFeePercent?: number;
 }) {
   const router = useRouter();
   const { locale, currency, isAdvancedView, setViewMode, fxSnapshot, t } =
@@ -406,10 +408,15 @@ export function HomeLandingClient({
               </span>
               <span className="inline-flex items-center gap-1.5">
                 <CheckCircle2 className="h-3.5 w-3.5 shrink-0 text-[#047857]" />
-                {t(
-                  'Costo de red patrocinado ($0) · 0.3% protocolo · 0% TRAMA',
-                  'Sponsored network cost ($0) · 0.3% protocol · 0% TRAMA'
-                )}
+                {configuredPlatformFeePercent > 0
+                  ? t(
+                      `Costo de red patrocinado ($0) · 0.3% protocolo · ${configuredPlatformFeePercent}% parámetro prueba`,
+                      `Sponsored network cost ($0) · 0.3% protocol · ${configuredPlatformFeePercent}% test param`
+                    )
+                  : t(
+                      'Costo de red patrocinado ($0) · 0.3% protocolo · 0% TRAMA',
+                      'Sponsored network cost ($0) · 0.3% protocol · 0% TRAMA'
+                    )}
               </span>
               {formattedOneUsdcRate && (
                 <span
@@ -430,7 +437,7 @@ export function HomeLandingClient({
               'Illustrative bilateral Client and Provider pact board'
             )}
             data-testid="hero-bilateral-pact-card"
-            className="min-w-0 rounded-3xl border border-[#E4DFD5] bg-white p-5 shadow-[0_20px_48px_-20px_rgba(11,16,32,0.12)] sm:p-6 lg:col-span-5"
+            className="min-w-0 rounded-3xl border border-[#E4DFD5] bg-white p-4 shadow-[0_20px_48px_-20px_rgba(11,16,32,0.12)] sm:p-6 lg:col-span-5"
           >
             {/* Honest Illustrative Label vs Real Testnet Cases Link */}
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -484,50 +491,55 @@ export function HomeLandingClient({
             </div>
 
             {/* Bilateral Connection: Contratante (Violet) <-> Prestador (Emerald) */}
-            <div className="mt-4 flex items-center justify-between gap-1.5 rounded-2xl border border-[#ECE8DF] bg-[#FAF8F4] p-2.5 sm:gap-2 sm:p-3">
+            <div
+              data-testid="hero-bilateral-roles-bar"
+              className="mt-4 grid grid-cols-[1fr_auto_1fr] items-center gap-1.5 rounded-2xl border border-[#ECE8DF] bg-[#FAF8F4] p-2 sm:gap-2 sm:p-3"
+            >
               <button
                 type="button"
+                data-testid="bilateral-role-client-btn"
                 aria-pressed={perspective === 'client'}
                 onClick={() =>
                   setPerspective((p) => (p === 'client' ? 'both' : 'client'))
                 }
-                className={`flex items-center gap-1.5 rounded-xl px-2 py-1.5 text-left transition sm:gap-2 sm:px-2.5 ${
+                className={`inline-flex min-h-[38px] w-full items-center justify-start gap-1.5 rounded-xl px-2.5 py-1.5 text-left transition sm:gap-2 sm:px-3 ${
                   perspective === 'client'
                     ? 'bg-[#5835EB] text-white shadow-2xs'
                     : 'bg-[#EDE9FE] text-[#4C1D95] hover:bg-[#DDD6FE]'
                 }`}
               >
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/90 text-[11px] font-extrabold text-[#5835EB] sm:h-7 sm:w-7 sm:text-xs">
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/90 text-[10px] font-extrabold text-[#5835EB] sm:h-7 sm:w-7 sm:text-xs">
                   C
                 </span>
-                <span className="whitespace-nowrap text-[11px] font-bold sm:text-xs">
+                <span className="whitespace-nowrap text-xs font-bold">
                   {t('Contratante', 'Client')}
                 </span>
               </button>
 
               <span
                 aria-hidden="true"
-                className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full border border-[#E4DFD5] bg-white text-[#0B1020] sm:h-8 sm:w-8"
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full border border-[#E4DFD5] bg-white text-[#0B1020] sm:h-8 sm:w-8"
               >
                 <Link2 className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
               </span>
 
               <button
                 type="button"
+                data-testid="bilateral-role-provider-btn"
                 aria-pressed={perspective === 'provider'}
                 onClick={() =>
                   setPerspective((p) => (p === 'provider' ? 'both' : 'provider'))
                 }
-                className={`flex items-center gap-1.5 rounded-xl px-2 py-1.5 text-left transition sm:gap-2 sm:px-2.5 ${
+                className={`inline-flex min-h-[38px] w-full items-center justify-end gap-1.5 rounded-xl px-2.5 py-1.5 text-right transition sm:gap-2 sm:px-3 ${
                   perspective === 'provider'
                     ? 'bg-[#047857] text-white shadow-2xs'
                     : 'bg-[#ECFDF5] text-[#065F46] hover:bg-[#D1FAE5]'
                 }`}
               >
-                <span className="whitespace-nowrap text-[11px] font-bold sm:text-xs">
+                <span className="whitespace-nowrap text-xs font-bold">
                   {t('Prestador', 'Provider')}
                 </span>
-                <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-white/90 text-[11px] font-extrabold text-[#047857] sm:h-7 sm:w-7 sm:text-xs">
+                <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-white/90 text-[10px] font-extrabold text-[#047857] sm:h-7 sm:w-7 sm:text-xs">
                   P
                 </span>
               </button>
@@ -974,10 +986,15 @@ export function HomeLandingClient({
               )}
             </h3>
             <p className="tabular-nums mt-1.5 text-xs leading-relaxed text-[#3F4756]">
-              {t(
-                '1) Costo de red Soroban: patrocinado por TRAMA ($0 para cuentas Passkey). 2) Comisión oficial del protocolo Trustless Work al liberar: 0.3%. 3) Comisión propia de TRAMA en este entorno Testnet: 0%.',
-                '1) Soroban network gas: sponsored by TRAMA ($0 for Passkey accounts). 2) Official Trustless Work protocol fee on release: 0.3%. 3) TRAMA platform fee in this Testnet release: 0%.'
-              )}
+              {configuredPlatformFeePercent > 0
+                ? t(
+                    `1) Costo de red Soroban: patrocinado por TRAMA ($0 para cuentas Passkey). 2) Comisión oficial del protocolo Trustless Work al liberar: 0.3%. 3) Parámetro configurable de prueba TRAMA en este entorno: ${configuredPlatformFeePercent}%.`,
+                    `1) Soroban network gas: sponsored by TRAMA ($0 for Passkey accounts). 2) Official Trustless Work protocol fee on release: 0.3%. 3) Configurable TRAMA test parameter in this environment: ${configuredPlatformFeePercent}%.`
+                  )
+                : t(
+                    '1) Costo de red Soroban: patrocinado por TRAMA ($0 para cuentas Passkey). 2) Comisión oficial del protocolo Trustless Work al liberar: 0.3%. 3) Comisión propia de TRAMA en nuevas operaciones Full Orbit: 0% (los registros históricos de solo lectura de Stellar Chile v0.2.0-testnet conservan su parámetro original de prueba del 1%).',
+                    '1) Soroban network gas: sponsored by TRAMA ($0 for Passkey accounts). 2) Official Trustless Work protocol fee on release: 0.3%. 3) TRAMA platform fee on new Full Orbit operations: 0% (read-only historical Stellar Chile v0.2.0-testnet records preserve their original 1% test parameter).'
+                  )}
             </p>
           </div>
 
@@ -1428,18 +1445,18 @@ export function HomeLandingClient({
             <div className="max-w-2xl">
               <span className="inline-flex items-center gap-2 rounded-full border border-[#42E8B4]/30 bg-[#42E8B4]/10 px-3 py-1 text-[11px] font-extrabold uppercase tracking-wider text-[#42E8B4]">
                 <Sparkles className="h-3.5 w-3.5 shrink-0" />
-                Powered by Stellar · Stellar Testnet
+                Built on Stellar. Designed for everyone. · Stellar Testnet
               </span>
               <h2 className="font-heading mt-3 text-2xl font-extrabold leading-tight text-white sm:text-3xl">
                 {t(
-                  'TRAMA no vende blockchain. Construye confianza entre personas que trabajan juntas.',
-                  "TRAMA doesn't sell blockchain. It builds trust between people who work together."
+                  'Construimos confianza entre quienes trabajan juntos.',
+                  'Building trust between people who work together.'
                 )}
               </h2>
               <p className="mt-2 text-sm leading-relaxed text-[#CBD5E1]">
                 {t(
-                  'La infraestructura de Stellar opera bajo el capó para hacer simples los pagos protegidos y, al mismo tiempo, completamente auditables para quien desee profundizar.',
-                  'Stellar operates quietly under the hood to keep milestone protection effortless for everyday users—and deeply verifiable whenever evaluators choose to inspect.'
+                  'La tecnología de Stellar permite proteger pagos, verificar evidencias y gestionar acuerdos de manera transparente, sin complicar la experiencia de las personas.',
+                  'Stellar technology enables protected payments, verifiable evidence and transparent agreements without complicating the user experience.'
                 )}
               </p>
             </div>

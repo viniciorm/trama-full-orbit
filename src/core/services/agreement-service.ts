@@ -2689,6 +2689,7 @@ export class AgreementService {
       providerNetUsdc: breakdown.providerNetUsdc,
       totalProtocolFeeUsdc: breakdown.totalProtocolFeeUsdc,
       totalPlatformFeeUsdc: breakdown.totalPlatformFeeUsdc,
+      totalCombinedFeeUsdc: breakdown.totalCombinedFeeUsdc,
       resolutionReasonOffChain: cleanResolutionNote,
     };
     const resolutionBindingHash = `res:${crypto

@@ -1,4 +1,5 @@
 import { reflectorFxAdapter } from '@/adapters/fx/reflector-sep40-adapter';
+import { resolveConfiguredTramaPlatformFee } from '@/core/domain/fees';
 import { agreementService } from '@/core/services/agreement-service';
 import { HomeLandingClient } from '@/components/home-landing-client';
 
@@ -27,12 +28,15 @@ export default async function HomePage() {
     ) ??
     null;
 
+  const configuredFee = resolveConfiguredTramaPlatformFee();
+
   return (
     <HomeLandingClient
       initialFxSnapshot={fxSnapshot}
       recentAgreements={recentAgreements}
       activeCustodyDemo={activeCustodyDemo}
       completedDemo={completedDemo}
+      configuredPlatformFeePercent={configuredFee.percent}
     />
   );
 }

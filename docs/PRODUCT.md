@@ -3,7 +3,7 @@
 ## 1. Posicionamiento y Principio de Diseño
 
 - **Posicionamiento:** *TRAMA — Trust in Every Milestone. · Tu trabajo vale. Tu dinero también. / Your work matters. So does your money.*
-- **Premisa de marca:** *TRAMA no vende blockchain. Construye confianza entre personas que trabajan juntas.* (**Built on Stellar. Designed for everyone.**) Stellar opera como infraestructura financiera verificable bajo el capó (**Modo Simple** predeterminado en lenguaje cotidiano y **Modo Avanzado `Auditoría · Web3`** opcional / `?view=advanced`), sin exigir conocimientos previos de Web3, extensiones de navegador ni compra manual de `XLM`.
+- **Comunicación de marca:** *Construimos confianza entre quienes trabajan juntos. / Building trust between people who work together.* (**Built on Stellar. Designed for everyone.**) La tecnología de Stellar permite proteger pagos, verificar evidencias y gestionar acuerdos de manera transparente, sin complicar la experiencia de las personas (**Modo Simple** predeterminado en lenguaje cotidiano y **Modo Avanzado `Auditoría · Web3`** opcional / `?view=advanced`).
 
 ---
 

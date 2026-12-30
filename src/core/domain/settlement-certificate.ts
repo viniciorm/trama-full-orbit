@@ -1,4 +1,8 @@
 import { formatExactStroopsToUsdc, parseUsdcToStroops } from './state-machine';
+import {
+  resolveAgreementFeeRegime,
+  type AgreementFeeRegime,
+} from './fees';
 
 export type SettlementCertificateKind =
   | 'PARTIAL_SETTLEMENT'
@@ -8,6 +12,8 @@ export type SettlementCertificateKind =
 
 export interface CertificateAgreementInput {
   engagementId: string;
+  slug?: string | null;
+  isDemo?: boolean | null;
   category?: string;
   status: string;
   totalAmountUsdc: string;
@@ -139,6 +145,7 @@ export interface VerifiableSettlementCertificate {
     protocolAndPlatformFeesDeductedUsdc: string;
     protocolFeeBps: number;
     platformFeeBps: number;
+    feePolicyRegime: AgreementFeeRegime;
     networkGasSponsoredByTrama: boolean;
   };
   milestones: Array<{
@@ -512,6 +519,12 @@ export function buildVerifiableSettlementCertificate(params: {
       protocolAndPlatformFeesDeductedUsdc: summary.totalFeesDeductedUsdc,
       protocolFeeBps: PROTOCOL_FEE_BPS,
       platformFeeBps: agreement.platformFeeBps ?? 0,
+      feePolicyRegime: resolveAgreementFeeRegime({
+        platformFeeBps: agreement.platformFeeBps ?? 0,
+        slug: agreement.slug,
+        isDemo: agreement.isDemo,
+        createdAt: agreement.createdAt,
+      }),
       networkGasSponsoredByTrama: params.transactions.some(
         (tx) => tx.feeSponsored
       ),
