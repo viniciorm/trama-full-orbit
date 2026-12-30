@@ -230,6 +230,7 @@ export async function validateRelayerFuncAndAuthFirewall(params: {
   derivedDeployContractId: string | null;
   matchedAgreementId: string | null;
   usdcTransferAmountStroops: bigint | null;
+  usdcTransferDestinationAddress: string | null;
   functionName: string | null;
   authorizedSmartAccounts: string[];
 }> {
@@ -352,6 +353,7 @@ export async function validateRelayerFuncAndAuthFirewall(params: {
       derivedDeployContractId,
       matchedAgreementId: null,
       usdcTransferAmountStroops: null,
+      usdcTransferDestinationAddress: null,
       functionName: 'create_contract_v2',
       authorizedSmartAccounts: [derivedDeployContractId],
     };
@@ -423,8 +425,9 @@ export async function validateRelayerFuncAndAuthFirewall(params: {
   const rpc = new StellarSdk.rpc.Server(RPC_URL);
   let matchedAgreementId: string | null = null;
   let usdcTransferAmountStroops: bigint | null = null;
+  let usdcTransferDestinationAddress: string | null = null;
 
-  // Allowlist check 1: User-initiated USDC SAC transfer (only from the authenticated signer itself, amount > 0)
+  // Allowlist check 1: User-initiated USDC SAC transfer (only from the authenticated signer itself, amount >= 0.01 USDC, valid external recipient)
   if (targetContractId === USDC_SAC) {
     if (functionName !== 'transfer') {
       throw new DomainRuleError(
@@ -438,13 +441,40 @@ export async function validateRelayerFuncAndAuthFirewall(params: {
       callArgs.length >= 3
         ? StellarSdk.Address.fromScVal(callArgs[0]).toString()
         : '';
-    if (!authorizedSmartAccounts.includes(fromAddr)) {
+    const toAddr =
+      callArgs.length >= 3
+        ? StellarSdk.Address.fromScVal(callArgs[1]).toString()
+        : '';
+    if (
+      !fromAddr ||
+      authorizedSmartAccounts.length !== 1 ||
+      authorizedSmartAccounts[0] !== fromAddr
+    ) {
       throw new DomainRuleError(
         'RELAYER_SAC_FROM_MISMATCH',
-        'El remitente de USDC debe coincidir exactamente con la Smart Account firmante.',
+        'El remitente de USDC debe coincidir exactamente con la única Smart Account firmante.',
         403
       );
     }
+    if (
+      !toAddr ||
+      (!isValidClassicStellarAddress(toAddr) &&
+        !isSmartAccountContractAddress(toAddr))
+    ) {
+      throw new DomainRuleError(
+        'INVALID_DESTINATION_ADDRESS',
+        'La dirección Stellar destino de la transferencia USDC no es válida.',
+        400
+      );
+    }
+    if (toAddr === fromAddr) {
+      throw new DomainRuleError(
+        'SELF_TRANSFER_REDUNDANT',
+        'Transferencia USDC hacia la misma cuenta remitente bloqueada por política anti-abuso.',
+        400
+      );
+    }
+    usdcTransferDestinationAddress = toAddr;
     try {
       usdcTransferAmountStroops = BigInt(
         StellarSdk.scValToNative(callArgs[2]).toString()
@@ -465,6 +495,41 @@ export async function validateRelayerFuncAndAuthFirewall(params: {
         'El retiro patrocinado de USDC requiere un monto mínimo de 0.01 USDC para evitar abuso de gas.',
         403
       );
+    }
+
+    // Verify signed auth entry rootInvocation binds the exact same contract, function, recipient & amount when args are present
+    const authRootFn = authEntries[0]?.rootInvocation?.function;
+    if (authRootFn?.type === 'sorobanAuthorizedFunctionTypeContractFn') {
+      const authFn = authRootFn.contractFn;
+      const authContract = StellarSdk.Address.fromScAddress(
+        authFn.contractAddress
+      ).toString();
+      const authFnName = authFn.functionName.toString();
+      if (authContract !== USDC_SAC || authFnName !== 'transfer') {
+        throw new DomainRuleError(
+          'RELAYER_SAC_AUTH_INVOCATION_MISMATCH',
+          'La entrada de autorización firmada no coincide con la transferencia USDC SAC solicitada.',
+          403
+        );
+      }
+      if (authFn.args.length >= 3) {
+        const authFrom = StellarSdk.Address.fromScVal(authFn.args[0]).toString();
+        const authTo = StellarSdk.Address.fromScVal(authFn.args[1]).toString();
+        const authAmt = BigInt(
+          StellarSdk.scValToNative(authFn.args[2]).toString()
+        );
+        if (
+          authFrom !== fromAddr ||
+          authTo !== toAddr ||
+          authAmt !== usdcTransferAmountStroops
+        ) {
+          throw new DomainRuleError(
+            'RELAYER_SAC_AUTH_INVOCATION_MISMATCH',
+            'El destinatario o monto en la firma Passkey no coincide exactamente con la operación transmitida.',
+            403
+          );
+        }
+      }
     }
   } else if (ALLOWED_SMART_ACCOUNT_SELF_ADMIN_FUNCTIONS.has(functionName)) {
     // Allowlist check 2: Self-administration of the user's own OZ v0.8.0 Smart Account
@@ -566,6 +631,7 @@ export async function validateRelayerFuncAndAuthFirewall(params: {
     derivedDeployContractId: null,
     matchedAgreementId,
     usdcTransferAmountStroops,
+    usdcTransferDestinationAddress,
     functionName,
     authorizedSmartAccounts,
   };
@@ -1024,29 +1090,6 @@ export class OpenZeppelinRelayerService {
       }
     }
 
-    // Enforce Pool A / Pool B anti-abuse & quota guards BEFORE execution
-    if (
-      validated.economicKind === 'smart_account_deploy' ||
-      validated.economicKind === 'self_admin'
-    ) {
-      await enforcePoolAOnboardingGuard({
-        operationKind: validated.economicKind,
-        actorAddress: actor,
-        clientIp: params.clientIp,
-        hasVerifiedAgreementContext: params.hasVerifiedAgreementContext,
-        regime,
-      });
-    } else if (
-      validated.economicKind === 'usdc_egress_transfer' &&
-      validated.usdcTransferAmountStroops !== null
-    ) {
-      await consumeEgressVoucherForUsdcTransfer({
-        contractId: actor,
-        amountStroops: validated.usdcTransferAmountStroops,
-        regime,
-      });
-    }
-
     const payloadDigest = crypto
       .createHash('sha256')
       .update(
@@ -1065,6 +1108,65 @@ export class OpenZeppelinRelayerService {
     }
 
     const executionPromise = (async () => {
+      // Authoritative re-verification of Pool A / Pool B anti-abuse, WASM provenance,
+      // destination readiness & atomic voucher consumption on signed submit (preflight is advisory only!)
+      if (
+        validated.economicKind === 'smart_account_deploy' ||
+        validated.economicKind === 'self_admin'
+      ) {
+        await enforcePoolAOnboardingGuard({
+          operationKind: validated.economicKind,
+          actorAddress: actor,
+          clientIp: params.clientIp,
+          hasVerifiedAgreementContext: params.hasVerifiedAgreementContext,
+          regime,
+        });
+      } else if (
+        validated.economicKind === 'usdc_egress_transfer' &&
+        validated.usdcTransferAmountStroops !== null
+      ) {
+        const liveSender = await readLiveSmartAccountWebAuthnSignersWithState(
+          actor
+        );
+        if (
+          !liveSender.isDeployedOnChain ||
+          liveSender.wasmHashHex !== OZ_SMART_ACCOUNT_WASM_V080
+        ) {
+          throw new DomainRuleError(
+            'RELAYER_SELF_ADMIN_UNVERIFIED_WASM',
+            'La cuenta remitente no corresponde a una Smart Account OpenZeppelin v0.8.0 verificada.',
+            403
+          );
+        }
+        if (
+          validated.usdcTransferDestinationAddress &&
+          isValidClassicStellarAddress(validated.usdcTransferDestinationAddress)
+        ) {
+          const destReadiness = await inspectTestnetAccount(
+            validated.usdcTransferDestinationAddress
+          );
+          if (!destReadiness.existsOnNetwork) {
+            throw new DomainRuleError(
+              'DESTINATION_ACCOUNT_NOT_FOUND',
+              'La cuenta clásica G... destino aún no existe en Stellar Testnet.',
+              422
+            );
+          }
+          if (!destReadiness.hasUsdcTrustline) {
+            throw new DomainRuleError(
+              'DESTINATION_USDC_TRUSTLINE_MISSING',
+              'La cuenta clásica G... destino no tiene habilitada la línea de confianza (trustline) para recibir USDC en Stellar Testnet.',
+              422
+            );
+          }
+        }
+        await consumeEgressVoucherForUsdcTransfer({
+          contractId: actor,
+          amountStroops: validated.usdcTransferAmountStroops,
+          regime,
+        });
+      }
+
       const ozKey = params.ozApiKeyOverride || resolveOzRelayerApiKey();
       let failoverTriggered = false;
       let receipt: RelayerSubmissionReceipt | null = null;

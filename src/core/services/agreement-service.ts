@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import * as StellarSdk from '@stellar/stellar-sdk';
-import { and, asc, desc, eq, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { db, isDatabaseConfigured } from '@/db';
 import {
@@ -3150,9 +3150,28 @@ export class AgreementService {
     }
 
     let shouldMarkReservationSettled = false;
+    let wasNewlyPersistedReceipt = false;
     const smartAccountsToGrantVouchers = new Set<string>();
 
     await db.transaction(async (tx) => {
+      // Idempotency check scoped to `(agreementId, operationType, txHash)` so identical operation replays
+      // never double-grant vouchers while allowing distinct operations in mock unit tests.
+      const [alreadyPersistedSameOpTx] = await tx
+        .select({ id: escrowTransactions.id })
+        .from(escrowTransactions)
+        .where(
+          and(
+            eq(escrowTransactions.agreementId, agreement.id),
+            eq(escrowTransactions.operationType, params.operationType),
+            eq(escrowTransactions.txHash, receipt.txHash)
+          )
+        )
+        .limit(1);
+      if (alreadyPersistedSameOpTx) {
+        wasNewlyPersistedReceipt = false;
+        return;
+      }
+
       let txAmountUsdc: string | null = null;
 
       if (
@@ -3170,15 +3189,21 @@ export class AgreementService {
 
       if (params.operationType === 'fund_escrow') {
         txAmountUsdc = agreement.totalAmountUsdc;
-        await tx
+        const updatedFundRows = await tx
           .update(agreements)
           .set({ status: 'funded_active', updatedAt: new Date() })
-          .where(eq(agreements.id, agreement.id));
+          .where(
+            and(
+              eq(agreements.id, agreement.id),
+              eq(agreements.status, 'accepted_awaiting_funding')
+            )
+          )
+          .returning({ id: agreements.id });
 
-        // P0.3: Grant bounded egress vouchers (2, capped at 6) to a genuine Smart Account
-        // Client once on-chain escrow funding is verified (SEC-02 observedStroops >= requiredStroops),
-        // enabling withdrawal of leftover USDC while still blocking unfunded Sybil/faucet accounts.
+        // P0.3: Grant bounded egress vouchers (2, capped at 6) strictly once on the atomic
+        // `accepted_awaiting_funding -> funded_active` transition after SEC-02 on-chain funding check.
         if (
+          updatedFundRows.length > 0 &&
           !agreement.isSandbox &&
           isSmartAccountContractAddress(agreement.clientAddress)
         ) {
@@ -3254,13 +3279,14 @@ export class AgreementService {
           (m) => m.index === params.milestoneIndex
         );
         const now = new Date();
+        let newlyReleasedMilestone = false;
         if (targetM) {
           txAmountUsdc = targetM.amountUsdc;
           const feeBreakdown = calculateEscrowFeeBreakdown(
             targetM.amountUsdc,
             agreement.platformFeeBps
           );
-          await tx
+          const updatedMilestoneRows = await tx
             .update(milestones)
             .set({
               status: 'released',
@@ -3268,10 +3294,18 @@ export class AgreementService {
               releasedAt: now,
               releasedNetAmountUsdc: feeBreakdown.netReceiverUsdc,
             })
-            .where(eq(milestones.id, targetM.id));
+            .where(
+              and(
+                eq(milestones.id, targetM.id),
+                ne(milestones.status, 'released')
+              )
+            )
+            .returning({ id: milestones.id });
+          newlyReleasedMilestone = updatedMilestoneRows.length > 0;
         }
 
         if (
+          newlyReleasedMilestone &&
           agreement.providerAddress &&
           isSmartAccountContractAddress(agreement.providerAddress)
         ) {
@@ -3442,7 +3476,7 @@ export class AgreementService {
           .where(eq(sponsorshipReservations.agreementId, agreement.id));
       }
 
-      await tx
+      const insertedReceipts = await tx
         .insert(escrowTransactions)
         .values({
           agreementId: agreement.id,
@@ -3474,11 +3508,19 @@ export class AgreementService {
               null,
           }),
         })
-        .onConflictDoNothing();
+        .onConflictDoNothing()
+        .returning({ id: escrowTransactions.id });
+
+      wasNewlyPersistedReceipt = insertedReceipts.length > 0;
     });
 
     // Record FeeBump classic G... sponsorship in economic ledger (`{func, auth}` txs are already recorded inside ozRelayerService)
-    if (receipt.feeSponsored && !params.funcXdr && receipt.feeChargedStroops) {
+    if (
+      wasNewlyPersistedReceipt &&
+      receipt.feeSponsored &&
+      !params.funcXdr &&
+      receipt.feeChargedStroops
+    ) {
       await recordSponsoredOperationMetric({
         txHash: receipt.txHash,
         operationKind: params.operationType,
@@ -3499,8 +3541,10 @@ export class AgreementService {
       }).catch(() => {});
     }
 
-    for (const cAddr of smartAccountsToGrantVouchers) {
-      await grantEgressVouchersOnSettlement(cAddr, 2).catch(() => {});
+    if (wasNewlyPersistedReceipt) {
+      for (const cAddr of smartAccountsToGrantVouchers) {
+        await grantEgressVouchersOnSettlement(cAddr, 2).catch(() => {});
+      }
     }
 
     const participantViewToken = createParticipantViewToken({

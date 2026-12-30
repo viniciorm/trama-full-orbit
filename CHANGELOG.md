@@ -6,7 +6,31 @@ All notable technical, UX, security, and verification milestones of **TRAMA Full
 
 ---
 
-## [`v0.3.5-full-orbit`](https://github.com/viniciorm/trama-full-orbit/releases/tag/v0.3.5-full-orbit) — 2026-12-30
+## `v0.3.6-full-orbit` — 2026-12-30 *(Authorization Friction Reduction & Gasless Withdrawal Hardening)*
+
+### Highlights (`P0.2` & Scoped `P0.3` — Zero Schema Migrations, Zero Contract Changes)
+- **Non-Financial Evidence Step Streamlining (`P0.2`):**
+  - Removed redundant `0 USDC` Pre-Sign confirmation modals on `milestone_checkin` and `milestone_evidence` (`requiresExplicitPreSignModal`), cutting Pre-Sign modals across a full 2-milestone arbitrated Guided Demo cycle by **`-33%` (measured in live browser: `6 → 4` modals, `23 → 21` clicks)** while preserving **100% of Trustless Work V2 cryptographic signatures** (`service_provider.require_auth()`) and displaying explicit inline 1-step authorization disclosures.
+  - Added the exact affected `USDC` milestone amount (+ Reflector reference currency equivalent) and escrow-freeze notice to the `milestone_dispute` Pre-Sign modal.
+- **Mandatory Withdrawal Pre-Sign Financial Summary & Sponsorship Preflight (`P0.2` + `P0.3`):**
+  - Added a 2-step gasless `USDC` withdrawal flow in the Account Security panel:
+    1. **Advisory Pre-Signature Eligibility Check (`GET /api/relayer?action=preflight_usdc_egress`):** Verifies voucher quota, `Pool B` circuit breaker, live `OZ_SMART_ACCOUNT_WASM_V080` & non-revoked `credentialId`, `USDC` balance, and classic `G...` recipient existence + `USDC` trustline **before** prompting WebAuthn (`0` wasted biometric prompts on ineligible transfers).
+    2. **Mandatory Financial Summary (`withdraw-presign-summary`):** Displays **network** (`Stellar Testnet · Test USDC`), **exact decimal amount** (+ Reflector equivalent), **full recipient address** (`G...` or `C...`), **fees** (`0%` transfer · `$0 / 0 XLM` covered by TRAMA), **`MEMO` notice** on `G...` accounts, and **irreversibility warning**, passing an immutable exact decimal string snapshot to `kit.transfer` (zero float rounding or summary-to-signature drift).
+  - **Authoritative Submit Re-Validation:** `POST /api/relayer` (`sponsorAndSubmitFuncAuth` + `validateRelayerFuncAndAuthFirewall`) independently re-enforces XDR sender/recipient/amount binding (`RELAYER_SAC_AUTH_INVOCATION_MISMATCH`), `to !== from` self-transfer rejection, live `OZ_SMART_ACCOUNT_WASM_V080` provenance, classic `G...` recipient trustline readiness, in-flight payload deduplication, and atomic PostgreSQL voucher consumption (`<= 6` cap, zero overdraft under concurrency).
+- **Client Leftover `USDC` Withdrawal Unblocked & Idempotent Voucher Grant (`P0.3`):**
+  - Grants `2` bounded egress vouchers (`LEAST(remaining + 2, 6)`) to a non-sandbox Smart Account Client (`C...`) strictly once per newly persisted `fund_escrow` `tx_hash` after `SEC-02` verifies on-chain escrow funding, keeping unfunded faucet/Sybil accounts at `0` vouchers (`HTTP 403 USDC_EGRESS_VOUCHER_REQUIRED`).
+  - *Historical Scope Note (Zero Retroactive SQL Migration):* Agreements funded prior to `v0.3.6` that concluded without dispute/cancellation receive client vouchers upon funding any new agreement in `v0.3.6+`.
+- **Accessible 1-Click Copy Account Address & Safe Single-Prompt Passkey Reconnection (`P0.3`):**
+  - Added 1-click Copy Address buttons in both `TramaHeader` and the Account Security modal (`Simple` & `Audit · Web3` modes, `ES`/`EN`, Desktop & Mobile).
+  - Eliminated double WebAuthn prompts on deployed/empty-storage browsers (`kit.connectWallet({ fresh: true })` requiring strictly `1` fresh WebAuthn assertion and `0` post-JIT hydration prompts) while preserving **100%** of `SmartAccountKit`'s `assertAcceptedCode`, `verifyWalletBirth`, `signerMatchesCredential`, live `readContextRule` revocation, and `verifyFreshAssertion` checks.
+- **Quality & Verifiable Stellar Testnet Artifacts (`v0.3.6`):**
+  - **`22/22` Vitest suites passed (`95/95` deterministic offline-safe tests)** · `0` TypeScript errors · `0` Git hygiene findings.
+  - **Programmatic Virtual WebAuthn Live Stellar Testnet E2E** *(explicitly distinguished from physical hardware authenticator tests)*: [`CDKWUUAY47R5KPCACM7XBFSD4OZAN4VVK4B7P7RWZDKCGNKNFXUIFJYH`](https://viewer.trustlesswork.com/testnet/v2/CDKWUUAY47R5KPCACM7XBFSD4OZAN4VVK4B7P7RWZDKCGNKNFXUIFJYH) — Client leftover `0.50 USDC` gasless withdrawal ([TX `6ddc56fd...`](https://stellar.expert/explorer/testnet/tx/6ddc56fd2aea84670569ced0cd1c7a4c9818f27ea4132bc33b050cd95e26f7b2), `0.0013003 XLM` net sponsored fee), Provider payout `0.25 USDC` gasless withdrawal ([TX `b1b28d7d...`](https://stellar.expert/explorer/testnet/tx/b1b28d7da0b2441c6db7fe7027b752a5fe5d9ef596432570ef530310e03f5693)), and 1-prompt empty-storage second-device reconnection against live Soroban Testnet RPC ([`docs/evidence/v036-auth-ux-testnet-withdrawals-and-reconnect.json`](./docs/evidence/v036-auth-ux-testnet-withdrawals-and-reconnect.json)).
+  - **Measured Browser 3-Role Guided Demo (`0%` TRAMA Fee, `21` clicks, `4` Pre-Sign modals, `7` receipts):** [`CBZU6ODPHUIK5KBSUJGAJ6NRECY6BPQA3KF7ZVYV6OQM3Q2D2N6KTK64`](https://viewer.trustlesswork.com/testnet/v2/CBZU6ODPHUIK5KBSUJGAJ6NRECY6BPQA3KF7ZVYV6OQM3Q2D2N6KTK64) ([Resolve TX `a90cfb91...`](https://stellar.expert/explorer/testnet/tx/a90cfb91685c770bbd59f7329214748f9812814c497fdd8843ad91fb7e362e61)).
+
+---
+
+## [`v0.3.5-full-orbit`](https://github.com/viniciorm/trama-full-orbit/releases/tag/v0.3.5-full-orbit) — 2026-12-30 *(Preserved Rollback Release)*
 
 ### Highlights (User-First Polish, Progressive Disclosure, Accessibility & Security Hardening)
 - **Progressive Disclosure (`D2`):** Added two user-selectable view modes across internal workspaces (`/nuevo`, `/acuerdos/[slug]`) and the header:

@@ -1,4 +1,4 @@
-# TRAMA — Dossier de Evidencias Verificables en Stellar Testnet (`v0.3.5-full-orbit`)
+# TRAMA — Dossier de Evidencias Verificables en Stellar Testnet (`v0.3.6` / `v0.3.5-full-orbit`)
 
 Este directorio consolida las evidencias técnicas on-chain, auditorías forenses de costos Soroban, matrices de interoperabilidad `G↔C`, cierres de seguridad y recibos verificables de **TRAMA Full Orbit (`v0.3.5-full-orbit`, conservando `v0.3.4-full-orbit` como punto de rollback)**, manteniendo una **separación estricta e inalterada** respecto del archivo histórico de la entrega **Baseline Stellar Chile (`v0.2.0-testnet`)**.
 
@@ -66,14 +66,17 @@ Todas las evidencias de esta sección fueron generadas exclusivamente sobre la i
    - Recorrido completo en navegador de 3 roles + resolución arbitral `50/50` con **`0%` comisión TRAMA** (`2.50 USDC` → `1.74475 USDC` prestador + `0.74775 USDC` contratante + `0.0075 USDC` protocolo TW `0.3%` → `0.00 USDC` saldo final, `7` recibos): [`CD6VV4SHOCYDSK57DOHUWOOFFN5W72VOARWP6O2I4MK5EHCFM27B42YG`](https://viewer.trustlesswork.com/testnet/v2/CD6VV4SHOCYDSK57DOHUWOOFFN5W72VOARWP6O2I4MK5EHCFM27B42YG) (TX resolución [`3c33682baf39cd6b0f0a3908d9299aff31c91c089c957cad5e6eb664c8128074`](https://stellar.expert/explorer/testnet/tx/3c33682baf39cd6b0f0a3908d9299aff31c91c089c957cad5e6eb664c8128074)).
 9. **Regresión Pública de Ciclo de Vida `v0.3.4-full-orbit` (`BUG-FO-006`):**
    - Contrato TW V2 verificado en exploradores públicos: [`CCJM2IZT2GR4LPDAGLO4G7DJKU5FQVQTWKLT6XVDUKPAADISOSJ7XRQL`](https://viewer.trustlesswork.com/testnet/v2/CCJM2IZT2GR4LPDAGLO4G7DJKU5FQVQTWKLT6XVDUKPAADISOSJ7XRQL) · [Stellar Expert](https://stellar.expert/explorer/testnet/contract/CCJM2IZT2GR4LPDAGLO4G7DJKU5FQVQTWKLT6XVDUKPAADISOSJ7XRQL).
+10. **[`v036-auth-ux-testnet-withdrawals-and-reconnect.json`](./v036-auth-ux-testnet-withdrawals-and-reconnect.json) — Reducción de Fricción en Autorizaciones, Retiros Patrocinados sin XLM (Contratante y Prestador), Preflight y Reconexión Passkey sin Storage Local (`v0.3.6`, 30-Dic-2026):**
+   - *Clasificación transparente:* E2E programático sobre Stellar Testnet con autenticador virtual `secp256r1` (no presentado como prueba con autenticador físico del sistema operativo).
+   - Contrato TW V2 (`0%` comisión TRAMA): [`CDKWUUAY47R5KPCACM7XBFSD4OZAN4VVK4B7P7RWZDKCGNKNFXUIFJYH`](https://viewer.trustlesswork.com/testnet/v2/CDKWUUAY47R5KPCACM7XBFSD4OZAN4VVK4B7P7RWZDKCGNKNFXUIFJYH) · Retiro sobrante Contratante (`0.50 USDC`, `0.0013003 XLM` netos): [`6ddc56fd2aea84670569ced0cd1c7a4c9818f27ea4132bc33b050cd95e26f7b2`](https://stellar.expert/explorer/testnet/tx/6ddc56fd2aea84670569ced0cd1c7a4c9818f27ea4132bc33b050cd95e26f7b2) · Retiro pago Prestador (`0.25 USDC`): [`b1b28d7da0b2441c6db7fe7027b752a5fe5d9ef596432570ef530310e03f5693`](https://stellar.expert/explorer/testnet/tx/b1b28d7da0b2441c6db7fe7027b752a5fe5d9ef596432570ef530310e03f5693) · Demo Guiada medida en navegador (`21` clics, `4` modales, `7` recibos): [`CBZU6ODPHUIK5KBSUJGAJ6NRECY6BPQA3KF7ZVYV6OQM3Q2D2N6KTK64`](https://viewer.trustlesswork.com/testnet/v2/CBZU6ODPHUIK5KBSUJGAJ6NRECY6BPQA3KF7ZVYV6OQM3Q2D2N6KTK64).
 
-### A.3 Estado Actual de la Suite de Calidad (`v0.3.5-full-orbit`)
+### A.3 Estado Actual de la Suite de Calidad (`v0.3.6`)
 
 | Verificación | Comando | Resultado verificado |
 | :--- | :--- | :--- |
 | Auditoría de higiene Git y cero secretos | `node scripts/audit-git-hygiene.mjs` | **`0` hallazgos** en todo el árbol y el historial Git completo |
 | Chequeo estricto de tipos TypeScript | `pnpm typecheck` | **`0` errores** (`tsc --noEmit`) |
-| Suite unitaria e integración PostgreSQL | `pnpm test` | **`21` suites aprobadas · `90/90` tests en verde (`100%` determinísticos / offline-safe)** |
+| Suite unitaria e integración PostgreSQL | `pnpm test` | **`22` suites aprobadas · `95/95` tests en verde (`100%` determinísticos / offline-safe)** |
 | Compilación productiva Next.js 15 | `pnpm build` | **Compilación exitosa** |
 
 ---

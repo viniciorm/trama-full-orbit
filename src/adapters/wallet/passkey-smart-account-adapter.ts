@@ -14,7 +14,11 @@ import {
   decodeBase64UrlToUint8Array,
   encodeBase64Url,
 } from '@/core/domain/base64url';
-import { DomainRuleError } from '@/core/domain/state-machine';
+import {
+  DomainRuleError,
+  formatExactStroopsToUsdc,
+  parseUsdcToStroops,
+} from '@/core/domain/state-machine';
 import {
   WalletModalCancelledError,
   type PortableSecondaryAssociationBundle,
@@ -1493,20 +1497,22 @@ export class PasskeySmartAccountAdapter implements WalletAuthPort {
 
   async transferUsdcGasless(
     destinationAddress: string,
-    amountUsdc: number
+    amountUsdc: number | string
   ): Promise<string> {
     const currentSession = await this.getRestoredSession();
     if (!currentSession) {
       throw new Error('Conecta primero tu cuenta Passkey activa.');
     }
     const cleanDest = destinationAddress.trim();
+    const exactStroops = parseUsdcToStroops(amountUsdc);
+    const exactAmountUsdc = formatExactStroopsToUsdc(exactStroops);
 
     // P0.3 Defense-in-depth: pre-verify sponsorship eligibility, voucher quota, balance,
     // destination trustline, and live credential status BEFORE triggering any WebAuthn prompt!
     const preflightUrl = `/api/relayer?action=preflight_usdc_egress&contractId=${encodeURIComponent(
       currentSession.address
     )}&destination=${encodeURIComponent(cleanDest)}&amountUsdc=${encodeURIComponent(
-      String(amountUsdc)
+      exactAmountUsdc
     )}${
       currentSession.credentialId
         ? `&credentialId=${encodeURIComponent(currentSession.credentialId)}`
@@ -1517,6 +1523,8 @@ export class PasskeySmartAccountAdapter implements WalletAuthPort {
       eligible?: boolean;
       code?: string;
       message?: string;
+      destinationAddress?: string;
+      amountUsdc?: string;
     };
     if (!preflightRes.ok || !preflightBody.eligible) {
       throw new DomainRuleError(
@@ -1527,10 +1535,35 @@ export class PasskeySmartAccountAdapter implements WalletAuthPort {
       );
     }
 
+    // Strict binding invariant: verified preflight recipient & exact stroops MUST match the summary authorized by user
+    if (
+      (preflightBody.destinationAddress &&
+        preflightBody.destinationAddress !== cleanDest) ||
+      (preflightBody.amountUsdc &&
+        parseUsdcToStroops(preflightBody.amountUsdc) !== exactStroops)
+    ) {
+      throw new DomainRuleError(
+        'WITHDRAWAL_SUMMARY_MISMATCH',
+        'El monto o destinatario verificado no coincide exactamente con el resumen financiero mostrado.',
+        409
+      );
+    }
+
     const { kit } = await this.ensureKitConnectedForAddress(
       currentSession.address
     );
-    const res = await kit.transfer(USDC_SAC, cleanDest, amountUsdc);
+    const exactTransferNumber = Number(exactAmountUsdc);
+    if (
+      !Number.isFinite(exactTransferNumber) ||
+      parseUsdcToStroops(String(exactTransferNumber)) !== exactStroops
+    ) {
+      throw new DomainRuleError(
+        'WITHDRAWAL_SUMMARY_MISMATCH',
+        'No se pudo representar con precisión exacta de stroops el monto autorizado.',
+        400
+      );
+    }
+    const res = await kit.transfer(USDC_SAC, cleanDest, exactTransferNumber);
     if (!res.success || !res.hash) {
       throw new Error(
         txResultErrorMessage(

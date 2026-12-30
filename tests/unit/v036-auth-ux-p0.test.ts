@@ -12,13 +12,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as economicsGuard from '@/adapters/stellar/soroban-economics-guard';
 import * as smartAccountRegistry from '@/adapters/stellar/smart-account-registry';
 import * as testnetAccountHelper from '@/adapters/stellar/testnet-account-helper';
-import { ozRelayerService } from '@/adapters/stellar/oz-relayer-service';
+import {
+  ozRelayerService,
+  validateRelayerFuncAndAuthFirewall,
+} from '@/adapters/stellar/oz-relayer-service';
 import { PasskeySmartAccountAdapter } from '@/adapters/wallet/passkey-smart-account-adapter';
 import { encodeBase64Url } from '@/core/domain/base64url';
 import {
   DomainRuleError,
   requiresExplicitPreSignModal,
 } from '@/core/domain/state-machine';
+import type { EscrowPort } from '@/core/ports/escrow-port';
+import { AgreementService } from '@/core/services/agreement-service';
 import { db } from '@/db';
 import { sponsorshipLedger } from '@/db/schema';
 import { translateRecoverableError } from '@/lib/i18n';
@@ -1122,5 +1127,606 @@ describe('TRAMA v0.3.6 — Scoped Authorization Friction Reduction (P0.2 & Parti
     );
     expect(esTrust.title).toContain('cuenta destino');
     expect(enTrust.title).toContain('Recipient Stellar account');
+  });
+
+  it('[v0.3.6 Release Gate Controls] guarantees idempotent voucher grants per txHash, atomic PostgreSQL concurrency without overdraft, authoritative submit re-validation when preflight is bypassed, and exact decimal summary-to-transfer binding', async () => {
+    const USDC_SAC_ADDR =
+      'CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA';
+
+    // --- Control 1: Strict Idempotency of Voucher Grant on Duplicate / Replayed `fund_escrow` txHash ---
+    const idempotentClientC = StellarSdk.StrKey.encodeContract(
+      crypto.randomBytes(32)
+    );
+    const idempotentProviderG = StellarSdk.Keypair.random().publicKey();
+    const fakeEscrowId = StellarSdk.StrKey.encodeContract(
+      crypto.randomBytes(32)
+    );
+    const fixedFundTxHash = `idemp_fund_tx_${Date.now()}_${crypto
+      .randomBytes(4)
+      .toString('hex')}`;
+
+    const mockEscrowPort: EscrowPort = {
+      isOfficialSdkConfigured: () => false,
+      async ensureEscrowDeployed() {
+        return {
+          contractId: fakeEscrowId,
+          adminAddress: StellarSdk.Keypair.random().publicKey(),
+          resolverAddress: StellarSdk.Keypair.random().publicKey(),
+          protocolFeeAddress: StellarSdk.Keypair.random().publicKey(),
+          deployTxHash: `deploy_${fixedFundTxHash}`,
+          deployLedger: 6_524_500,
+          routeUsed: 'soroban-rpc-direct',
+        };
+      },
+      async prepareFundEscrow(p) {
+        return {
+          contractId: p.contractId,
+          invocationTargetContractId: p.contractId,
+          unsignedXdr: 'UNSIGNED_FUND',
+          funcXdr: 'FUNC_FUND',
+          authEntriesXdr: ['AUTH_FUND'],
+          signingMode: 'soroban_auth_entry',
+          operationType: 'fund_escrow',
+          expectedSigner: p.signerAddress,
+          routeUsed: 'soroban-rpc-direct',
+        };
+      },
+      async prepareUpdateMilestoneStatus() {
+        throw new Error('unused');
+      },
+      async prepareApproveMilestone() {
+        throw new Error('unused');
+      },
+      async prepareApproveAndReleaseMilestone() {
+        throw new Error('unused');
+      },
+      async prepareReleaseMilestone() {
+        throw new Error('unused');
+      },
+      async prepareDisputeMilestone() {
+        throw new Error('unused');
+      },
+      async prepareResolveDispute() {
+        throw new Error('unused');
+      },
+      async submitSignedTransaction() {
+        return {
+          contractId: fakeEscrowId,
+          txHash: fixedFundTxHash,
+          ledger: 6_524_501,
+          routeUsed: 'soroban-rpc-direct',
+          feeSponsored: true,
+          onChainBalanceUsdc: '1.0000000',
+        };
+      },
+      async getOnChainEscrowState() {
+        return {
+          contractId: fakeEscrowId,
+          engagementId: 'ENG-IDEMP',
+          balanceUsdc: '1.0000000',
+          viewerUrl: `https://viewer.trustlesswork.com/testnet/v2/${fakeEscrowId}`,
+          milestones: [
+            {
+              index: 0,
+              amountUsdc: '0.40',
+              status: 'pending',
+              evidence: '',
+              released: false,
+              disputed: false,
+              receiver: idempotentProviderG,
+              approvalCount: 0,
+              approvalsTarget: 1,
+            },
+            {
+              index: 1,
+              amountUsdc: '0.60',
+              status: 'pending',
+              evidence: '',
+              released: false,
+              disputed: false,
+              receiver: idempotentProviderG,
+              approvalCount: 0,
+              approvalsTarget: 1,
+            },
+          ],
+        };
+      },
+    };
+
+    vi.spyOn(
+      smartAccountRegistry,
+      'ensureSmartAccountDeployedOnChain'
+    ).mockResolvedValue({
+      alreadyDeployed: true,
+      txHash: null,
+      ledger: null,
+    });
+    vi.spyOn(
+      testnetAccountHelper,
+      'inspectTestnetAccount'
+    ).mockImplementation(async (addr: string) => ({
+      address: addr,
+      accountType: addr.startsWith('C') ? 'smart_c' : 'classic_g',
+      existsOnNetwork: true,
+      xlmBalance: '10.0000000',
+      hasUsdcTrustline: true,
+      usdcBalance: '5.0000000',
+    }));
+
+    const service = new AgreementService(mockEscrowPort, {
+      enforceLiveNetworkPrechecks: false,
+    });
+    const created = await service.createAgreement({
+      title: 'Idempotent Voucher Funding Check',
+      eventName: 'Sesión Idempotencia v0.3.6',
+      eventDate: '2027-03-01',
+      eventLocation: 'Santiago',
+      serviceScope: 'Prueba de idempotencia estricta de vouchers por txHash.',
+      clientLabel: 'Cliente C',
+      providerLabel: 'Prestador G',
+      initiatorRole: 'client',
+      initiatorAddress: idempotentClientC,
+      milestones: [
+        {
+          title: 'Hito 1',
+          description: 'Inicio',
+          amountUsdc: '0.40',
+          verificationType: 'checkin_pin_qr',
+        },
+        {
+          title: 'Hito 2',
+          description: 'Entrega',
+          amountUsdc: '0.60',
+          verificationType: 'deliverable_evidence',
+        },
+      ],
+    });
+    await service.acceptAgreement(
+      created.agreement.slug,
+      idempotentProviderG
+    );
+    const prep = await service.prepareFundingTransaction(
+      created.agreement.slug,
+      idempotentClientC
+    );
+
+    // Execute THREE concurrent racing `confirmAndPersistSignedOperation` calls with the exact same `fixedFundTxHash`
+    // while `agreement.status === 'accepted_awaiting_funding'`, PLUS a sequential post-funded replay!
+    await Promise.all([
+      service.confirmAndPersistSignedOperation({
+        slug: created.agreement.slug,
+        actorAddress: idempotentClientC,
+        signedXdr: 'SIGNED_FUND_XDR',
+        operationType: 'fund_escrow',
+        prepareToken: prep.prepareToken,
+        predictedContractId: prep.contractId,
+        invocationTargetContractId: prep.invocationTargetContractId,
+      }),
+      service.confirmAndPersistSignedOperation({
+        slug: created.agreement.slug,
+        actorAddress: idempotentClientC,
+        signedXdr: 'SIGNED_FUND_XDR',
+        operationType: 'fund_escrow',
+        prepareToken: prep.prepareToken,
+        predictedContractId: prep.contractId,
+        invocationTargetContractId: prep.invocationTargetContractId,
+      }),
+      service.confirmAndPersistSignedOperation({
+        slug: created.agreement.slug,
+        actorAddress: idempotentClientC,
+        signedXdr: 'SIGNED_FUND_XDR',
+        operationType: 'fund_escrow',
+        prepareToken: prep.prepareToken,
+        predictedContractId: prep.contractId,
+        invocationTargetContractId: prep.invocationTargetContractId,
+      }),
+    ]);
+
+    await expect(
+      service.confirmAndPersistSignedOperation({
+        slug: created.agreement.slug,
+        actorAddress: idempotentClientC,
+        signedXdr: 'SIGNED_FUND_XDR',
+        operationType: 'fund_escrow',
+        prepareToken: prep.prepareToken,
+        predictedContractId: prep.contractId,
+        invocationTargetContractId: prep.invocationTargetContractId,
+      })
+    ).rejects.toMatchObject({
+      code: 'ESCROW_ALREADY_FUNDED',
+      httpStatus: 409,
+    });
+
+    const quotaAfterReplays = await economicsGuard.getEgressVoucherQuota(
+      idempotentClientC
+    );
+    expect(quotaAfterReplays.remainingTransfers).toBe(2);
+    expect(quotaAfterReplays.totalGranted).toBe(2);
+
+    // --- Control 2: PostgreSQL Concurrency — Max Cap (`<= 6`) & Atomic Consumption Without Overdraft ---
+    const concurrentCapAddr = StellarSdk.StrKey.encodeContract(
+      crypto.randomBytes(32)
+    );
+    await Promise.all(
+      Array.from({ length: 6 }, () =>
+        economicsGuard.grantEgressVouchersOnSettlement(concurrentCapAddr, 2)
+      )
+    );
+    const cappedQuota =
+      await economicsGuard.getEgressVoucherQuota(concurrentCapAddr);
+    expect(cappedQuota.remainingTransfers).toBe(6);
+
+    const concurrentSpendAddr = StellarSdk.StrKey.encodeContract(
+      crypto.randomBytes(32)
+    );
+    await economicsGuard.grantEgressVouchersOnSettlement(
+      concurrentSpendAddr,
+      2
+    );
+
+    const lowRentRegime: economicsGuard.LiveSorobanCostRegime = {
+      network: 'testnet',
+      fetchedAtMs: Date.now(),
+      writeRentRatePer1KbStroops: 1_000n,
+      sorobanInclusionP90Stroops: 100n,
+      recommendedInclusionBaseFeeStroops: 1_000n,
+      avgLiveSorobanStateBytes: 1_000_000_000n,
+      sorobanStateTargetSizeBytes: 7_000_000_000n,
+      isStateAboveTarget: false,
+    };
+
+    const spendOutcomes = await Promise.allSettled(
+      Array.from({ length: 5 }, () =>
+        economicsGuard.consumeEgressVoucherForUsdcTransfer({
+          contractId: concurrentSpendAddr,
+          amountStroops: 2_500_000n,
+          regime: lowRentRegime,
+        })
+      )
+    );
+    const fulfilledCount = spendOutcomes.filter(
+      (o) => o.status === 'fulfilled'
+    ).length;
+    const rejectedCount = spendOutcomes.filter(
+      (o) =>
+        o.status === 'rejected' &&
+        (o.reason as { code?: string })?.code === 'USDC_EGRESS_VOUCHER_REQUIRED'
+    ).length;
+    expect(fulfilledCount).toBe(2);
+    expect(rejectedCount).toBe(3);
+    const postConcurrentQuota =
+      await economicsGuard.getEgressVoucherQuota(concurrentSpendAddr);
+    expect(postConcurrentQuota.remainingTransfers).toBe(0);
+
+    // --- Control 3: Authoritative Submit Re-Validation When Preflight Is Bypassed + In-Flight Deduplication ---
+    const senderC = StellarSdk.StrKey.encodeContract(crypto.randomBytes(32));
+    const validDestG = StellarSdk.Keypair.random().publicKey();
+    const noTrustDestG = StellarSdk.Keypair.random().publicKey();
+    const otherDestG = StellarSdk.Keypair.random().publicKey();
+
+    const buildTransferFuncAndAuth = (params: {
+      from: string;
+      to: string;
+      amountStroops: bigint;
+      authToOverride?: string;
+      authAmtOverride?: bigint;
+      nonce?: bigint;
+    }) => {
+      const fn = StellarSdk.xdr.HostFunction.hostFunctionTypeInvokeContract(
+        new StellarSdk.xdr.InvokeContractArgs({
+          contractAddress:
+            StellarSdk.Address.fromString(USDC_SAC_ADDR).toScAddress(),
+          functionName: 'transfer',
+          args: [
+            new StellarSdk.Address(params.from).toScVal(),
+            new StellarSdk.Address(params.to).toScVal(),
+            StellarSdk.nativeToScVal(params.amountStroops, { type: 'i128' }),
+          ],
+        })
+      );
+      const auth = new StellarSdk.xdr.SorobanAuthorizationEntry({
+        credentials: StellarSdk.xdr.SorobanCredentials.sorobanCredentialsAddress(
+          new StellarSdk.xdr.SorobanAddressCredentials({
+            address: StellarSdk.Address.fromString(params.from).toScAddress(),
+            nonce: params.nonce ?? 777n,
+            signatureExpirationLedger: 9_999_999,
+            signature: StellarSdk.xdr.ScVal.scvBytes(crypto.randomBytes(64)),
+          })
+        ),
+        rootInvocation: new StellarSdk.xdr.SorobanAuthorizedInvocation({
+          function:
+            StellarSdk.xdr.SorobanAuthorizedFunction.sorobanAuthorizedFunctionTypeContractFn(
+              new StellarSdk.xdr.InvokeContractArgs({
+                contractAddress:
+                  StellarSdk.Address.fromString(USDC_SAC_ADDR).toScAddress(),
+                functionName: 'transfer',
+                args: [
+                  new StellarSdk.Address(params.from).toScVal(),
+                  new StellarSdk.Address(
+                    params.authToOverride ?? params.to
+                  ).toScVal(),
+                  StellarSdk.nativeToScVal(
+                    params.authAmtOverride ?? params.amountStroops,
+                    { type: 'i128' }
+                  ),
+                ],
+              })
+            ),
+          subInvocations: [],
+        }),
+      });
+      return {
+        funcXdr: fn.toXDR('base64'),
+        authEntriesXdr: [auth.toXDR('base64')],
+      };
+    };
+
+    // 3a. Self-transfer (`to === from`) blocked at firewall even if preflight was bypassed
+    const selfPayload = buildTransferFuncAndAuth({
+      from: senderC,
+      to: senderC,
+      amountStroops: 5_000_000n,
+    });
+    await expect(
+      validateRelayerFuncAndAuthFirewall(selfPayload)
+    ).rejects.toMatchObject({
+      code: 'SELF_TRANSFER_REDUNDANT',
+      httpStatus: 400,
+    });
+
+    // 3b. Signed auth entry recipient/amount mismatch vs transmitted invokeContract args blocked at firewall
+    const swappedRecipientPayload = buildTransferFuncAndAuth({
+      from: senderC,
+      to: otherDestG,
+      authToOverride: validDestG,
+      amountStroops: 5_000_000n,
+    });
+    await expect(
+      validateRelayerFuncAndAuthFirewall(swappedRecipientPayload)
+    ).rejects.toMatchObject({
+      code: 'RELAYER_SAC_AUTH_INVOCATION_MISMATCH',
+      httpStatus: 403,
+    });
+
+    const swappedAmountPayload = buildTransferFuncAndAuth({
+      from: senderC,
+      to: validDestG,
+      amountStroops: 9_000_000n,
+      authAmtOverride: 1_000_000n,
+    });
+    await expect(
+      validateRelayerFuncAndAuthFirewall(swappedAmountPayload)
+    ).rejects.toMatchObject({
+      code: 'RELAYER_SAC_AUTH_INVOCATION_MISMATCH',
+      httpStatus: 403,
+    });
+
+    // 3c. Authoritative submit re-checks WASM provenance, destination trustline, and vouchers even without preflight
+    vi.spyOn(
+      economicsGuard,
+      'getLiveSorobanCostRegime'
+    ).mockResolvedValue(lowRentRegime);
+
+    let mockSenderWasm = 'bb'.repeat(32);
+    vi.spyOn(
+      smartAccountRegistry,
+      'readLiveSmartAccountWebAuthnSignersWithState'
+    ).mockImplementation(async () => ({
+      isDeployedOnChain: true,
+      wasmHashHex: mockSenderWasm,
+      latestLedger: 6_524_600,
+      signers: [],
+    }));
+    vi.spyOn(
+      testnetAccountHelper,
+      'inspectTestnetAccount'
+    ).mockImplementation(async (addr: string) => ({
+      address: addr,
+      accountType: 'classic_g',
+      existsOnNetwork: true,
+      xlmBalance: '5.0000000',
+      hasUsdcTrustline: addr !== noTrustDestG,
+      usdcBalance: '0.0000000',
+    }));
+
+    const rogueWasmSubmit = buildTransferFuncAndAuth({
+      from: senderC,
+      to: validDestG,
+      amountStroops: 2_500_000n,
+      nonce: 101n,
+    });
+    await expect(
+      ozRelayerService.sponsorAndSubmitFuncAuth({
+        ...rogueWasmSubmit,
+        callerContext: 'public_http',
+      })
+    ).rejects.toMatchObject({
+      code: 'RELAYER_SELF_ADMIN_UNVERIFIED_WASM',
+      httpStatus: 403,
+    });
+
+    mockSenderWasm = smartAccountRegistry.OZ_SMART_ACCOUNT_WASM_V080;
+
+    const noTrustSubmit = buildTransferFuncAndAuth({
+      from: senderC,
+      to: noTrustDestG,
+      amountStroops: 2_500_000n,
+      nonce: 102n,
+    });
+    await expect(
+      ozRelayerService.sponsorAndSubmitFuncAuth({
+        ...noTrustSubmit,
+        callerContext: 'public_http',
+      })
+    ).rejects.toMatchObject({
+      code: 'DESTINATION_USDC_TRUSTLINE_MISSING',
+      httpStatus: 422,
+    });
+
+    const zeroVoucherSubmit = buildTransferFuncAndAuth({
+      from: senderC,
+      to: validDestG,
+      amountStroops: 2_500_000n,
+      nonce: 103n,
+    });
+    await expect(
+      ozRelayerService.sponsorAndSubmitFuncAuth({
+        ...zeroVoucherSubmit,
+        callerContext: 'public_http',
+      })
+    ).rejects.toMatchObject({
+      code: 'USDC_EGRESS_VOUCHER_REQUIRED',
+      httpStatus: 403,
+    });
+
+    // 3d. Duplicate concurrent submissions of the exact same signed `{ func, auth }` payload consume strictly 1 voucher!
+    await economicsGuard.grantEgressVouchersOnSettlement(senderC, 2);
+    const dedupPayload = buildTransferFuncAndAuth({
+      from: senderC,
+      to: validDestG,
+      amountStroops: 2_500_000n,
+      nonce: 104n,
+    });
+    const fakeOzFetch = vi.fn(async () => {
+      await new Promise((r) => setTimeout(r, 40));
+      return new Response(
+        JSON.stringify({
+          success: true,
+          data: {
+            hash: `oz_dedup_tx_${Date.now()}`,
+            ledger: 6_524_610,
+            status: 'SUCCESS',
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } }
+      );
+    }) as unknown as typeof fetch;
+
+    const [r1, r2, r3] = await Promise.all([
+      ozRelayerService.sponsorAndSubmitFuncAuth({
+        ...dedupPayload,
+        callerContext: 'public_http',
+        ozApiKeyOverride: 'test_oz_key',
+        ozFetchOverride: fakeOzFetch,
+      }),
+      ozRelayerService.sponsorAndSubmitFuncAuth({
+        ...dedupPayload,
+        callerContext: 'public_http',
+        ozApiKeyOverride: 'test_oz_key',
+        ozFetchOverride: fakeOzFetch,
+      }),
+      ozRelayerService.sponsorAndSubmitFuncAuth({
+        ...dedupPayload,
+        callerContext: 'public_http',
+        ozApiKeyOverride: 'test_oz_key',
+        ozFetchOverride: fakeOzFetch,
+      }),
+    ]);
+    expect(r1.txHash).toBe(r2.txHash);
+    expect(r2.txHash).toBe(r3.txHash);
+    expect(fakeOzFetch).toHaveBeenCalledTimes(1);
+    const afterDedupQuota =
+      await economicsGuard.getEgressVoucherQuota(senderC);
+    expect(afterDedupQuota.remainingTransfers).toBe(1);
+
+    // --- Control 4: Exact Summary-to-Operation Decimal String & Recipient Binding (Zero Float Drift) ---
+    const localStore = new Map<string, string>();
+    localStore.set(
+      'trama_passkey_session_v1',
+      JSON.stringify({
+        address: senderC,
+        accountType: 'smart_c',
+        providerKind: 'passkey_smart_c',
+        walletName: 'Passkey',
+        credentialId: 'cred_binding_001',
+        contextRuleId: 0,
+        isDeployedOnChain: true,
+        networkPassphrase: StellarSdk.Networks.TESTNET,
+      })
+    );
+    vi.stubGlobal('window', {
+      location: { origin: TEST_ORIGIN, hostname: TEST_RP_ID },
+      localStorage: {
+        getItem: (k: string) => localStore.get(k) ?? null,
+        setItem: (k: string, v: string) => localStore.set(k, v),
+        removeItem: (k: string) => localStore.delete(k),
+      },
+    });
+
+    let capturedTransferCall: {
+      token: string;
+      dest: string;
+      amount: unknown;
+    } | null = null;
+    const bindingAdapter = new PasskeySmartAccountAdapter();
+    vi.spyOn(
+      bindingAdapter as unknown as {
+        ensureKitConnectedForAddress: () => Promise<{
+          kit: {
+            transfer: (
+              token: string,
+              dest: string,
+              amount: unknown
+            ) => Promise<{ success: boolean; hash: string }>;
+          };
+          session: unknown;
+        }>;
+      },
+      'ensureKitConnectedForAddress'
+    ).mockResolvedValue({
+      kit: {
+        transfer: async (token, dest, amount) => {
+          capturedTransferCall = { token, dest, amount };
+          return { success: true, hash: 'tx_exact_binding_ok' };
+        },
+      },
+      session: {},
+    });
+
+    // Mismatched preflight response MUST reject before `kit.transfer` (`WITHDRAWAL_SUMMARY_MISMATCH`)
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            ok: true,
+            eligible: true,
+            destinationAddress: otherDestG,
+            amountUsdc: '0.29',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+    );
+    await expect(
+      bindingAdapter.transferUsdcGasless(validDestG, '0.29')
+    ).rejects.toMatchObject({
+      code: 'WITHDRAWAL_SUMMARY_MISMATCH',
+      httpStatus: 409,
+    });
+    expect(capturedTransferCall).toBeNull();
+
+    // Matching preflight passes exact decimal string `'0.29'` (not float `number`) and exact `validDestG`
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            ok: true,
+            eligible: true,
+            destinationAddress: validDestG,
+            amountUsdc: '0.29',
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } }
+        )
+      )
+    );
+    const txOut = await bindingAdapter.transferUsdcGasless(validDestG, '0.29');
+    expect(txOut).toBe('tx_exact_binding_ok');
+    expect(capturedTransferCall).toEqual({
+      token: USDC_SAC_ADDR,
+      dest: validDestG,
+      amount: 0.29,
+    });
   });
 });

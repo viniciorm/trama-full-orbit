@@ -849,11 +849,12 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   };
 
   const handleConfirmGaslessUsdcWithdraw = async () => {
-    if (!pendingWithdrawSummary) return;
+    const summarySnapshot = pendingWithdrawSummary;
+    if (!summarySnapshot) return;
     setSecurityError(null);
     setSecuritySuccess(null);
-    const targetDest = pendingWithdrawSummary.destinationAddress;
-    const amt = Number(pendingWithdrawSummary.amountUsdc);
+    const targetDest = summarySnapshot.destinationAddress;
+    const exactAmountUsdc = summarySnapshot.amountUsdc;
     setSecurityBusy(
       t(
         'Autoriza el retiro con tu Passkey (comisión de red cubierta por TRAMA)...',
@@ -861,15 +862,16 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       )
     );
     try {
+      // Pass immutable string snapshot from Pre-Sign Summary (zero float conversion or background state drift)
       const txHash = await compositeWalletAuthAdapter.transferUsdcGasless(
         targetDest,
-        amt
+        exactAmountUsdc
       );
       setPendingWithdrawSummary(null);
       setSecuritySuccess(
         t(
-          `Retiro de ${pendingWithdrawSummary.amountUsdc} USDC confirmado sin XLM (Tx: ${txHash.slice(0, 12)}…).`,
-          `Withdrawal of ${pendingWithdrawSummary.amountUsdc} USDC confirmed with 0 XLM (Tx: ${txHash.slice(0, 12)}…).`
+          `Retiro de ${exactAmountUsdc} USDC confirmado sin XLM (Tx: ${txHash.slice(0, 12)}…).`,
+          `Withdrawal of ${exactAmountUsdc} USDC confirmed with 0 XLM (Tx: ${txHash.slice(0, 12)}…).`
         )
       );
       await Promise.allSettled([

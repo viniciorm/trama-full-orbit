@@ -172,7 +172,10 @@ export class CompositeWalletAuthAdapter implements WalletAuthPort {
     return this.passkeyAdapter.revokeContextRule(ruleId);
   }
 
-  async transferUsdcGasless(destinationAddress: string, amountUsdc: number) {
+  async transferUsdcGasless(
+    destinationAddress: string,
+    amountUsdc: number | string
+  ) {
     return this.passkeyAdapter.transferUsdcGasless(
       destinationAddress,
       amountUsdc
