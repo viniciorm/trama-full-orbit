@@ -1,0 +1,56 @@
+{
+  "verifiedAtUtc": "2026-12-30T15:21:07.302Z",
+  "network": "Stellar Testnet",
+  "branch": "feature/v0.3.6-auth-ux-p0",
+  "tramaPlatformFeeBps": 0,
+  "agreementSlug": "sesion-editorial-v0-3-6-d94480ca08d65141",
+  "escrowContractId": "CDKWUUAY47R5KPCACM7XBFSD4OZAN4VVK4B7P7RWZDKCGNKNFXUIFJYH",
+  "smartAccounts": {
+    "client": {
+      "contractId": "CB5XWJXYJSR2OTKJGXNXKBJC237WKO4M7GNKRPWWDADM3GZWM57BLVXK",
+      "deployTxHash": "9249e33ba59799ec170c0c5085f030561898fbd91c79bc9bcf5058f252e22976",
+      "deployLedger": 6524072
+    },
+    "provider": {
+      "contractId": "CB4XKJTDHWULLW2KNKRTMVXRLBWCHBMOPRLTXSDAXJ3XWJFGLT7XTVX6",
+      "deployTxHash": "7f34d67a1d45e5a28f79c62e48750684c326d88ee9eec0caf816364d8026cd95",
+      "deployLedger": 6524073
+    },
+    "unfundedAttackerBlocked": {
+      "contractId": "CBVWL5XQAM4HMW3GN77YMMBCM2ZWK4NXENE5VSZ3V7UC755AQXX7R5PR",
+      "rejectedCode": "USDC_EGRESS_VOUCHER_REQUIRED"
+    }
+  },
+  "escrowTransactions": {
+    "fundEscrowTxHash": "29a4b88ad9c984c0f32b8b07cf21381f05b29b5a6417cbd3db0bd4cc0198604b",
+    "approveAndReleaseM0TxHash": "9e1ed576085022ac6ce2a23525dea0fad9c5d3e8156096ce02e6a6bcff2fc1ab"
+  },
+  "gaslessWithdrawalsVerified": {
+    "recipientClassicG": "GCXLSIPDEFUVOXEMXXHYWAT3NXU5H5CEHWXBP74BMJ45XT7H7OEZ642D",
+    "clientLeftoverWithdrawal": {
+      "amountUsdc": "0.50",
+      "txHash": "6ddc56fd2aea84670569ced0cd1c7a4c9818f27ea4132bc33b050cd95e26f7b2",
+      "ledger": 6524077,
+      "providerUsed": "testnet-channel-pool-fallback"
+    },
+    "providerPayoutWithdrawal": {
+      "amountUsdc": "0.25",
+      "txHash": "b1b28d7da0b2441c6db7fe7027b752a5fe5d9ef596432570ef530310e03f5693",
+      "ledger": 6524080,
+      "providerUsed": "testnet-channel-pool-fallback"
+    },
+    "recipientFinalBalanceUsdc": "0.75"
+  },
+  "preflightRejectionsVerifiedBeforeSignature": {
+    "unfundedZeroVouchers": "USDC_EGRESS_VOUCHER_REQUIRED",
+    "missingDestinationTrustline": "DESTINATION_USDC_TRUSTLINE_MISSING",
+    "revokedOrInvalidCredential": "PASSKEY_CREDENTIAL_REVOKED_OR_INVALID",
+    "excessWithdrawalBalance": "INSUFFICIENT_USDC_BALANCE"
+  },
+  "emptyStorageSecondDeviceReconnect": {
+    "verifiedAgainstLiveSorobanTestnet": true,
+    "webAuthnPromptsCount": 1,
+    "verifiedBirthWasmHash": "c514d35ea67eaea9bfc1fb3327854c0c06111bc1ddebd4fe217c504c1004b9e1",
+    "verifiedCreationTxHash": "9249e33ba59799ec170c0c5085f030561898fbd91c79bc9bcf5058f252e22976"
+  }
+}

@@ -1427,7 +1427,7 @@ export async function incrementSponsoredAccountMutation(
 
 /**
  * Grants `count` sponsored `USDC_SAC.transfer` egress vouchers to a Smart Account
- * when it receives legitimate released/resolved funds from a TRAMA escrow.
+ * when it participates in a funded or settled TRAMA escrow (capped at 6 per account).
  */
 export async function grantEgressVouchersOnSettlement(
   contractId: string,
@@ -1453,18 +1453,53 @@ export async function grantEgressVouchersOnSettlement(
 }
 
 /**
+ * Reads remaining sponsored `USDC_SAC.transfer` egress vouchers for a Smart Account
+ * without mutating state (used by pre-signature sponsorship preflight).
+ */
+export async function getEgressVoucherQuota(contractId: string): Promise<{
+  remainingTransfers: number;
+  totalGranted: number;
+}> {
+  if (!isDatabaseConfigured() || !contractId.startsWith('C')) {
+    return { remainingTransfers: 0, totalGranted: 0 };
+  }
+  const [row] = await db
+    .select({
+      remainingTransfers: egressVouchers.remainingTransfers,
+      totalGranted: egressVouchers.totalGranted,
+    })
+    .from(egressVouchers)
+    .where(eq(egressVouchers.contractId, contractId))
+    .limit(1);
+  return {
+    remainingTransfers: row?.remainingTransfers ?? 0,
+    totalGranted: row?.totalGranted ?? 0,
+  };
+}
+
+/**
  * Consumes 1 sponsored `USDC_SAC.transfer` egress voucher (`V2a` closed: blocks
  * `0 USDC` spam loops and arbitrary non-TRAMA free gas transfers).
  */
 export async function consumeEgressVoucherForUsdcTransfer(params: {
   contractId: string;
   amountStroops: bigint;
+  regime?: LiveSorobanCostRegime;
 }): Promise<void> {
   if (params.amountStroops < 100_000n) {
     throw new DomainRuleError(
       'USDC_EGRESS_AMOUNT_TOO_SMALL',
       'El retiro patrocinado de USDC requiere un monto mínimo de 0.01 USDC (transferencias de monto cero bloqueadas).',
       403
+    );
+  }
+  const activeRegime = params.regime || (await getLiveSorobanCostRegime());
+  const cb = await evaluateTreasuryCircuitBreaker(activeRegime);
+  if (cb.level === 'RED') {
+    throw new DomainRuleError(
+      'POOL_B_CIRCUIT_BREAKER_RED',
+      'El patrocinio de retiros está temporalmente en pausa preventiva por límite diario de tesorería. Tus fondos permanecen seguros en tu cuenta.',
+      503
     );
   }
   if (!isDatabaseConfigured()) return;
@@ -1486,7 +1521,7 @@ export async function consumeEgressVoucherForUsdcTransfer(params: {
   if (updated.length === 0) {
     throw new DomainRuleError(
       'USDC_EGRESS_VOUCHER_REQUIRED',
-      'El patrocinio gratuito de transferencias salientes de USDC está reservado para retirar pagos liberados por acuerdos de TRAMA.',
+      'El patrocinio gratuito de transferencias salientes de USDC está reservado para cuentas que hayan fondeado o recibido pagos en acuerdos verificados de TRAMA.',
       403
     );
   }

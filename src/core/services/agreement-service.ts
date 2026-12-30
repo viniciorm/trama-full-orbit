@@ -3174,6 +3174,16 @@ export class AgreementService {
           .update(agreements)
           .set({ status: 'funded_active', updatedAt: new Date() })
           .where(eq(agreements.id, agreement.id));
+
+        // P0.3: Grant bounded egress vouchers (2, capped at 6) to a genuine Smart Account
+        // Client once on-chain escrow funding is verified (SEC-02 observedStroops >= requiredStroops),
+        // enabling withdrawal of leftover USDC while still blocking unfunded Sybil/faucet accounts.
+        if (
+          !agreement.isSandbox &&
+          isSmartAccountContractAddress(agreement.clientAddress)
+        ) {
+          smartAccountsToGrantVouchers.add(agreement.clientAddress);
+        }
       } else if (
         (params.operationType === 'milestone_checkin' ||
           params.operationType === 'milestone_evidence') &&

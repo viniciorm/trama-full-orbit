@@ -242,6 +242,107 @@ export function translateRecoverableError(
         };
   }
 
+  if (codeUpper === 'USDC_EGRESS_VOUCHER_REQUIRED') {
+    return locale === 'en'
+      ? {
+          title: 'Sponsored withdrawal reserved for active agreement participants',
+          detail:
+            'Free gasless USDC withdrawals are enabled automatically once your account has funded an escrow or received a milestone payout in TRAMA.',
+        }
+      : {
+          title: 'Retiro patrocinado reservado para cuentas con acuerdos activos',
+          detail:
+            'El patrocinio gratuito de retiros de USDC se habilita automáticamente cuando tu cuenta fondea una custodia o recibe un pago por hitos en TRAMA.',
+        };
+  }
+
+  if (codeUpper === 'DESTINATION_USDC_TRUSTLINE_MISSING') {
+    return locale === 'en'
+      ? {
+          title: 'Recipient Stellar account has not enabled USDC reception',
+          detail:
+            'The destination G... account lacks a Stellar Testnet USDC trustline. Enable USDC on the recipient wallet first (or send to a TRAMA Smart Account C...) before signing.',
+        }
+      : {
+          title: 'La cuenta destino aún no tiene habilitada la recepción de USDC',
+          detail:
+            'La cuenta clásica G... destinataria no posee línea de confianza (trustline) para USDC en Stellar Testnet. Habilita USDC en la cuenta destino antes de firmar.',
+        };
+  }
+
+  if (codeUpper === 'DESTINATION_ACCOUNT_NOT_FOUND') {
+    return locale === 'en'
+      ? {
+          title: 'Destination Stellar account does not exist on Testnet yet',
+          detail:
+            'Verify the G... recipient address or initialize it on Stellar Testnet before requesting a withdrawal.',
+        }
+      : {
+          title: 'La cuenta Stellar destino aún no existe en Testnet',
+          detail:
+            'Verifica que la dirección G... esté bien escrita y activada en Stellar Testnet antes de retirar.',
+        };
+  }
+
+  if (
+    codeUpper === 'INVALID_DESTINATION_ADDRESS' ||
+    codeUpper === 'SELF_TRANSFER_REDUNDANT' ||
+    codeUpper === 'USDC_EGRESS_AMOUNT_TOO_SMALL' ||
+    codeUpper === 'INVALID_USDC_AMOUNT'
+  ) {
+    return locale === 'en'
+      ? {
+          title: 'Check recipient address and withdrawal amount',
+          detail:
+            codeUpper === 'SELF_TRANSFER_REDUNDANT'
+              ? 'The destination address matches your own active account. Enter a different external G... or C... Stellar address.'
+              : codeUpper === 'USDC_EGRESS_AMOUNT_TOO_SMALL'
+                ? 'Sponsored USDC withdrawals require a minimum amount of 0.01 USDC.'
+                : 'Enter a valid external Stellar address (G... or C...) and an amount of at least 0.01 USDC.',
+        }
+      : {
+          title: 'Revisa la dirección destino y el monto a retirar',
+          detail:
+            codeUpper === 'SELF_TRANSFER_REDUNDANT'
+              ? 'La dirección destino coincide con tu propia cuenta actual. Ingresa una cuenta externa G... o C... distinta.'
+              : codeUpper === 'USDC_EGRESS_AMOUNT_TOO_SMALL'
+                ? 'El retiro patrocinado de USDC requiere un monto mínimo de 0.01 USDC.'
+                : 'Ingresa una dirección Stellar externa válida (G... o C...) y un monto desde 0.01 USDC.',
+        };
+  }
+
+  if (codeUpper === 'PASSKEY_CREDENTIAL_REVOKED_OR_INVALID') {
+    return locale === 'en'
+      ? {
+          title: 'Active Passkey credential is no longer authorized on-chain',
+          detail:
+            'This credential was revoked or does not match the Smart Account signers. Reconnect using a currently authorized Passkey before signing.',
+        }
+      : {
+          title: 'La credencial Passkey activa ya no está autorizada en la cuenta',
+          detail:
+            'Esta credencial fue revocada o no figura entre los dispositivos activos de la Smart Account. Reconecta con una Passkey vigente antes de firmar.',
+        };
+  }
+
+  if (
+    (codeUpper === 'INSUFFICIENT_USDC_BALANCE' ||
+      upper.includes('SALDO USDC INSUFICIENTE')) &&
+    (upper.includes('RETIRO') || upper.includes('SOLICITADO:'))
+  ) {
+    return locale === 'en'
+      ? {
+          title: 'Withdrawal amount exceeds available USDC balance',
+          detail:
+            'Enter an amount less than or equal to your available account balance before requesting authorization.',
+        }
+      : {
+          title: 'El monto solicitado supera tu saldo USDC disponible',
+          detail:
+            'Ingresa un monto menor o igual al saldo disponible en tu cuenta antes de solicitar la firma.',
+        };
+  }
+
   if (
     upper.includes('INSUFFICIENT_USDC_BALANCE') ||
     upper.includes('SALDO USDC INSUFICIENTE')

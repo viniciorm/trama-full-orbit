@@ -4,9 +4,11 @@ import React, { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
 import {
   ArrowLeftRight,
+  Check,
   CheckCircle2,
   ChevronDown,
   Code2,
+  Copy,
   Fingerprint,
   LogOut,
   Plus,
@@ -52,6 +54,7 @@ export function TramaHeader({ isLanding = false }: { isLanding?: boolean }) {
   } = useWallet();
   const [openMenu, setOpenMenu] = useState(false);
   const [mobilePrefsOpen, setMobilePrefsOpen] = useState(false);
+  const [copiedAccountAddr, setCopiedAccountAddr] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const menuContainerRef = useRef<HTMLDivElement | null>(null);
   const triggerBtnRef = useRef<HTMLButtonElement | null>(null);
@@ -488,6 +491,56 @@ export function TramaHeader({ isLanding = false }: { isLanding?: boolean }) {
                           loadingReadiness ? 'animate-spin' : ''
                         }`}
                       />
+                    </button>
+                  </div>
+
+                  {/* P0.3: Accessible 1-Click Copy Account Address Button (available in both Simple & Advanced Mode) */}
+                  <div className="mt-2.5 flex items-center justify-between gap-2 rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] px-3 py-2">
+                    <div className="min-w-0">
+                      <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#475569]">
+                        {t('Dirección de tu cuenta', 'Your account address')}
+                      </span>
+                      <span
+                        data-testid="header-account-short-address"
+                        className="block truncate font-mono text-xs font-semibold text-[#0F172A]"
+                      >
+                        {shortAddress(session.address)}
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      data-testid="header-copy-account-address-btn"
+                      aria-label={t(
+                        `Copiar dirección completa de la cuenta ${session.address}`,
+                        `Copy full account address ${session.address}`
+                      )}
+                      onClick={async () => {
+                        try {
+                          await navigator.clipboard.writeText(session.address);
+                          setCopiedAccountAddr(true);
+                          window.setTimeout(
+                            () => setCopiedAccountAddr(false),
+                            2200
+                          );
+                        } catch {
+                          // Ignore clipboard restriction
+                        }
+                      }}
+                      className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-2.5 py-1.5 text-xs font-semibold text-[#0F172A] transition hover:border-[#047857] hover:text-[#047857]"
+                    >
+                      {copiedAccountAddr ? (
+                        <>
+                          <Check className="h-3.5 w-3.5 shrink-0 text-[#047857]" />
+                          <span aria-live="polite" className="text-[#047857]">
+                            {t('Copiada', 'Copied')}
+                          </span>
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="h-3.5 w-3.5 shrink-0 text-[#475569]" />
+                          <span>{t('Copiar', 'Copy')}</span>
+                        </>
+                      )}
                     </button>
                   </div>
 

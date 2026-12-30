@@ -15,6 +15,7 @@ import {
 import {
   OZ_SMART_ACCOUNT_WASM_V080,
   OZ_WEBAUTHN_VERIFIER_TESTNET,
+  readLiveSmartAccountWebAuthnSignersWithState,
   refreshSharedDeployerPendingDeployPayload,
 } from '@/adapters/stellar/smart-account-registry';
 import {
@@ -22,12 +23,22 @@ import {
   enforcePoolAOnboardingGuard,
   estimateOperationFeeStroops,
   evaluateSponsoredFeeTolerance,
+  evaluateTreasuryCircuitBreaker,
+  getEgressVoucherQuota,
   getLiveSorobanCostRegime,
   incrementSponsoredAccountMutation,
   recordSponsoredOperationMetric,
+  type CircuitBreakerLevel,
   type EconomicOperationKind,
 } from '@/adapters/stellar/soroban-economics-guard';
-import { DomainRuleError } from '@/core/domain/state-machine';
+import {
+  DomainRuleError,
+  formatExactStroopsToUsdc,
+  isSmartAccountContractAddress,
+  isValidClassicStellarAddress,
+  parseUsdcToStroops,
+} from '@/core/domain/state-machine';
+import { inspectTestnetAccount } from '@/adapters/stellar/testnet-account-helper';
 import { db, isDatabaseConfigured } from '@/db';
 import { agreements } from '@/db/schema';
 import type { SponsorshipPoolId } from '@/db/schema';
@@ -1032,6 +1043,7 @@ export class OpenZeppelinRelayerService {
       await consumeEgressVoucherForUsdcTransfer({
         contractId: actor,
         amountStroops: validated.usdcTransferAmountStroops,
+        regime,
       });
     }
 
@@ -1153,6 +1165,201 @@ export class OpenZeppelinRelayerService {
     });
 
     return executionPromise;
+  }
+
+  /**
+   * Read-only voucher & circuit-breaker snapshot for UI display before withdrawal.
+   */
+  async getUsdcEgressVoucherStatus(contractId: string): Promise<{
+    contractId: string;
+    remainingVouchers: number;
+    totalGranted: number;
+    circuitBreakerLevel: CircuitBreakerLevel;
+  }> {
+    const cleanContractId = contractId.trim();
+    if (!isSmartAccountContractAddress(cleanContractId)) {
+      throw new DomainRuleError(
+        'INVALID_SMART_ACCOUNT',
+        'Se requiere una dirección Smart Account C... válida.',
+        400
+      );
+    }
+    const [quota, cb] = await Promise.all([
+      getEgressVoucherQuota(cleanContractId),
+      evaluateTreasuryCircuitBreaker(),
+    ]);
+    return {
+      contractId: cleanContractId,
+      remainingVouchers: quota.remainingTransfers,
+      totalGranted: quota.totalGranted,
+      circuitBreakerLevel: cb.level,
+    };
+  }
+
+  /**
+   * P0.3: Pre-verifies sponsorship eligibility, live credential status, recipient
+   * validity/trustline, and available USDC balance BEFORE the client requests any
+   * WebAuthn signature, eliminating wasted biometric prompts that would fail on submit.
+   */
+  async preflightUsdcEgressSponsorship(params: {
+    contractId: string;
+    destinationAddress: string;
+    amountUsdc: string | number;
+    credentialId?: string | null;
+  }): Promise<{
+    eligible: true;
+    contractId: string;
+    destinationAddress: string;
+    destinationKind: 'classic_g' | 'smart_c';
+    requiresMemoWarning: boolean;
+    amountUsdc: string;
+    availableBalanceUsdc: string;
+    remainingVouchers: number;
+    circuitBreakerLevel: CircuitBreakerLevel;
+  }> {
+    assertTestnetOnlyEnvironment();
+    const cleanSource = params.contractId.trim();
+    const cleanDest = params.destinationAddress.trim();
+
+    if (!isSmartAccountContractAddress(cleanSource)) {
+      throw new DomainRuleError(
+        'INVALID_SMART_ACCOUNT',
+        'Se requiere una cuenta inteligente Passkey (C...) válida para el retiro patrocinado.',
+        400
+      );
+    }
+
+    const isDestClassicG = isValidClassicStellarAddress(cleanDest);
+    const isDestSmartC = isSmartAccountContractAddress(cleanDest);
+    if (!isDestClassicG && !isDestSmartC) {
+      throw new DomainRuleError(
+        'INVALID_DESTINATION_ADDRESS',
+        'La dirección Stellar destino no es válida. Ingresa una cuenta personal G... o C... válida.',
+        400
+      );
+    }
+
+    if (cleanDest === cleanSource) {
+      throw new DomainRuleError(
+        'SELF_TRANSFER_REDUNDANT',
+        'La dirección destino coincide con tu propia cuenta actual. Ingresa una cuenta externa distinta.',
+        400
+      );
+    }
+
+    let amountStroops: bigint;
+    try {
+      amountStroops = parseUsdcToStroops(params.amountUsdc);
+    } catch {
+      throw new DomainRuleError(
+        'INVALID_USDC_AMOUNT',
+        'Ingresa un monto en USDC válido mayor que cero.',
+        400
+      );
+    }
+
+    if (amountStroops < 100_000n) {
+      throw new DomainRuleError(
+        'USDC_EGRESS_AMOUNT_TOO_SMALL',
+        'El retiro patrocinado de USDC requiere un monto mínimo de 0.01 USDC.',
+        403
+      );
+    }
+
+    const [quota, cb, liveAccountState, sourceReadiness, destReadiness] =
+      await Promise.all([
+        getEgressVoucherQuota(cleanSource),
+        evaluateTreasuryCircuitBreaker(),
+        readLiveSmartAccountWebAuthnSignersWithState(cleanSource),
+        inspectTestnetAccount(cleanSource),
+        isDestClassicG
+          ? inspectTestnetAccount(cleanDest)
+          : Promise.resolve(null),
+      ]);
+
+    if (cb.level === 'RED') {
+      throw new DomainRuleError(
+        'POOL_B_CIRCUIT_BREAKER_RED',
+        'El patrocinio de retiros está temporalmente pausado por límite preventivo diario. Tus fondos permanecen seguros en tu cuenta.',
+        503
+      );
+    }
+
+    if (quota.remainingTransfers <= 0) {
+      throw new DomainRuleError(
+        'USDC_EGRESS_VOUCHER_REQUIRED',
+        'El patrocinio gratuito de transferencias salientes de USDC está reservado para cuentas que hayan fondeado o recibido pagos en acuerdos verificados de TRAMA.',
+        403
+      );
+    }
+
+    if (liveAccountState.isDeployedOnChain) {
+      if (
+        liveAccountState.wasmHashHex &&
+        liveAccountState.wasmHashHex.toLowerCase() !==
+          OZ_SMART_ACCOUNT_WASM_V080.toLowerCase()
+      ) {
+        throw new DomainRuleError(
+          'RELAYER_SELF_ADMIN_UNVERIFIED_WASM',
+          'La cuenta origen no corresponde a una Smart Account OpenZeppelin v0.8.0 verificada.',
+          403
+        );
+      }
+      const cleanCredId = params.credentialId?.trim();
+      if (cleanCredId) {
+        const activeMatch = liveAccountState.signers.some(
+          (s) => s.credentialIdBase64Url === cleanCredId
+        );
+        if (!activeMatch) {
+          throw new DomainRuleError(
+            'PASSKEY_CREDENTIAL_REVOKED_OR_INVALID',
+            'La credencial Passkey activa en este navegador no figura autorizada on-chain o fue revocada. Reconecta una credencial vigente.',
+            403
+          );
+        }
+      }
+    }
+
+    const availableStroops =
+      Number(sourceReadiness.usdcBalance) > 0
+        ? parseUsdcToStroops(sourceReadiness.usdcBalance)
+        : 0n;
+    if (availableStroops < amountStroops) {
+      throw new DomainRuleError(
+        'INSUFFICIENT_USDC_BALANCE',
+        `Saldo USDC insuficiente para este retiro (disponible: ${sourceReadiness.usdcBalance} USDC · solicitado: ${formatExactStroopsToUsdc(amountStroops)} USDC).`,
+        422
+      );
+    }
+
+    if (isDestClassicG && destReadiness) {
+      if (!destReadiness.existsOnNetwork) {
+        throw new DomainRuleError(
+          'DESTINATION_ACCOUNT_NOT_FOUND',
+          'La cuenta clásica G... destino aún no existe en Stellar Testnet.',
+          422
+        );
+      }
+      if (!destReadiness.hasUsdcTrustline) {
+        throw new DomainRuleError(
+          'DESTINATION_USDC_TRUSTLINE_MISSING',
+          'La cuenta clásica G... destino no tiene habilitada la línea de confianza (trustline) para recibir USDC en Stellar Testnet.',
+          422
+        );
+      }
+    }
+
+    return {
+      eligible: true,
+      contractId: cleanSource,
+      destinationAddress: cleanDest,
+      destinationKind: isDestClassicG ? 'classic_g' : 'smart_c',
+      requiresMemoWarning: isDestClassicG,
+      amountUsdc: formatExactStroopsToUsdc(amountStroops),
+      availableBalanceUsdc: sourceReadiness.usdcBalance,
+      remainingVouchers: quota.remainingTransfers,
+      circuitBreakerLevel: cb.level,
+    };
   }
 }
 

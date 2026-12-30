@@ -94,7 +94,7 @@ export function isWalletModalCancelled(error: unknown): boolean {
 }
 
 export function WalletProvider({ children }: { children: React.ReactNode }) {
-  const { locale, isAdvancedView, t } = useTramaI18n();
+  const { locale, isAdvancedView, formatRef, t } = useTramaI18n();
   const [session, setSession] = useState<WalletSession | null>(null);
   const [activeGuidedDemo, setActiveGuidedDemo] =
     useState<StoredGuidedDemoSession | null>(null);
@@ -123,6 +123,20 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     string | null
   >(null);
   const [copiedRecovery, setCopiedRecovery] = useState(false);
+  const [copiedModalAddress, setCopiedModalAddress] = useState(false);
+  const [voucherStatus, setVoucherStatus] = useState<{
+    remainingVouchers: number;
+    totalGranted: number;
+    circuitBreakerLevel: string;
+  } | null>(null);
+  const [pendingWithdrawSummary, setPendingWithdrawSummary] = useState<{
+    destinationAddress: string;
+    destinationKind: 'classic_g' | 'smart_c';
+    requiresMemoWarning: boolean;
+    amountUsdc: string;
+    availableBalanceUsdc: string;
+    remainingVouchers: number;
+  } | null>(null);
   const [withdrawDest, setWithdrawDest] = useState('');
   const [withdrawAmount, setWithdrawAmount] = useState('0.25');
   const [securityBusy, setSecurityBusy] = useState<string | null>(null);
@@ -174,8 +188,17 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const closeSecurityModal = useCallback(() => {
+    setPendingWithdrawSummary(null);
     setSecurityModalOpen(false);
   }, []);
+
+  const handleSecurityModalEscape = useCallback(() => {
+    if (pendingWithdrawSummary) {
+      setPendingWithdrawSummary(null);
+      return;
+    }
+    closeSecurityModal();
+  }, [closeSecurityModal, pendingWithdrawSummary]);
 
   const accessModalRef = useAccessibleModal<HTMLDivElement>({
     isOpen: accessModalOpen,
@@ -184,7 +207,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
 
   const securityModalRef = useAccessibleModal<HTMLDivElement>({
     isOpen: Boolean(securityModalOpen && session?.accountType === 'smart_c'),
-    onClose: closeSecurityModal,
+    onClose: handleSecurityModalEscape,
   });
 
   const handleDownloadRecoveryBundleTxt = useCallback(
@@ -637,13 +660,47 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     }
   }, [session]);
 
+  const loadVoucherStatusForCurrentSmartAccount = useCallback(async () => {
+    if (!session || session.accountType !== 'smart_c') return;
+    try {
+      const res = await fetch(
+        `/api/relayer?action=voucher_status&contractId=${encodeURIComponent(
+          session.address
+        )}`,
+        { cache: 'no-store' }
+      );
+      if (res.ok) {
+        const body = (await res.json()) as {
+          remainingVouchers?: number;
+          totalGranted?: number;
+          circuitBreakerLevel?: string;
+        };
+        if (typeof body.remainingVouchers === 'number') {
+          setVoucherStatus({
+            remainingVouchers: body.remainingVouchers,
+            totalGranted: body.totalGranted ?? 0,
+            circuitBreakerLevel: body.circuitBreakerLevel ?? 'OK',
+          });
+        }
+      }
+    } catch {
+      // Best-effort quota indicator; authoritative preflight runs on submit
+    }
+  }, [session]);
+
   const openSecurityModal = useCallback(() => {
     setSecurityError(null);
     setSecuritySuccess(null);
     setGeneratedRecoveryCode(null);
+    setPendingWithdrawSummary(null);
+    setCopiedModalAddress(false);
     setSecurityModalOpen(true);
     void loadRulesForCurrentSmartAccount();
-  }, [loadRulesForCurrentSmartAccount]);
+    void loadVoucherStatusForCurrentSmartAccount();
+  }, [
+    loadRulesForCurrentSmartAccount,
+    loadVoucherStatusForCurrentSmartAccount,
+  ]);
 
   const handleAddBackupPasskey = async () => {
     setSecurityError(null);
@@ -704,12 +761,13 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
     }
   };
 
-  const handleGaslessUsdcWithdraw = async (e: React.FormEvent) => {
+  const handleReviewGaslessUsdcWithdraw = async (e: React.FormEvent) => {
     e.preventDefault();
     setSecurityError(null);
     setSecuritySuccess(null);
+    const cleanDest = withdrawDest.trim();
     const amt = Number(withdrawAmount);
-    if (!withdrawDest.trim() || !Number.isFinite(amt) || amt <= 0) {
+    if (!cleanDest || !Number.isFinite(amt) || amt <= 0) {
       setSecurityError(
         t(
           'Ingresa una dirección Stellar destino y un monto válido.',
@@ -718,24 +776,106 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
       );
       return;
     }
+    if (!session || session.accountType !== 'smart_c') {
+      return;
+    }
     setSecurityBusy(
       t(
-        'Autorizando transferencia USDC sin comisión XLM...',
-        'Authorizing USDC transfer with network fee covered by TRAMA...'
+        'Verificando elegibilidad de patrocinio, saldo y cuenta destino...',
+        'Verifying sponsorship eligibility, balance, and recipient account...'
+      )
+    );
+    try {
+      const preflightUrl = `/api/relayer?action=preflight_usdc_egress&contractId=${encodeURIComponent(
+        session.address
+      )}&destination=${encodeURIComponent(cleanDest)}&amountUsdc=${encodeURIComponent(
+        String(withdrawAmount).trim()
+      )}${
+        session.credentialId
+          ? `&credentialId=${encodeURIComponent(session.credentialId)}`
+          : ''
+      }`;
+      const preflightRes = await fetch(preflightUrl, { cache: 'no-store' });
+      const preflightBody = (await preflightRes.json().catch(() => ({}))) as {
+        eligible?: boolean;
+        code?: string;
+        message?: string;
+        destinationAddress?: string;
+        destinationKind?: 'classic_g' | 'smart_c';
+        requiresMemoWarning?: boolean;
+        amountUsdc?: string;
+        availableBalanceUsdc?: string;
+        remainingVouchers?: number;
+      };
+      if (!preflightRes.ok || !preflightBody.eligible) {
+        const preflightErr = Object.assign(
+          new Error(
+            preflightBody.message ||
+              t(
+                'Esta transferencia no cumple los requisitos de patrocinio.',
+                'This transfer does not meet sponsorship requirements.'
+              )
+          ),
+          {
+            code: preflightBody.code || 'USDC_EGRESS_PREFLIGHT_REJECTED',
+            errorMeta: {
+              code: preflightBody.code || 'USDC_EGRESS_PREFLIGHT_REJECTED',
+              message: preflightBody.message,
+              fundsSafeVerified: true,
+              retryable: false,
+            },
+          }
+        );
+        throw preflightErr;
+      }
+
+      setPendingWithdrawSummary({
+        destinationAddress: preflightBody.destinationAddress || cleanDest,
+        destinationKind: preflightBody.destinationKind || 'classic_g',
+        requiresMemoWarning: Boolean(preflightBody.requiresMemoWarning),
+        amountUsdc: preflightBody.amountUsdc || amt.toFixed(2),
+        availableBalanceUsdc:
+          preflightBody.availableBalanceUsdc || readiness?.usdcBalance || '0.00',
+        remainingVouchers: preflightBody.remainingVouchers ?? 1,
+      });
+    } catch (err) {
+      if (!isWalletModalCancelled(err)) {
+        const translated = translateRecoverableError(err, locale);
+        setSecurityError(`${translated.title}: ${translated.detail}`);
+      }
+    } finally {
+      setSecurityBusy(null);
+    }
+  };
+
+  const handleConfirmGaslessUsdcWithdraw = async () => {
+    if (!pendingWithdrawSummary) return;
+    setSecurityError(null);
+    setSecuritySuccess(null);
+    const targetDest = pendingWithdrawSummary.destinationAddress;
+    const amt = Number(pendingWithdrawSummary.amountUsdc);
+    setSecurityBusy(
+      t(
+        'Autoriza el retiro con tu Passkey (comisión de red cubierta por TRAMA)...',
+        'Authorize withdrawal with your Passkey (network fee covered by TRAMA)...'
       )
     );
     try {
       const txHash = await compositeWalletAuthAdapter.transferUsdcGasless(
-        withdrawDest.trim(),
+        targetDest,
         amt
       );
+      setPendingWithdrawSummary(null);
       setSecuritySuccess(
         t(
-          `Envío de ${amt.toFixed(2)} USDC confirmado sin XLM (Tx: ${txHash.slice(0, 12)}…).`,
-          `Transfer of ${amt.toFixed(2)} USDC confirmed with 0 XLM (Tx: ${txHash.slice(0, 12)}…).`
+          `Retiro de ${pendingWithdrawSummary.amountUsdc} USDC confirmado sin XLM (Tx: ${txHash.slice(0, 12)}…).`,
+          `Withdrawal of ${pendingWithdrawSummary.amountUsdc} USDC confirmed with 0 XLM (Tx: ${txHash.slice(0, 12)}…).`
         )
       );
-      await refreshReadiness();
+      await Promise.allSettled([
+        refreshReadiness(),
+        loadVoucherStatusForCurrentSmartAccount(),
+      ]);
     } catch (err) {
       if (!isWalletModalCancelled(err)) {
         const translated = translateRecoverableError(err, locale);
@@ -1072,11 +1212,56 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
                     'Security, Backup Devices & USDC Withdrawal'
                   )}
                 </h2>
-                {isAdvancedView && (
-                  <p className="mt-0.5 break-all font-mono text-[11px] text-[#475569]">
-                    {session.address}
-                  </p>
-                )}
+                <div className="mt-2 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] px-3 py-2">
+                  <div className="min-w-0">
+                    <span className="block text-[10px] font-semibold uppercase tracking-wider text-[#475569]">
+                      {t('Dirección de tu cuenta', 'Your account address')}
+                    </span>
+                    <p
+                      data-testid="security-modal-account-address"
+                      className="break-all font-mono text-[11px] font-semibold text-[#0F172A]"
+                    >
+                      {isAdvancedView
+                        ? session.address
+                        : `${session.address.slice(0, 8)}…${session.address.slice(-6)}`}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    data-testid="security-modal-copy-address-btn"
+                    aria-label={t(
+                      `Copiar dirección completa ${session.address}`,
+                      `Copy full address ${session.address}`
+                    )}
+                    onClick={async () => {
+                      try {
+                        await navigator.clipboard.writeText(session.address);
+                        setCopiedModalAddress(true);
+                        window.setTimeout(
+                          () => setCopiedModalAddress(false),
+                          2200
+                        );
+                      } catch {
+                        // Ignore clipboard restriction
+                      }
+                    }}
+                    className="inline-flex min-h-[34px] shrink-0 items-center gap-1.5 rounded-lg border border-[#CBD5E1] bg-white px-2.5 py-1 text-xs font-semibold text-[#0F172A] hover:border-[#047857] hover:text-[#047857]"
+                  >
+                    {copiedModalAddress ? (
+                      <>
+                        <Check className="h-3.5 w-3.5 text-[#047857]" />
+                        <span aria-live="polite" className="text-[#047857]">
+                          {t('Copiada', 'Copied')}
+                        </span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="h-3.5 w-3.5 text-[#475569]" />
+                        <span>{t('Copiar dirección', 'Copy address')}</span>
+                      </>
+                    )}
+                  </button>
+                </div>
               </div>
               <button
                 type="button"
@@ -1236,78 +1421,234 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
               </div>
             </div>
 
-            {/* Gasless USDC Withdrawal (`USDC_SAC.transfer` with 0 XLM) */}
+            {/* Gasless USDC Withdrawal (`USDC_SAC.transfer` with 0 XLM + Mandatory Pre-Sign Financial Summary) */}
             <form
-              onSubmit={handleGaslessUsdcWithdraw}
+              onSubmit={handleReviewGaslessUsdcWithdraw}
               className="mt-4 rounded-xl border border-[#E2E8F0] bg-[#F8FAF9] p-4"
             >
-              <p className="text-xs font-bold text-[#0F172A]">
-                {t(
-                  'Enviar o retirar dólares digitales USDC (Costo de red $0)',
-                  'Send or withdraw digital dollars USDC ($0 network fee)'
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-xs font-bold text-[#0F172A]">
+                  {t(
+                    'Enviar o retirar dólares digitales USDC (Costo de red $0)',
+                    'Send or withdraw digital dollars USDC ($0 network fee)'
+                  )}
+                </p>
+                {voucherStatus && (
+                  <span
+                    data-testid="withdraw-voucher-quota-badge"
+                    className={`rounded-full px-2.5 py-0.5 text-[10px] font-semibold ${
+                      voucherStatus.remainingVouchers > 0
+                        ? 'border border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]'
+                        : 'border border-[#CBD5E1] bg-white text-[#475569]'
+                    }`}
+                  >
+                    {t(
+                      `Retiros patrocinados disponibles: ${voucherStatus.remainingVouchers}`,
+                      `Sponsored withdrawals available: ${voucherStatus.remainingVouchers}`
+                    )}
+                  </span>
                 )}
-              </p>
+              </div>
               <p
                 data-testid="withdraw-memo-warning"
-                className="mt-1 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-1.5 text-[11px] text-[#92400E]"
+                className="mt-1.5 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-2.5 py-1.5 text-[11px] text-[#92400E]"
               >
                 {t(
                   'Importante: envía únicamente a cuentas personales Stellar (G... o C...) que no exijan etiqueta MEMO obligatoria de un exchange centralizado.',
                   'Important: send strictly to personal Stellar accounts (G... or C...) that do not require a centralized exchange MEMO tag.'
                 )}
               </p>
-              <div className="mt-2.5 grid gap-2.5 sm:grid-cols-3">
-                <div className="min-w-0 sm:col-span-2">
-                  <label
-                    htmlFor="withdraw-dest"
-                    className="block text-[11px] font-semibold text-[#475569]"
+
+              {!pendingWithdrawSummary ? (
+                <>
+                  <div className="mt-2.5 grid gap-2.5 sm:grid-cols-3">
+                    <div className="min-w-0 sm:col-span-2">
+                      <label
+                        htmlFor="withdraw-dest"
+                        className="block text-[11px] font-semibold text-[#475569]"
+                      >
+                        {t(
+                          'Cuenta Stellar destino (G... o C...)',
+                          'Destination Stellar account (G... or C...)'
+                        )}
+                      </label>
+                      <input
+                        id="withdraw-dest"
+                        type="text"
+                        value={withdrawDest}
+                        onChange={(e) => setWithdrawDest(e.target.value)}
+                        placeholder="G... / C..."
+                        data-testid="input-withdraw-dest"
+                        className="mt-1 min-h-[38px] w-full rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 font-mono text-xs"
+                      />
+                    </div>
+                    <div className="min-w-0">
+                      <label
+                        htmlFor="withdraw-amount"
+                        className="block text-[11px] font-semibold text-[#475569]"
+                      >
+                        {t('Monto (USDC)', 'Amount (USDC)')}
+                      </label>
+                      <input
+                        id="withdraw-amount"
+                        type="number"
+                        step="0.01"
+                        min="0.01"
+                        value={withdrawAmount}
+                        onChange={(e) => setWithdrawAmount(e.target.value)}
+                        data-testid="input-withdraw-amount"
+                        className="tabular-nums mt-1 min-h-[38px] w-full rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-semibold"
+                      />
+                    </div>
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={Boolean(securityBusy)}
+                    data-testid="submit-gasless-withdraw-btn"
+                    className="mt-3 inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-lg bg-[#0F172A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E293B] disabled:opacity-60"
+                  >
+                    <Send className="h-3.5 w-3.5" />
+                    {t(
+                      'Revisar resumen de retiro antes de firmar',
+                      'Review withdrawal summary before signing'
+                    )}
+                  </button>
+                </>
+              ) : (
+                <div
+                  role="region"
+                  aria-labelledby="withdraw-presign-heading"
+                  data-testid="withdraw-presign-summary"
+                  className="mt-3 space-y-2.5 rounded-xl border-2 border-[#047857] bg-white p-3.5 text-xs shadow-xs"
+                >
+                  <div>
+                    <p className="text-[10px] font-bold uppercase tracking-wider text-[#047857]">
+                      {t(
+                        'Resumen financiero obligatorio antes de retirar',
+                        'Mandatory financial summary before withdrawing'
+                      )}
+                    </p>
+                    <h3
+                      id="withdraw-presign-heading"
+                      className="font-heading mt-0.5 text-sm font-bold text-[#0F172A]"
+                    >
+                      {t(
+                        `Confirmar envío de ${pendingWithdrawSummary.amountUsdc} USDC`,
+                        `Confirm transfer of ${pendingWithdrawSummary.amountUsdc} USDC`
+                      )}
+                    </h3>
+                  </div>
+
+                  <dl className="space-y-1.5 border-y border-[#E2E8F0] py-2.5 text-[11px]">
+                    <div className="flex justify-between gap-3">
+                      <dt className="text-[#475569]">
+                        {t('Red:', 'Network:')}
+                      </dt>
+                      <dd
+                        data-testid="withdraw-presign-network"
+                        className="text-right font-semibold text-[#0F172A]"
+                      >
+                        {t(
+                          'Stellar Testnet · USDC de prueba (sin valor real)',
+                          'Stellar Testnet · Test USDC (no real value)'
+                        )}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <dt className="text-[#475569]">
+                        {t('Monto a retirar:', 'Withdrawal amount:')}
+                      </dt>
+                      <dd
+                        data-testid="withdraw-presign-amount"
+                        className="tabular-nums text-right font-bold text-[#047857]"
+                      >
+                        {pendingWithdrawSummary.amountUsdc} USDC
+                        {formatRef(pendingWithdrawSummary.amountUsdc) && (
+                          <span className="block text-[10px] font-normal text-[#475569]">
+                            {formatRef(pendingWithdrawSummary.amountUsdc)}
+                          </span>
+                        )}
+                      </dd>
+                    </div>
+                    <div className="flex flex-col gap-0.5">
+                      <dt className="text-[#475569]">
+                        {t('Destinatario:', 'Recipient:')} (
+                        {pendingWithdrawSummary.destinationKind === 'classic_g'
+                          ? t('Cuenta Stellar G...', 'Classic Stellar G...')
+                          : t('Smart Account C...', 'Smart Account C...')}
+                        )
+                      </dt>
+                      <dd
+                        data-testid="withdraw-presign-recipient"
+                        className="break-all rounded-md bg-[#F8FAF9] px-2 py-1 font-mono text-[10px] font-semibold text-[#0F172A]"
+                      >
+                        {pendingWithdrawSummary.destinationAddress}
+                      </dd>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <dt className="text-[#475569]">
+                        {t('Comisión:', 'Fee:')}
+                      </dt>
+                      <dd
+                        data-testid="withdraw-presign-fee"
+                        className="text-right font-semibold text-[#047857]"
+                      >
+                        {t(
+                          '0% transferencia · Red cubierta por TRAMA ($0 / 0 XLM)',
+                          '0% transfer · Network covered by TRAMA ($0 / 0 XLM)'
+                        )}
+                      </dd>
+                    </div>
+                  </dl>
+
+                  {pendingWithdrawSummary.requiresMemoWarning && (
+                    <p
+                      data-testid="withdraw-presign-memo-notice"
+                      className="rounded-lg border border-[#FDE68A] bg-[#FFFBEB] p-2 text-[11px] font-medium text-[#92400E]"
+                    >
+                      {t(
+                        'Aviso MEMO (cuenta G...): esta transferencia Soroban SEP-41 no incluye etiqueta MEMO. Confirma que la dirección pertenece a una billetera personal y no a un depósito compartido de exchange que exija MEMO.',
+                        'MEMO notice (G... account): this Soroban SEP-41 transfer does not carry a MEMO tag. Confirm the destination is a personal wallet and not a shared exchange deposit address requiring a MEMO.'
+                      )}
+                    </p>
+                  )}
+
+                  <p
+                    data-testid="withdraw-presign-irreversibility-warning"
+                    className="rounded-lg border border-red-200 bg-red-50 p-2 text-[11px] font-semibold text-red-900"
                   >
                     {t(
-                      'Cuenta Stellar destino (G... o C...)',
-                      'Destination Stellar account (G... or C...)'
+                      'Advertencia de irreversibilidad: una vez autorizada con tu Passkey y confirmada en Stellar Testnet, esta transferencia es definitiva y no puede revertirse.',
+                      'Irreversibility warning: once authorized with your Passkey and confirmed on Stellar Testnet, this transfer is final and cannot be reversed.'
                     )}
-                  </label>
-                  <input
-                    id="withdraw-dest"
-                    type="text"
-                    value={withdrawDest}
-                    onChange={(e) => setWithdrawDest(e.target.value)}
-                    placeholder="G... / C..."
-                    data-testid="input-withdraw-dest"
-                    className="mt-1 min-h-[38px] w-full rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 font-mono text-xs"
-                  />
+                  </p>
+
+                  <div className="flex flex-col gap-2 pt-1 sm:flex-row">
+                    <button
+                      type="button"
+                      disabled={Boolean(securityBusy)}
+                      onClick={() => setPendingWithdrawSummary(null)}
+                      data-testid="cancel-withdraw-presign-btn"
+                      className="inline-flex min-h-[40px] flex-1 items-center justify-center rounded-lg border border-[#CBD5E1] bg-white px-3 py-2 text-xs font-semibold text-[#475569] hover:bg-[#F8FAF9] disabled:opacity-50"
+                    >
+                      {t('Cancelar / Editar', 'Cancel / Edit')}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={Boolean(securityBusy)}
+                      onClick={() => void handleConfirmGaslessUsdcWithdraw()}
+                      data-testid="confirm-withdraw-presign-btn"
+                      className="inline-flex min-h-[40px] flex-1 items-center justify-center gap-1.5 rounded-lg bg-[#047857] px-3.5 py-2 text-xs font-semibold text-white hover:bg-[#065F46] disabled:opacity-60"
+                    >
+                      <Fingerprint className="h-3.5 w-3.5 shrink-0" />
+                      {t(
+                        'Confirmar retiro y firmar con Passkey',
+                        'Confirm withdrawal & sign with Passkey'
+                      )}
+                    </button>
+                  </div>
                 </div>
-                <div className="min-w-0">
-                  <label
-                    htmlFor="withdraw-amount"
-                    className="block text-[11px] font-semibold text-[#475569]"
-                  >
-                    {t('Monto (USDC)', 'Amount (USDC)')}
-                  </label>
-                  <input
-                    id="withdraw-amount"
-                    type="number"
-                    step="0.01"
-                    min="0.01"
-                    value={withdrawAmount}
-                    onChange={(e) => setWithdrawAmount(e.target.value)}
-                    data-testid="input-withdraw-amount"
-                    className="tabular-nums mt-1 min-h-[38px] w-full rounded-lg border border-[#CBD5E1] bg-white px-3 py-1.5 text-xs font-semibold"
-                  />
-                </div>
-              </div>
-              <button
-                type="submit"
-                disabled={Boolean(securityBusy)}
-                data-testid="submit-gasless-withdraw-btn"
-                className="mt-3 inline-flex min-h-[40px] w-full items-center justify-center gap-1.5 rounded-lg bg-[#0F172A] px-4 py-2 text-xs font-semibold text-white hover:bg-[#1E293B] disabled:opacity-60"
-              >
-                <Send className="h-3.5 w-3.5" />
-                {t(
-                  'Autorizar envío de USDC con Passkey',
-                  'Authorize USDC transfer with Passkey'
-                )}
-              </button>
+              )}
             </form>
 
             {securityBusy && (
@@ -1321,6 +1662,7 @@ export function WalletProvider({ children }: { children: React.ReactNode }) {
             {securityError && (
               <p
                 role="alert"
+                data-testid="security-modal-error"
                 className="mt-3 rounded-lg bg-red-50 p-2.5 text-xs font-medium text-red-700"
               >
                 {securityError}

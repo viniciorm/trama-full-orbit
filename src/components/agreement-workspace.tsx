@@ -57,6 +57,7 @@ import {
   evaluateMilestoneLifecycleActions,
   formatExactStroopsToUsdc,
   parseUsdcToStroops,
+  requiresExplicitPreSignModal,
   type LifecycleViewerRole,
 } from '@/core/domain/state-machine';
 import { WalletModalCancelledError } from '@/core/ports/wallet-auth-port';
@@ -1202,6 +1203,7 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
             : milestoneIndex !== undefined &&
                 (prepBody.operationType === 'milestone_release' ||
                   prepBody.operationType === 'milestone_approve_and_release' ||
+                  prepBody.operationType === 'milestone_dispute' ||
                   prepBody.operationType === 'dispute_resolve')
               ? data?.milestones.find((m) => m.index === milestoneIndex)
                   ?.amountUsdc ?? null
@@ -1265,70 +1267,94 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
           };
         }
 
-        const confirmed = await requestPreSignConfirmation({
-          title: opLabels[prepBody.operationType] || prepBody.operationType,
-          operationType: prepBody.operationType,
-          signerAddress: session.address,
-          signerKind: isPasskey
-            ? t(
-                'Passkey (Smart Account C...)',
-                'Passkey (Smart Account C...)'
-              )
-            : isSandboxSigner
-              ? session.walletName?.includes('Árbitro')
+        // P0.2: Only display the Pre-Sign confirmation dialog for fund-moving,
+        // release-enabling, or dispute-locking operations. Non-financial evidence
+        // registrations (`milestone_checkin`, `milestone_evidence`) inform the user
+        // inline and proceed directly to the required cryptographic signature.
+        if (requiresExplicitPreSignModal(prepBody.operationType)) {
+          const confirmed = await requestPreSignConfirmation({
+            title: opLabels[prepBody.operationType] || prepBody.operationType,
+            operationType: prepBody.operationType,
+            signerAddress: session.address,
+            signerKind: isPasskey
+              ? t(
+                  'Passkey (Smart Account C...)',
+                  'Passkey (Smart Account C...)'
+                )
+              : isSandboxSigner
+                ? session.walletName?.includes('Árbitro')
+                  ? t(
+                      'Árbitro aislado Demo Guiada (dispute_resolver · Testnet)',
+                      'Isolated Guided Demo Arbitrator (dispute_resolver · Testnet)'
+                    )
+                  : t(
+                      'Cuenta aislada Demo Guiada (Testnet)',
+                      'Isolated Guided Demo Account (Testnet)'
+                    )
+                : t('Billetera Stellar (G...)', 'Stellar Wallet (G...)'),
+            contractId: prepBody.contractId,
+            amountUsdc: opAmount,
+            netReceiverUsdc: opNet,
+            route:
+              prepBody.routeUsed === 'trustless-work-sdk-v2'
                 ? t(
-                    'Árbitro aislado Demo Guiada (dispute_resolver · Testnet)',
-                    'Isolated Guided Demo Arbitrator (dispute_resolver · Testnet)'
+                    'API REST oficial Trustless Work V2',
+                    'Official Trustless Work V2 REST API'
                   )
                 : t(
-                    'Cuenta aislada Demo Guiada (Testnet)',
-                    'Isolated Guided Demo Account (Testnet)'
-                  )
-              : t('Billetera Stellar (G...)', 'Stellar Wallet (G...)'),
-          contractId: prepBody.contractId,
-          amountUsdc: opAmount,
-          netReceiverUsdc: opNet,
-          route:
-            prepBody.routeUsed === 'trustless-work-sdk-v2'
+                    'Contrato oficial Trustless Work V2 vía Soroban RPC',
+                    'Official Trustless Work V2 Contract via Soroban RPC'
+                  ),
+            networkFee: isPasskey
               ? t(
-                  'API REST oficial Trustless Work V2',
-                  'Official Trustless Work V2 REST API'
+                  'Comisión de red cubierta por TRAMA (0 XLM)',
+                  'Network fee covered by TRAMA (0 XLM)'
                 )
               : t(
-                  'Contrato oficial Trustless Work V2 vía Soroban RPC',
-                  'Official Trustless Work V2 Contract via Soroban RPC'
+                  'Cubierta por TRAMA si tu cuenta no tiene XLM, o pagada en XLM Testnet',
+                  'Covered by TRAMA when account lacks XLM, or paid in Testnet XLM'
                 ),
-          networkFee: isPasskey
-            ? t(
-                'Comisión de red cubierta por TRAMA (0 XLM)',
-                'Network fee covered by TRAMA (0 XLM)'
-              )
-            : t(
-                'Cubierta por TRAMA si tu cuenta no tiene XLM, o pagada en XLM Testnet',
-                'Covered by TRAMA when account lacks XLM, or paid in Testnet XLM'
-              ),
-          disputeResolutionDetails,
-        });
-        if (!confirmed) {
-          throw new WalletModalCancelledError();
+            disputeResolutionDetails,
+          });
+          if (!confirmed) {
+            throw new WalletModalCancelledError();
+          }
         }
 
+        const isDirectEvidenceAuth = !requiresExplicitPreSignModal(
+          prepBody.operationType
+        );
         setActionBusy(
           `${stepLabelPrefix}${
             isPasskey
-              ? t(
-                  'Autoriza con tu Passkey (huella / Face ID / PIN)...',
-                  'Authorize with your Passkey (fingerprint / Face ID / PIN)...'
-                )
-              : isSandboxSigner
+              ? isDirectEvidenceAuth
                 ? t(
-                    'Firmando en entorno aislado de Demo Guiada...',
-                    'Signing in isolated Guided Demo sandbox...'
+                    'Confirma el sello criptográfico de evidencia con tu Passkey (0 USDC transferidos · 0 XLM)...',
+                    'Confirm cryptographic evidence seal with your Passkey (0 USDC moved · 0 XLM)...'
                   )
                 : t(
-                    'Esperando confirmación en tu billetera...',
-                    'Waiting for confirmation in your wallet...'
+                    'Autoriza con tu Passkey (huella / Face ID / PIN)...',
+                    'Authorize with your Passkey (fingerprint / Face ID / PIN)...'
                   )
+              : isSandboxSigner
+                ? isDirectEvidenceAuth
+                  ? t(
+                      'Firmando sello verificable de evidencia en Demo Guiada (0 USDC transferidos)...',
+                      'Signing verifiable evidence seal in Guided Demo (0 USDC moved)...'
+                    )
+                  : t(
+                      'Firmando en entorno aislado de Demo Guiada...',
+                      'Signing in isolated Guided Demo sandbox...'
+                    )
+                : isDirectEvidenceAuth
+                  ? t(
+                      'Confirma en tu billetera el sello de evidencia (0 USDC transferidos)...',
+                      'Confirm evidence seal in your wallet (0 USDC moved)...'
+                    )
+                  : t(
+                      'Esperando confirmación en tu billetera...',
+                      'Waiting for confirmation in your wallet...'
+                    )
           }`
         );
         phaseTracker.current = 'sign';
@@ -2091,9 +2117,17 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
               {preSign.amountUsdc && (
                 <div className="flex justify-between gap-3">
                   <dt className="text-[#64748B]">
-                    {t('Monto en operación', 'Operation amount')}
+                    {preSign.operationType === 'milestone_dispute'
+                      ? t(
+                          'Monto protegido afectado por disputa',
+                          'Protected amount affected by dispute'
+                        )
+                      : t('Monto en operación', 'Operation amount')}
                   </dt>
-                  <dd className="tabular-nums text-right font-bold text-[#0F172A]">
+                  <dd
+                    data-testid="presign-operation-amount"
+                    className="tabular-nums text-right font-bold text-[#0F172A]"
+                  >
                     {preSign.amountUsdc} USDC
                     {formatRef(preSign.amountUsdc) && (
                       <span className="block text-[10px] font-normal text-[#64748B]">
@@ -2246,6 +2280,18 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                 {t(
                   `Importante: Con esta confirmación autorizas la liberación inmediata de fondos (${preSign.amountUsdc} USDC desde la custodia hacia el prestador), no solamente la aprobación de una evidencia.`,
                   `Important: Confirming this step authorizes the immediate release of funds (${preSign.amountUsdc} USDC from escrow to the service provider), not just evidence approval.`
+                )}
+              </p>
+            )}
+
+            {preSign.operationType === 'milestone_dispute' && (
+              <p
+                data-testid="presign-open-dispute-warning"
+                className="mt-3 rounded-lg border border-[#FDE68A] bg-[#FFFBEB] p-2.5 text-[11px] font-semibold text-[#92400E]"
+              >
+                {t(
+                  `Importante: Al confirmar se registra la disputa en el contrato oficial Trustless Work V2 y quedan congelados ${preSign.amountUsdc || '0.00'} USDC de este hito bajo custodia hasta la resolución del árbitro designado.`,
+                  `Important: Confirming anchors the dispute on the official Trustless Work V2 contract and freezes this milestone's ${preSign.amountUsdc || '0.00'} USDC in escrow until resolved by the designated arbitrator.`
                 )}
               </p>
             )}
@@ -4071,6 +4117,16 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                         />
                       </div>
 
+                      <p
+                        data-testid="checkin-direct-auth-notice"
+                        className="rounded-lg border border-[#A7F3D0] bg-[#ECFDF5]/70 px-3 py-2 text-[11px] text-[#065F46]"
+                      >
+                        {t(
+                          'Autorización directa en 1 paso: al confirmar firmarás criptográficamente el registro verificable de llegada en el contrato del acuerdo (0 USDC transferidos · costo de red $0 cubierto por TRAMA).',
+                          'Direct 1-step authorization: confirming cryptographically signs your verifiable arrival record on the agreement contract (0 USDC moved · $0 network fee covered by TRAMA).'
+                        )}
+                      </p>
+
                       <button
                         type="button"
                         disabled={Boolean(actionBusy) || !checkinCode.trim()}
@@ -4313,6 +4369,16 @@ export function AgreementWorkspace({ slug }: { slug: string }) {
                           className="mt-1 w-full rounded-lg border border-[#E2E8F0] bg-white px-3 py-2 text-xs text-[#0F172A]"
                         />
                       </div>
+
+                      <p
+                        data-testid="evidence-direct-auth-notice"
+                        className="rounded-lg border border-[#A7F3D0] bg-[#ECFDF5]/70 px-3 py-2 text-[11px] text-[#065F46]"
+                      >
+                        {t(
+                          'Autorización directa en 1 paso: al registrar firmarás criptográficamente el sello SHA-256 de tu entrega en el contrato del acuerdo (0 USDC transferidos · costo de red $0 cubierto por TRAMA).',
+                          'Direct 1-step authorization: submitting cryptographically signs the SHA-256 seal of your delivery on the agreement contract (0 USDC moved · $0 network fee covered by TRAMA).'
+                        )}
+                      </p>
 
                       <button
                         type="button"

@@ -629,24 +629,43 @@ export class PasskeySmartAccountAdapter implements WalletAuthPort {
     }
 
     if (txHash !== 'ALREADY_DEPLOYED_ONCHAIN') {
-      if (session.credentialId) {
-        await this.getStorage()
-          .update(session.credentialId, {
-            deploymentStatus: 'deployed',
-            deploymentTransactionHash: txHash,
-            creationTransactionHash: txHash,
-            creationLedger: relayerBody.data?.ledger || undefined,
-          })
-          .catch(() => {});
-      }
-      await fetch('/api/smart-accounts/register', {
+      const regRes = await fetch('/api/smart-accounts/register', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           creationTxHash: txHash,
           contractId: targetAddr,
         }),
-      }).catch(() => {});
+      }).catch(() => null);
+      const regBody = (await regRes?.json().catch(() => null)) as {
+        verifiedBirth?: {
+          wasmHash?: string;
+          birthWasmHash?: string;
+          creationTxHash: string;
+          creationLedger: number;
+          constructorArgsHash?: string;
+        };
+      } | null;
+
+      if (session.credentialId) {
+        const vb = regBody?.verifiedBirth;
+        await this.getStorage()
+          .update(session.credentialId, {
+            deploymentStatus: 'deployed',
+            deploymentError: undefined,
+            deploymentTransactionHash: vb?.creationTxHash || txHash,
+            creationTransactionHash: vb?.creationTxHash || txHash,
+            creationLedger:
+              vb?.creationLedger || relayerBody.data?.ledger || undefined,
+            ...(vb?.wasmHash || vb?.birthWasmHash
+              ? { birthWasmHash: vb.wasmHash || vb.birthWasmHash }
+              : {}),
+            ...(vb?.constructorArgsHash
+              ? { birthConstructorArgsHash: vb.constructorArgsHash }
+              : {}),
+          })
+          .catch(() => {});
+      }
     }
 
     this.savePendingDeployArtifact(targetAddr, null);
@@ -762,13 +781,24 @@ export class PasskeySmartAccountAdapter implements WalletAuthPort {
 
       // Interactive "Sign in with existing Passkey" (no explicit IDs & no recovery bundle):
       // Supports BOTH deployed on-chain accounts AND undeployed Lazy-Deploy accounts in 1 biometric touch!
+      // P0.3 Security Proof: We ONLY intercept with a pre-connectWallet WebAuthn prompt when local
+      // IndexedDB actually holds an undeployed (`pending`) credential that `kit.connectWallet` would
+      // not yet find on-chain. When IndexedDB is empty (new device / browser) or all stored credentials
+      // are already deployed, `kit.connectWallet({ prompt: true })` runs 1 single WebAuthn prompt and
+      // passes `{ response, challenge }` directly into SmartAccountKit's native provenance + live ContextRule
+      // revocation + fresh assertion checks!
       if (!targetCredId && !targetContractId && !options?.recoveryBundleCode) {
         const allStored = await this.getStorage()
           .getAll()
           .catch(() => []);
+        const hasPendingLocalCredential = allStored.some(
+          (item) =>
+            (item as { deploymentStatus?: string }).deploymentStatus ===
+              'pending' || !(item as { birthConstructorArgsHash?: string }).birthConstructorArgsHash
+        );
 
         if (
-          allStored.length > 0 &&
+          hasPendingLocalCredential &&
           typeof window !== 'undefined' &&
           window.navigator?.credentials
         ) {
@@ -847,6 +877,91 @@ export class PasskeySmartAccountAdapter implements WalletAuthPort {
             targetCredId = authedCredId;
             targetContractId = stored.contractId || undefined;
           } else {
+            // User selected a synced Passkey not cached in local IndexedDB while another pending
+            // credential existed locally: verify the fresh assertion against the live on-chain
+            // verified birth signer BEFORE hydrating storage, preserving 100% of birth + live rule checks!
+            const authedCredHex = Array.from(base64UrlToUint8Array(authedCredId))
+              .map((b) => b.toString(16).padStart(2, '0'))
+              .join('');
+            const lookupRes = await fetch(
+              `/api/smart-accounts/indexer/api/lookup/${encodeURIComponent(
+                authedCredHex
+              )}`,
+              { cache: 'no-store' }
+            )
+              .then((r) => (r.ok ? r.json() : null))
+              .catch(() => null);
+            const lookupContracts = Array.isArray(lookupRes?.contracts)
+              ? (lookupRes.contracts as Array<{ contract_id?: string }>)
+              : [];
+            const candidateContractId =
+              lookupContracts.length === 1
+                ? lookupContracts[0]?.contract_id
+                : undefined;
+
+            if (candidateContractId) {
+              const regCheck = await fetch(
+                `/api/smart-accounts/register?contractId=${encodeURIComponent(
+                  candidateContractId
+                )}`,
+                { cache: 'no-store' }
+              )
+                .then((r) => (r.ok ? r.json() : null))
+                .catch(() => null);
+
+              const matchingPrimaryLiveSigner = (
+                regCheck?.signers as
+                  | Array<{
+                      contextRuleId: number;
+                      credentialId: string;
+                      publicKeyBase64Url?: string;
+                    }>
+                  | undefined
+              )?.find(
+                (s) =>
+                  s.credentialId === authedCredId &&
+                  s.contextRuleId === 0 &&
+                  Boolean(s.publicKeyBase64Url)
+              );
+
+              if (
+                matchingPrimaryLiveSigner?.publicKeyBase64Url &&
+                regCheck?.isDeployedOnChain &&
+                regCheck?.verifiedBirth?.constructorArgsHash
+              ) {
+                const livePubKey65 = base64UrlToUint8Array(
+                  matchingPrimaryLiveSigner.publicKeyBase64Url
+                );
+                await verifyFreshWebAuthnAssertionLocal({
+                  rawPublicKey65: livePubKey65,
+                  expectedChallengeBytes: challengeBytes,
+                  expectedRpId: rpId,
+                  expectedOrigin: origin,
+                  authenticatorData: new Uint8Array(assertion.authenticatorData),
+                  clientDataJSON: new Uint8Array(assertion.clientDataJSON),
+                  signatureDer: new Uint8Array(assertion.signature),
+                });
+
+                await this.getStorage()
+                  .save({
+                    credentialId: authedCredId,
+                    publicKey: livePubKey65,
+                    contractId: candidateContractId,
+                    createdAt: Date.now(),
+                    isPrimary: true,
+                    deploymentStatus: 'deployed',
+                    birthWasmHash: regCheck.verifiedBirth.birthWasmHash,
+                    creationTransactionHash:
+                      regCheck.verifiedBirth.creationTxHash,
+                    creationLedger: regCheck.verifiedBirth.creationLedger,
+                    birthConstructorArgsHash:
+                      regCheck.verifiedBirth.constructorArgsHash,
+                  } as unknown as Parameters<IndexedDBStorage['save']>[0])
+                  .catch(() => {});
+
+                targetContractId = candidateContractId;
+              }
+            }
             targetCredId = authedCredId;
           }
         }
@@ -910,7 +1025,9 @@ export class PasskeySmartAccountAdapter implements WalletAuthPort {
                   fresh: Boolean(options?.recoveryBundleCode),
                 }
               : {
-                  prompt: true,
+                  // Interactive "Sign in with existing Passkey" MUST always require 1 fresh
+                  // biometric/PIN assertion (never 0 silent restore, never 2 double prompts).
+                  fresh: true,
                 }
           );
           break;
@@ -1382,10 +1499,38 @@ export class PasskeySmartAccountAdapter implements WalletAuthPort {
     if (!currentSession) {
       throw new Error('Conecta primero tu cuenta Passkey activa.');
     }
+    const cleanDest = destinationAddress.trim();
+
+    // P0.3 Defense-in-depth: pre-verify sponsorship eligibility, voucher quota, balance,
+    // destination trustline, and live credential status BEFORE triggering any WebAuthn prompt!
+    const preflightUrl = `/api/relayer?action=preflight_usdc_egress&contractId=${encodeURIComponent(
+      currentSession.address
+    )}&destination=${encodeURIComponent(cleanDest)}&amountUsdc=${encodeURIComponent(
+      String(amountUsdc)
+    )}${
+      currentSession.credentialId
+        ? `&credentialId=${encodeURIComponent(currentSession.credentialId)}`
+        : ''
+    }`;
+    const preflightRes = await fetch(preflightUrl, { cache: 'no-store' });
+    const preflightBody = (await preflightRes.json().catch(() => ({}))) as {
+      eligible?: boolean;
+      code?: string;
+      message?: string;
+    };
+    if (!preflightRes.ok || !preflightBody.eligible) {
+      throw new DomainRuleError(
+        preflightBody.code || 'USDC_EGRESS_PREFLIGHT_REJECTED',
+        preflightBody.message ||
+          'Esta transferencia no cumple los requisitos de patrocinio en Stellar Testnet.',
+        preflightRes.status || 403
+      );
+    }
+
     const { kit } = await this.ensureKitConnectedForAddress(
       currentSession.address
     );
-    const res = await kit.transfer(USDC_SAC, destinationAddress.trim(), amountUsdc);
+    const res = await kit.transfer(USDC_SAC, cleanDest, amountUsdc);
     if (!res.success || !res.hash) {
       throw new Error(
         txResultErrorMessage(

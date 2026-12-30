@@ -65,6 +65,7 @@ export async function GET(request: NextRequest) {
         validUntilLedger: s.validUntilLedger,
         credentialId: s.credentialIdBase64Url,
         credentialIdHex: s.credentialIdHex,
+        publicKeyBase64Url: s.publicKeyBytes.toString('base64url'),
       })),
     });
   } catch (error) {

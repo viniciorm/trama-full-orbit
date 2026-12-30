@@ -547,7 +547,7 @@ describe('BUG-FO-005 — Expired Lazy-Deploy CreateContractV2 Refresh & Existing
     expect(reconnected.pendingDeployPayload?.auth).toHaveLength(1);
   });
 
-  it('passes `{ prompt: true }` when IndexedDB is empty (new device) and preserves original SmartAccountKit error codes & ES/EN messages', async () => {
+  it('passes `{ fresh: true }` when IndexedDB is empty (new device) and preserves original SmartAccountKit error codes & ES/EN messages', async () => {
     const emptyStorage = new MemoryStorage();
     const localStore = new Map<string, string>();
     vi.stubGlobal('window', {
@@ -594,7 +594,7 @@ describe('BUG-FO-005 — Expired Lazy-Deploy CreateContractV2 Refresh & Existing
     });
 
     const connected = await adapter.connectExistingPasskey();
-    expect(capturedConnectOpts).toEqual({ prompt: true });
+    expect(capturedConnectOpts).toEqual({ fresh: true });
     expect(connected.address).toBe(
       'CA7BUH2ITW3P6SXRWAUBASNRAJYJNF2ZF4CHOMLEHDVAMMIOOVU7E3TQ'
     );

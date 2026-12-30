@@ -68,6 +68,21 @@ export function isSmartAccountContractAddress(address: string): boolean {
   return StrKey.isValidContract(address);
 }
 
+/**
+ * Operations that strictly anchor verifiable milestone status/evidence on-chain
+ * (`change_milestone_status`) without transferring, approving, or freezing funds.
+ * P0.2 removes redundant Pre-Sign summary modals on these non-financial operations
+ * while preserving 100% of required on-chain cryptographic signatures (`require_auth`).
+ */
+export const NON_FINANCIAL_EVIDENCE_OPERATIONS: ReadonlySet<string> = new Set([
+  'milestone_checkin',
+  'milestone_evidence',
+]);
+
+export function requiresExplicitPreSignModal(operationType: string): boolean {
+  return !NON_FINANCIAL_EVIDENCE_OPERATIONS.has(operationType.trim());
+}
+
 export function parseUsdcToStroops(amountUsdc: string | number): bigint {
   if (typeof amountUsdc === 'string') {
     const trimmed = amountUsdc.trim();
