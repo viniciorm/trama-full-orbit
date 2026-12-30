@@ -1,9 +1,9 @@
-# TRAMA — Dossier de Evidencias Verificables en Stellar Testnet (`v0.3.4-full-orbit` + candidato `v0.3.5`)
+# TRAMA — Dossier de Evidencias Verificables en Stellar Testnet (`v0.3.5-full-orbit`)
 
-Este directorio consolida las evidencias técnicas on-chain, auditorías forenses de costos Soroban, matrices de interoperabilidad `G↔C`, cierres de seguridad y recibos verificables de **TRAMA Full Orbit (`v0.3.4-full-orbit` y rama candidata `v0.3.5`)**, manteniendo una **separación estricta e inalterada** respecto del archivo histórico de la entrega **Baseline Stellar Chile (`v0.2.0-testnet`)**.
+Este directorio consolida las evidencias técnicas on-chain, auditorías forenses de costos Soroban, matrices de interoperabilidad `G↔C`, cierres de seguridad y recibos verificables de **TRAMA Full Orbit (`v0.3.5-full-orbit`, conservando `v0.3.4-full-orbit` como punto de rollback)**, manteniendo una **separación estricta e inalterada** respecto del archivo histórico de la entrega **Baseline Stellar Chile (`v0.2.0-testnet`)**.
 
-- **Aplicación pública Full Orbit (`v0.3.4-full-orbit`):** https://trama-full-orbit.vercel.app/
-- **Repositorio independiente Full Orbit:** https://github.com/viniciorm/trama-full-orbit
+- **Aplicación pública Full Orbit (`v0.3.5-full-orbit`):** https://trama-full-orbit.vercel.app/
+- **Repositorio independiente Full Orbit:** https://github.com/viniciorm/trama-full-orbit ([`CHANGELOG.md`](../../CHANGELOG.md))
 - **Baseline histórico preservado sin modificaciones (`v0.2.0-testnet`):** https://github.com/viniciorm/trama-stellar (`2fd3b0c36858a22abc80e44d21d60acb4938aeec`) · https://trama-stellar.vercel.app/
 - **Red operativa única:** Stellar Testnet (`Test SDF Network ; September 2015`, RPC `https://soroban-testnet.stellar.org`, `USDC` de prueba sin valor monetario real, SAC `SEP-41`: `CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA`)
 
@@ -61,18 +61,19 @@ Todas las evidencias de esta sección fueron generadas exclusivamente sobre la i
 6. **[`WAVE-0-PRESERVATION-AND-ELIGIBILITY.md`](./WAVE-0-PRESERVATION-AND-ELIGIBILITY.md) & [`ELIGIBILITY-VERIFICATION-OLA2.md`](./ELIGIBILITY-VERIFICATION-OLA2.md):** Evidencia de preservación e independencia de infraestructura respecto a Stellar Chile.
 7. **Recorrido Manual Real Multidispositivo con Passkeys en Computador Windows y Android (`D5` · 28–29 Dic 2026):**
    - Acuerdo público liquidado (`encuentro-escenico-santiago-123ad8a2a5a0850d` · `TRAMA-MY8MZ734-5488` · `1.00 USDC` → `0.9970 USDC` netos · saldo final `0.00 USDC`): Contrato TW V2 [`CALI3DU7UIFVU5QQYNLYYHJABJBVR5JQ5SOYIGM7EIM2DLIWF32K7RRF`](https://viewer.trustlesswork.com/testnet/v2/CALI3DU7UIFVU5QQYNLYYHJABJBVR5JQ5SOYIGM7EIM2DLIWF32K7RRF) (`C_client`: `CA6POHFMYTBLIIS5A4GZ6UGTCMWYIAJP5XQCGD43KGOPEWBK22XZRBDT` ↔ `C_provider`: `CA7BUH2ITW3P6SXRWAUBASNRAJYJNF2ZF4CHOMLEHDVAMMIOOVU7E3TQ`, `7` recibos on-chain). Documentado como validación manual interna del desarrollador (video `https://youtu.be/NnNQRZPsFJM`), sin atribuir mecanismos biométricos individuales no auditados por separado ni sustituir sesiones externas pendientes.
-8. **[`v035-d4-c-address-arbiter-testnet.json`](./v035-d4-c-address-arbiter-testnet.json) — Árbitro Externo con Smart Account Passkey (`C...`, Lazy Deploy + `resolve_dispute` 50/50 · `D4` y Regresión Compuerta 4):**
-   - Contratos TW V2 verificados: [`CAAV2ODCUYUD5WUK7SU6TGQ6FSMEWYLNOQWATHTELQ5AR74GGXQ77T6D`](https://viewer.trustlesswork.com/testnet/v2/CAAV2ODCUYUD5WUK7SU6TGQ6FSMEWYLNOQWATHTELQ5AR74GGXQ77T6D) y [`CBB3QH27FSLKFGP5CCSYZFP7RBJJEC2FTXF5WQEYGR36XUKTW7STINWE`](https://viewer.trustlesswork.com/testnet/v2/CBB3QH27FSLKFGP5CCSYZFP7RBJJEC2FTXF5WQEYGR36XUKTW7STINWE) (`3` Smart Accounts Passkey con Lazy Deploy `0 XLM` -> disputa en Hito 1 -> JIT Lazy Deploy + `resolve_dispute` 50/50 en Tx [`ce555ca2da6496513b429176434fbabf5d1e6459cb3a289de59aee8fca7c2aee`](https://stellar.expert/explorer/testnet/tx/ce555ca2da6496513b429176434fbabf5d1e6459cb3a289de59aee8fca7c2aee) y [`797018b2d30e2e950672e57b55b484bc44e87f702472dc2a4edfe9cdeeae5fe8`](https://stellar.expert/explorer/testnet/tx/797018b2d30e2e950672e57b55b484bc44e87f702472dc2a4edfe9cdeeae5fe8) -> Hito 2 liberado en 1 firma -> `0.0000000 USDC` saldo final), más regresión E2E en navegador de 3 roles en Compuerta 4 ([`CD6M4PKELEJRGLHNTRVUJCDCV7KUR6FYZXQ6M54EHTCYX4U7VFRL4NTD`](https://viewer.trustlesswork.com/testnet/v2/CD6M4PKELEJRGLHNTRVUJCDCV7KUR6FYZXQ6M54EHTCYX4U7VFRL4NTD)).
-9. **[`bug-fo-006-lifecycle-ux-public-e2e.json`](./bug-fo-006-lifecycle-ux-public-e2e.json) — Regresión Pública de Ciclo de Vida `v0.3.4-full-orbit`:**
-   - Contrato TW V2: [`CCJM2IZT2GR4LPDAGLO4G7DJKU5FQVQTWKLT6XVDUKPAADISOSJ7XRQL`](https://viewer.trustlesswork.com/testnet/v2/CCJM2IZT2GR4LPDAGLO4G7DJKU5FQVQTWKLT6XVDUKPAADISOSJ7XRQL).
+8. **[`v035-d4-c-address-arbiter-testnet.json`](./v035-d4-c-address-arbiter-testnet.json) — Árbitro Externo con Smart Account Passkey (`C...`, Lazy Deploy + `resolve_dispute` 50/50 · `D4`) y Regresión E2E `0%` TRAMA Fee (`v0.3.5-full-orbit`):**
+   - Contratos TW V2 con Árbitro Passkey `C...` (`0%` comisión TRAMA): [`CAAV2ODCUYUD5WUK7SU6TGQ6FSMEWYLNOQWATHTELQ5AR74GGXQ77T6D`](https://viewer.trustlesswork.com/testnet/v2/CAAV2ODCUYUD5WUK7SU6TGQ6FSMEWYLNOQWATHTELQ5AR74GGXQ77T6D) y [`CBB3QH27FSLKFGP5CCSYZFP7RBJJEC2FTXF5WQEYGR36XUKTW7STINWE`](https://viewer.trustlesswork.com/testnet/v2/CBB3QH27FSLKFGP5CCSYZFP7RBJJEC2FTXF5WQEYGR36XUKTW7STINWE) (`3` Smart Accounts Passkey con Lazy Deploy `0 XLM` -> disputa en Hito 1 -> JIT Lazy Deploy + `resolve_dispute` 50/50 en Tx [`ce555ca2da6496513b429176434fbabf5d1e6459cb3a289de59aee8fca7c2aee`](https://stellar.expert/explorer/testnet/tx/ce555ca2da6496513b429176434fbabf5d1e6459cb3a289de59aee8fca7c2aee) y [`797018b2d30e2e950672e57b55b484bc44e87f702472dc2a4edfe9cdeeae5fe8`](https://stellar.expert/explorer/testnet/tx/797018b2d30e2e950672e57b55b484bc44e87f702472dc2a4edfe9cdeeae5fe8) -> Hito 2 liberado en 1 firma -> `0.0000000 USDC` saldo final).
+   - Recorrido completo en navegador de 3 roles + resolución arbitral `50/50` con **`0%` comisión TRAMA** (`2.50 USDC` → `1.74475 USDC` prestador + `0.74775 USDC` contratante + `0.0075 USDC` protocolo TW `0.3%` → `0.00 USDC` saldo final, `7` recibos): [`CD6VV4SHOCYDSK57DOHUWOOFFN5W72VOARWP6O2I4MK5EHCFM27B42YG`](https://viewer.trustlesswork.com/testnet/v2/CD6VV4SHOCYDSK57DOHUWOOFFN5W72VOARWP6O2I4MK5EHCFM27B42YG) (TX resolución [`3c33682baf39cd6b0f0a3908d9299aff31c91c089c957cad5e6eb664c8128074`](https://stellar.expert/explorer/testnet/tx/3c33682baf39cd6b0f0a3908d9299aff31c91c089c957cad5e6eb664c8128074)).
+9. **Regresión Pública de Ciclo de Vida `v0.3.4-full-orbit` (`BUG-FO-006`):**
+   - Contrato TW V2 verificado en exploradores públicos: [`CCJM2IZT2GR4LPDAGLO4G7DJKU5FQVQTWKLT6XVDUKPAADISOSJ7XRQL`](https://viewer.trustlesswork.com/testnet/v2/CCJM2IZT2GR4LPDAGLO4G7DJKU5FQVQTWKLT6XVDUKPAADISOSJ7XRQL) · [Stellar Expert](https://stellar.expert/explorer/testnet/contract/CCJM2IZT2GR4LPDAGLO4G7DJKU5FQVQTWKLT6XVDUKPAADISOSJ7XRQL).
 
-### A.3 Estado Actual de la Suite de Calidad (`v0.3.4-full-orbit` / rama `feature/v0.3.5-user-first-polish`)
+### A.3 Estado Actual de la Suite de Calidad (`v0.3.5-full-orbit`)
 
 | Verificación | Comando | Resultado verificado |
 | :--- | :--- | :--- |
 | Auditoría de higiene Git y cero secretos | `node scripts/audit-git-hygiene.mjs` | **`0` hallazgos** en todo el árbol y el historial Git completo |
 | Chequeo estricto de tipos TypeScript | `pnpm typecheck` | **`0` errores** (`tsc --noEmit`) |
-| Suite unitaria e integración PostgreSQL | `pnpm test` | **`21` suites aprobadas · `87/87` tests en verde (`100%` determinísticos / offline-safe)** |
+| Suite unitaria e integración PostgreSQL | `pnpm test` | **`21` suites aprobadas · `90/90` tests en verde (`100%` determinísticos / offline-safe)** |
 | Compilación productiva Next.js 15 | `pnpm build` | **Compilación exitosa** |
 
 ---

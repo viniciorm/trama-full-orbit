@@ -1,0 +1,63 @@
+# Changelog — TRAMA Full Orbit
+
+All notable technical, UX, security, and verification milestones of **TRAMA Full Orbit** ([`viniciorm/trama-full-orbit`](https://github.com/viniciorm/trama-full-orbit)) are documented in this file.
+
+> **Provenance & Preservation Notice:** The regional MVP baseline delivered to *Build Your Bridge — Stellar Chile* (**`v0.2.0-testnet`**, commit `2fd3b0c36858a22abc80e44d21d60acb4938aeec`) remains **100% frozen and untouched** in its original repository ([`viniciorm/trama-stellar`](https://github.com/viniciorm/trama-stellar)), deployment (`https://trama-stellar.vercel.app/`), and database.
+
+---
+
+## [`v0.3.5-full-orbit`](https://github.com/viniciorm/trama-full-orbit/releases/tag/v0.3.5-full-orbit) — 2026-12-30
+
+### Highlights (User-First Polish, Progressive Disclosure, Accessibility & Security Hardening)
+- **Progressive Disclosure (`D2`):** Added two user-selectable view modes across internal workspaces (`/nuevo`, `/acuerdos/[slug]`) and the header:
+  - **Simple Mode (default):** Plain-language everyday terminology (*Protected money*, *Receipts*, *Passkey / Biometrics*) with technical contract details neatly folded.
+  - **Audit · Web3 Mode (`?view=advanced`):** Full technical transparency exposing full `C...`/`G...` addresses, Soroban contract IDs, `SHA-256` commitments, ledger numbers, live Soroban RPC contract state, and explorer deep links.
+- **WCAG 2.1 AA Contrast & Keyboard Accessibility (`D3`):**
+  - Hardened color tokens (`#047857` primary emerald action buttons, `#3F4756`/`#475569` secondary text, `#0B1020` obsidian header) verified across **17 foreground/background token pairs (`>= 4.5:1`)** in automated unit tests.
+  - Added `Skip to main content` link, cyclic focus trap + `Escape` dismissal + focus restoration across all 4 modal dialogs and the mobile header drawer (`useAccessibleModal`), `aria-current="step"` on the 5-stage lifecycle stepper, and `role="tablist"` / `role="tab"` / `role="tabpanel"` semantics.
+- **Human-First Hybrid Editorial Landing (`D7`) with Video Continuity:**
+  - Obsidian header (`#0B1020`) with official `trama-logo-primary.svg` and simplified single-row mobile controls on `/`, warm ivory surface (`#FAF8F4`), role-differentiated primary CTAs, interactive `Client ↔ Provider` Bilateral Pact Board (explicitly labeled *Illustrative example* with full non-truncated mobile labels at `360px`–`390px`), woven dual-ribbon `Agree · Protect · Verify · Pay`, 3 original documentary photographs (`/public/landing/*.jpg`), and dark *Built on Stellar. Designed for everyone.* technical architecture section (*"Building trust between people who work together."*).
+  - Preserved the light header (`bg-white/95` + `trama-logo-light.svg`) and internal layout on `/nuevo` and `/acuerdos/[slug]` for 100% visual continuity with the published `1:56` English walkthrough video (`https://youtu.be/NnNQRZPsFJM`).
+- **External Passkey Smart Account (`C...`) Dispute Arbiters (`D4`):**
+  - Enabled optional external `C...` (Passkey Smart Account) or `G...` addresses as `dispute_resolver` in agreement creation, enforcing strict separation from `clientAddress` and `providerAddress` and persisting cross-device Lazy-Deploy payloads so undeployed `C...` arbiters deploy just-in-time on `resolve_dispute`.
+- **Relayer & WebAuthn Security Hardening:**
+  - Enforced `callerContext` (`'public_http'` vs. `'internal_agreement_service'`) on `/api/relayer` so public HTTP requests strictly accept `create_smart_account` only.
+  - Isolated off-chain WebAuthn/ManageData challenge domains (`deliverable-reveal`, `extension-mutation`, `cancel-unfunded`) and pinned `expectedRpId`.
+  - Added post-funding Soroban RPC replica-lag retry (`getLiveEscrowContractState`) and downloadable `.txt` backup credential bundle + `MEMO` exchange warning on `C...` withdrawals.
+- **Fee-Regime Clarity & Zero-Fee Dispute Summation Fix:**
+  - Unified `resolveAgreementFeeRegime` and `formatFeePolicyParenthetical` across the landing, sidebar, pre-sign modal, arbitrator live preview, and PDF/JSON settlement certificates to distinguish **`0%` TRAMA fee** on new Full Orbit operations (`0.3%` official Trustless Work protocol fee only) from preserved read-only historical Stellar Chile (`v0.2.0-testnet`) records (`1%` historical test parameter kept unaltered on-chain).
+  - Fixed zero-amount stroop summation (`sumNonNegativeUsdcAmounts`) when opening the `resolve_dispute` pre-sign summary under `0%` TRAMA fee.
+- **Quality & Verifiable Stellar Testnet Artifacts (`v0.3.5`):**
+  - **`21/21` Vitest suites passed (`90/90` tests)** · `0` TypeScript errors · `0` Git hygiene findings.
+  - External Passkey `C...` Lazy-Deploy Arbitrator 50/50 settlements on Stellar Testnet:
+    - [`CAAV2ODCUYUD5WUK7SU6TGQ6FSMEWYLNOQWATHTELQ5AR74GGXQ77T6D`](https://viewer.trustlesswork.com/testnet/v2/CAAV2ODCUYUD5WUK7SU6TGQ6FSMEWYLNOQWATHTELQ5AR74GGXQ77T6D) ([Resolve TX `ce555ca2...`](https://stellar.expert/explorer/testnet/tx/ce555ca2da6496513b429176434fbabf5d1e6459cb3a289de59aee8fca7c2aee))
+    - [`CBB3QH27FSLKFGP5CCSYZFP7RBJJEC2FTXF5WQEYGR36XUKTW7STINWE`](https://viewer.trustlesswork.com/testnet/v2/CBB3QH27FSLKFGP5CCSYZFP7RBJJEC2FTXF5WQEYGR36XUKTW7STINWE) ([Resolve TX `797018b2...`](https://stellar.expert/explorer/testnet/tx/797018b2d30e2e950672e57b55b484bc44e87f702472dc2a4edfe9cdeeae5fe8))
+  - Full 3-role browser Guided Demo + 50/50 Arbitrator settlement with `0%` TRAMA fee (`2.50 USDC` → `1.74475 USDC` net provider + `0.74775 USDC` net client + `0.0075 USDC` TW `0.3%` → `0.00 USDC` left, 7 receipts):
+    - [`CD6VV4SHOCYDSK57DOHUWOOFFN5W72VOARWP6O2I4MK5EHCFM27B42YG`](https://viewer.trustlesswork.com/testnet/v2/CD6VV4SHOCYDSK57DOHUWOOFFN5W72VOARWP6O2I4MK5EHCFM27B42YG) ([Resolve TX `3c33682b...`](https://stellar.expert/explorer/testnet/tx/3c33682baf39cd6b0f0a3908d9299aff31c91c089c957cad5e6eb664c8128074))
+
+---
+
+## [`v0.3.4-full-orbit`](https://github.com/viniciorm/trama-full-orbit/releases/tag/v0.3.4-full-orbit) — 2026-12-29 *(Preserved Rollback Point)*
+
+- **`BUG-FO-006` Lifecycle Action Matrix:** Enforced role- and state-aware action visibility and server-side guards across all agreement and milestone states (hiding obsolete invitation copying on funded/settled agreements and hiding deadline extension requests once milestone evidence is submitted, while keeping audit links and PDF/JSON certificates permanently accessible). Verified on contract [`CCJM2IZT2GR4LPDAGLO4G7DJKU5FQVQTWKLT6XVDUKPAADISOSJ7XRQL`](https://viewer.trustlesswork.com/testnet/v2/CCJM2IZT2GR4LPDAGLO4G7DJKU5FQVQTWKLT6XVDUKPAADISOSJ7XRQL).
+
+---
+
+## `v0.3.1-full-orbit` – `v0.3.3-full-orbit` — 2026-12-28 to 2026-12-29
+
+- **`v0.3.3-full-orbit` (`BUG-FO-005`):** Auto-renewal of expired Lazy-Deploy `CreateContractV2` authorizations (`Error(Auth, InvalidInput)`) and seamless 1-touch reconnection for existing Passkeys; verified manually across Windows PC + Android device on [`CALI3DU7UIFVU5QQYNLYYHJABJBVR5JQ5SOYIGM7EIM2DLIWF32K7RRF`](https://viewer.trustlesswork.com/testnet/v2/CALI3DU7UIFVU5QQYNLYYHJABJBVR5JQ5SOYIGM7EIM2DLIWF32K7RRF).
+- **`v0.3.2-full-orbit` (`BUG-FO-004`):** Fixed RFC 4648 Base64URL normalization (`_` → `/`, `-` → `+`) across WebAuthn Passkey challenges, recovery bundles, and deliverable access proofs.
+- **`v0.3.1-full-orbit` (`BUG-FO-003`):** Replaced unreachable sample URLs in Guided Demo with genuine domain-hosted sample preview routes (`/acuerdos/[slug]/demo-entregable/[milestoneNumber]`) and authenticated private HTTPS deliverable reveal for real agreements.
+
+---
+
+## `v0.3.0-full-orbit` — 2026-12-28
+
+- **User-First Architecture:** WebAuthn Passkeys (`secp256r1` `CAP-0051`) + OpenZeppelin Smart Accounts (`C...`, `smart-account-kit@0.11.1`), Safe Lazy Deploy (`0` signup txs), OpenZeppelin Relayer Channels + deterministic `FeeBump` failover, `Pool A/B/C` economic guards, and Protocol 30 dynamic fee tolerance (`BUG-FO-002`).
+- **Official Trustless Work V2 1-Tx Factory & 3-Role Guided Demo (`BUG-FO-001`):** Atomic `tw_new_multi_release_escrow` deployment, full `G↔C` interoperability, 1-signature `approve_and_release_milestones`, 3-role isolated Guided Demo (`Client`, `Provider`, `Arbitrator` on [`CDKE2TPWO4VT5OBTBK537ZSBQQOR7KXBVEZHRC7KSTCGQMYDJ22BQVJE`](https://viewer.trustlesswork.com/testnet/v2/CDKE2TPWO4VT5OBTBK537ZSBQQOR7KXBVEZHRC7KSTCGQMYDJ22BQVJE)), 6 Smart Brief templates, `ES/EN` i18n, 8 live Reflector (`SEP-40`) reference currencies, printable PDF & verifiable JSON Zero-PII settlement certificates, and decoupled `KoyweRampAdapter` (`RampPort`).
+
+---
+
+## `v0.2.0-testnet` — 2026-12-20 *(Frozen Stellar Chile Baseline)*
+
+- Frozen regional MVP delivered to *Build Your Bridge — Stellar Chile* ([`viniciorm/trama-stellar`](https://github.com/viniciorm/trama-stellar), commit `2fd3b0c36858a22abc80e44d21d60acb4938aeec`, `https://trama-stellar.vercel.app/`), preserved completely untouched.
