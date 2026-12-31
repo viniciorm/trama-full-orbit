@@ -10,20 +10,37 @@
 <p align="center"><strong>Your work matters. So does your money. · Built on Stellar. Designed for everyone.</strong></p>
 
 <p align="center">
-  <a href="https://trama-full-orbit.vercel.app/"><img alt="Live Demo: trama-full-orbit.vercel.app" src="https://img.shields.io/badge/Live%20Demo-trama--full--orbit.vercel.app-059669.svg"></a>
+  <a href="https://trama-full-orbit.vercel.app/"><img alt="Live App: trama-full-orbit.vercel.app" src="https://img.shields.io/badge/Live%20App-trama--full--orbit.vercel.app-047857.svg"></a>
+  <a href="https://drive.google.com/drive/folders/1pzME306q8Kp7VH17LsKBRElQXNGNzdVm"><img alt="Judge Review Pack: Google Drive" src="https://img.shields.io/badge/Judge%20Review%20Pack-Google%20Drive-6d4aff.svg"></a>
+  <a href="./docs/evidence/README.md"><img alt="Tests: 95 Passed (22 Suites)" src="https://img.shields.io/badge/Tests-95%20Passed%20(22%20Suites)-059669.svg"></a>
+  <a href="https://github.com/viniciorm/trama-full-orbit/releases/tag/v0.3.6-full-orbit"><img alt="Release: v0.3.6-full-orbit" src="https://img.shields.io/badge/Release-v0.3.6--full--orbit-0f172a.svg"></a>
+  <a href="https://stellar.expert/explorer/testnet"><img alt="Network: Stellar Testnet" src="https://img.shields.io/badge/Stellar-Testnet-1e293b.svg"></a>
   <a href="./LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-10b981.svg"></a>
-  <a href="https://stellar.expert/explorer/testnet"><img alt="Network: Stellar Testnet" src="https://img.shields.io/badge/Stellar-Testnet-0f172a.svg"></a>
-  <a href="https://github.com/viniciorm/trama-full-orbit/releases/tag/v0.3.6-full-orbit"><img alt="Release: v0.3.6-full-orbit" src="https://img.shields.io/badge/Release-v0.3.6--full--orbit-6d4aff.svg"></a>
 </p>
 
 <p align="center">
-  <a href="https://trama-full-orbit.vercel.app/"><strong>Live Public App</strong></a> ·
-  <a href="https://youtu.be/NnNQRZPsFJM"><strong>Demo Video (EN)</strong></a> ·
-  <a href="./docs/EVALUATION-GUIDE-3-MIN.md"><strong>3-Minute Evaluator Guide</strong></a> ·
-  <a href="./CHANGELOG.md"><strong>Changelog</strong></a> ·
-  <a href="./docs/evidence/TRAMA-SOROBAN-COST-AUDIT.md"><strong>Soroban Economic Audit</strong></a> ·
-  <a href="./docs/architecture/TRUSTLESS-WORK-V2-COMPATIBILITY-MATRIX.md"><strong>Trustless Work V2 Matrix</strong></a> ·
-  <a href="./docs/evidence/README.md"><strong>On-Chain Evidence Dossier</strong></a>
+  <a href="https://trama-full-orbit.vercel.app/"><strong>Live App</strong></a> ·
+  <a href="https://youtu.be/NnNQRZPsFJM"><strong>Demo Video (1:56 EN)</strong></a> ·
+  <a href="https://drive.google.com/drive/folders/1pzME306q8Kp7VH17LsKBRElQXNGNzdVm"><strong>Judge Review Pack</strong></a> ·
+  <a href="./docs/EVALUATION-GUIDE-3-MIN.md"><strong>3-Min Evaluator Guide</strong></a> ·
+  <a href="https://trama-full-orbit.vercel.app/?view=advanced"><strong>Technical Mode (<code>?view=advanced</code>)</strong></a>
+</p>
+
+<p align="center">
+  <a href="./docs/ARCHITECTURE.md">Architecture</a> ·
+  <a href="./docs/PRODUCT.md">Product</a> ·
+  <a href="./docs/ROADMAP.md">Roadmap</a> ·
+  <a href="./docs/evidence/README.md">Evidence</a> ·
+  <a href="./docs/security/WAVE-1-SECURITY-CLOSURE.md">Security</a> ·
+  <a href="./CHANGELOG.md">Changelog</a> ·
+  <a href="./docs/evidence/TRAMA-SOROBAN-COST-AUDIT.md">Soroban Cost Audit</a> ·
+  <a href="./docs/architecture/TRUSTLESS-WORK-V2-COMPATIBILITY-MATRIX.md">Trustless Work V2 Matrix</a>
+</p>
+
+<p align="center">
+  <a href="https://trama-full-orbit.vercel.app/">
+    <img alt="TRAMA Desktop and Mobile Experience — Human-First Landing, Audit/Web3 Mode, Mobile Passkey Onboarding & 3-Role Guided Demo" src="./docs/assets/trama-desktop-mobile-showcase.png" width="100%">
+  </a>
 </p>
 
 ---
@@ -38,7 +55,7 @@ Independent professionals need confidence that they will get paid. Clients need 
 4. The provider registers a check-in or delivery evidence; the client reviews and approves the milestone.
 5. The parties can consult the payment receipts and export a digital settlement certificate. A designated arbitrator may resolve disputes under the agreement's configured rules.
 
-**Try TRAMA:** [Public Testnet app](https://trama-full-orbit.vercel.app/) · [Watch the 1:56 English walkthrough](https://youtu.be/NnNQRZPsFJM) · [3-minute evaluator guide](./docs/EVALUATION-GUIDE-3-MIN.md).
+**Try TRAMA:** [Live App](https://trama-full-orbit.vercel.app/) · [Technical Mode (`Audit · Web3`)](https://trama-full-orbit.vercel.app/?view=advanced) · [Watch the 1:56 English walkthrough](https://youtu.be/NnNQRZPsFJM) · [Judge Review Pack (Drive)](https://drive.google.com/drive/folders/1pzME306q8Kp7VH17LsKBRElQXNGNzdVm) · [3-minute evaluator guide](./docs/EVALUATION-GUIDE-3-MIN.md).
 
 The video is an edited recording of the developer's actual desktop/mobile Testnet walkthrough, not a simulated UI or an independent external user study. It shows a photographer and organizer settling two payment milestones (0.40 and 0.60 test USDC), the resulting certificate and Trustless Work Viewer. Internal pages (`/nuevo` and `/acuerdos/[slug]`) preserve full layout continuity with the recorded walkthrough; the active published release is [v0.3.6-full-orbit](https://github.com/viniciorm/trama-full-orbit/releases/tag/v0.3.6-full-orbit) (with [v0.3.5-full-orbit](https://github.com/viniciorm/trama-full-orbit/releases/tag/v0.3.5-full-orbit) and [v0.3.4-full-orbit](https://github.com/viniciorm/trama-full-orbit/releases/tag/v0.3.4-full-orbit) preserved intact as instant rollback releases; see [`CHANGELOG.md`](./CHANGELOG.md)).
 
