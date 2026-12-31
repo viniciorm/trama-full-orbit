@@ -1,6 +1,6 @@
 # ROADMAP.md — Plan de Evolución por Etapas y Gobernanza Comercial de Arbitraje
 
-El roadmap de **TRAMA** prioriza entregar capacidades completas, auditables y sostenibles sobre **Stellar**, separando claramente lo verificado hoy en **Stellar Testnet (`v0.3.5-full-orbit`)** de las decisiones operativas, jurídicas y comerciales requeridas antes de operar con dinero real en **Stellar Mainnet**.
+El roadmap de **TRAMA** prioriza entregar capacidades completas, auditables y sostenibles sobre **Stellar**, separando claramente lo verificado hoy en **Stellar Testnet (`v0.3.6-full-orbit`)** de las evoluciones de producto y las decisiones operativas, jurídicas y comerciales requeridas antes de operar con dinero real en **Stellar Mainnet**.
 
 ---
 
@@ -10,14 +10,29 @@ El roadmap de **TRAMA** prioriza entregar capacidades completas, auditables y so
 
 ---
 
-## Etapa 2 (Completada — `v0.3.5-full-orbit` en Stellar Testnet): Experiencia User-First, Divulgación Progresiva, Smart Accounts y Motor Multisectorial
+## Etapa 2 (Completada — `v0.3.6-full-orbit` en Stellar Testnet): Experiencia User-First de Acceso y Operación, Smart Accounts y Motor Multisectorial
 
-- **Onboarding sin fricción Web3 (`Passkeys` + OpenZeppelin Smart Accounts `C...`):** WebAuthn `secp256r1` nativo, **Safe Lazy Deploy** (`0` transacciones al registrarse), recuperación multidispositivo, Passkey de respaldo (`ContextRule 1+`), revocación on-chain y verificación directa contra Soroban RPC (`getLedgerEntries`).
-- **Patrocinio de gas (`0 XLM` para el usuario) y protección económica `Pool A/B/C`:** Integración con **OpenZeppelin Relayer Channels**, failover determinístico `FeeBump`, despliegue en 1 transacción vía **Factory oficial TW V2**, aprobación y liberación en 1 firma (`approve_and_release_milestones`) y reserva protegida `Pool C` (*Never-Strand-Funded-Escrow*).
+- **Onboarding y reconexión sin fricción Web3 (`Passkeys` + OpenZeppelin Smart Accounts `C...`):** WebAuthn `secp256r1` nativo, **Safe Lazy Deploy** (`0` transacciones al registrarse), reconexión en 1 único prompt WebAuthn (incluso con almacenamiento local vacío) manteniendo `verifyWalletBirth`, Passkey de respaldo (`ContextRule 1+`), revocación on-chain, copia accesible de dirección en 1 clic y verificación directa contra Soroban RPC (`getLedgerEntries`).
+- **Operación de baja fricción y transferencias patrocinadas seguras (`v0.3.6`):** Eliminación de modales `0 USDC` redundantes en check-in y evidencias (`-33%` de modales medidos en Demo Guiada) conservando firmas `require_auth()`, monto protegido visible en disputas, pre-verificación de elegibilidad antes de firmar (`0` prompts desperdiciados), resumen financiero obligatorio e idempotencia por `tx_hash` para transferencias patrocinadas de `USDC` tanto del prestador como de saldo sobrante del contratante.
+- **Patrocinio de gas (`0 XLM` para el usuario) y protección económica `Pool A/B/C`:** Integración con **OpenZeppelin Relayer Channels**, failover determinístico `FeeBump`, despliegue en 1 transacción vía **Factory oficial TW V2**, aprobación y liberación en 1 firma (`approve_and_release_milestones`), árbitros externos opcionales (`C...` o `G...`) y reserva protegida `Pool C` (*Never-Strand-Funded-Escrow*).
 - **Motor multisectorial internacional y Demo Guiada de 3 roles (`BUG-FO-001`):**
   - **6 Smart Brief Templates** sobre un único motor de `2..5` hitos (Fotografía de eventos, Desarrollo de software, Servicios técnicos y domiciliarios, Producción audiovisual, Fabricación personalizada y Alcance abierto), originación bidireccional, prórrogas bilaterales off-chain y cancelación segura pre-fondeo.
-  - **Internacionalización `ES/EN`** completa y **8 monedas referenciales en vivo** vía **Reflector (`SEP-40`)** (`CLP, USD, EUR, ARS, BRL, MXN, COP, PEN`), más `KoyweRampAdapter` desacoplado detrás de `RampPort`.
-  - **Demo Guiada aislada por sesión con 3 roles (`Contratante`, `Prestador` y `Árbitro`)** exclusivamente con fines demostrativos sobre Stellar Testnet (`0%` comisión propia de TRAMA), permitiendo experimentar devolución total, pago total y distribución parcial verificables on-chain mediante `resolve_dispute`.
+  - **Internacionalización `ES/EN`** completa, divulgación progresiva (**Modo Simple** predeterminado y **Modo Avanzado `Auditoría · Web3`** vía `?view=advanced`), accesibilidad WCAG 2.1 AA y **8 monedas referenciales en vivo** vía **Reflector (`SEP-40`)** (`CLP, USD, EUR, ARS, BRL, MXN, COP, PEN`), más `KoyweRampAdapter` desacoplado detrás de `RampPort`.
+  - **Demo Guiada aislada por sesión con 3 roles (`Contratante`, `Prestador` y `Árbitro`)** exclusivamente con fines demostrativos sobre Stellar Testnet (`0%` comisión propia de TRAMA), junto con **Comprobantes Digitales Verificables (`PDF / JSON`)** sin PII.
+
+---
+
+## Etapa 2.5 (Post-Full Orbit — Evolución de Producto y Operación `v0.4.x`, No Implementada en `v0.3.6`)
+
+1. **Evolución de la Smart Account hacia una experiencia de cuenta digital cotidiana:** Presentar el saldo, movimientos y controles de la cuenta `C...` con claridad financiera para personas sin experiencia cripto, manteniendo intacta su naturaleza 100% no custodial.
+2. **Renombrar «Retirar USDC» por «Enviar USDC» (*Send USDC*):** Clarificar que la transferencia directa `USDC_SAC.transfer` envía dólares digitales `USDC` hacia otra cuenta Stellar personal (`C...` o `G...`), diferenciándola conceptualmente de una salida bancaria fiduciaria (*off-ramp*).
+3. **Recibir `USDC` mediante dirección y código QR:** Incorporar una vista dedicada de recepción con dirección `C...` copiable, código QR estándar y recordatorio claro sobre la red Stellar.
+4. **Reutilizar saldos disponibles para futuros acuerdos:** Permitir que prestadores y contratantes financien nuevos acuerdos reutilizando directamente el saldo `USDC` ya disponible en su cuenta TRAMA, con flujo guiado de recarga únicamente por la diferencia faltante.
+5. **Historial claro de movimientos de la cuenta:** Consolidar entradas por liberación de hitos, depósitos recibidos, fondeos de acuerdos, reembolsos arbitrales y envíos salientes de `USDC` con enlaces auditables opcionales.
+6. **Reducción segura de solicitudes de firma reiteradas (`P0.1`):** Incorporar sesiones autenticadas `HttpOnly` de corta duración para lecturas privadas y acciones off-chain de bajo riesgo (revelar PIN/QR propio, abrir enlace privado de entrega o responder prórrogas), manteniendo siempre firma Passkey expresa en todo movimiento o compromiso de fondos.
+7. **Evaluación de autorizaciones agrupadas y *Session Keys* con alcance limitado:** Evaluar empíricamente agrupación de aceptación + fondeo, liberación multi-hito (`Vec<u32>`) y reglas `ContextRule` / *Session Keys* temporales estrictamente acotadas por contrato, función y expiración (`valid_until`), revocables en cualquier momento y sin otorgar jamás facultades unilaterales al backend o Relayer.
+8. **Activación futura de Koywe para conversión fiduciaria (`RampPort`):** Habilitar cotizaciones ejecutables y liquidación local (`CLP` y corredores LatAm ↔ `USDC` Stellar) una vez disponibles credenciales Sandbox/producción de partner y validada la conciliación con cuentas `C...`.
+9. **Pilotos con usuarios independientes y preparación integral para Mainnet:** Ejecutar sesiones externas independientes (perfiles Stellar y no-Web3), completar matriz física pendiente (`iOS` y doble autenticador físico `F6`), validar costos comerciales de Relayer en Mainnet, auditoría externa del SDK cliente y encuadre legal antes de habilitar dinero real.
 
 ---
 

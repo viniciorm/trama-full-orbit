@@ -42,12 +42,13 @@ docker-data/
 minio-data/
 postgres-data/
 
-# Testing, Playwright & Local Audiovisual Raw Captures
+# Testing, Playwright & Local Audiovisual / Judge Export Packages
 test-results/
 playwright-report/
 blob-report/
 playwright/.cache/
 TRAMA-Video-Demo/
+TRAMA-Judge-Review-Pack-v0.3.6/
 
 # Logs & OS / IDE files
 npm-debug.log*

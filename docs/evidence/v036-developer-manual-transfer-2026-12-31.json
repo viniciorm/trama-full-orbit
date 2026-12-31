@@ -1,0 +1,27 @@
+{
+  "network": "Stellar Testnet",
+  "release": "v0.3.6-full-orbit",
+  "evidenceCategory": "Category 3 — Developer Manual Validation on Public Deployment",
+  "date": "2026-12-31",
+  "observedAtUtc": "2026-12-31T21:08:07Z",
+  "transaction": {
+    "hash": "2c03124094e201d425fbf519be912810522e53ee40103c9df38ab40d1c23e51e",
+    "successful": true,
+    "ledger": 6545525,
+    "isFeeBumpSponsored": true,
+    "feeChargedStroops": "13079",
+    "feeChargedXlm": "0.0013079",
+    "maxFeeBidStroops": "18175",
+    "feeSponsorAccount": "GCNJB6V5YIODDSSCWXZ2VOKMRPRVZ2V723RRQS6STXE6NWTGVOJY35CN",
+    "tokenContract": "CBIELTK6YBZJU5UP2WWQEUCYKLPU6AUNZ2BQ4WWFEIE3USCIHMXQDAMA",
+    "functionName": "transfer",
+    "fromSmartAccount": "CA7BUH2ITW3P6SXRWAUBASNRAJYJNF2ZF4CHOMLEHDVAMMIOOVU7E3TQ",
+    "toAccount": "GCXLSIPDEFUVOXEMXXHYWAT3NXU5H5CEHWXBP74BMJ45XT7H7OEZ642D",
+    "amountStroops": "2500000",
+    "amountUsdc": "0.2500000",
+    "authCredentialsType": "sorobanCredentialsAddressV2",
+    "horizonUrl": "https://horizon-testnet.stellar.org/transactions/2c03124094e201d425fbf519be912810522e53ee40103c9df38ab40d1c23e51e",
+    "stellarExpertUrl": "https://stellar.expert/explorer/testnet/tx/2c03124094e201d425fbf519be912810522e53ee40103c9df38ab40d1c23e51e"
+  },
+  "methodologicalBoundary": "Recorded strictly as developer manual validation on the public TRAMA Full Orbit deployment (https://trama-full-orbit.vercel.app/). Specific physical authenticator hardware mechanisms, per-action biometric prompt counts, and independent external user studies are not claimed where not separately documented. Testnet USDC has zero real monetary value."
+}

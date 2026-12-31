@@ -6,7 +6,7 @@ All notable technical, UX, security, and verification milestones of **TRAMA Full
 
 ---
 
-## `v0.3.6-full-orbit` — 2026-12-30 *(Authorization Friction Reduction & Gasless Withdrawal Hardening)*
+## [`v0.3.6-full-orbit`](https://github.com/viniciorm/trama-full-orbit/releases/tag/v0.3.6-full-orbit) — 2026-12-31 *(Official Competitive Release — Authorization Friction Reduction & Gasless Transfer Hardening)*
 
 ### Highlights (`P0.2` & Scoped `P0.3` — Zero Schema Migrations, Zero Contract Changes)
 - **Non-Financial Evidence Step Streamlining (`P0.2`):**
@@ -26,7 +26,8 @@ All notable technical, UX, security, and verification milestones of **TRAMA Full
 - **Quality & Verifiable Stellar Testnet Artifacts (`v0.3.6`):**
   - **`22/22` Vitest suites passed (`95/95` deterministic offline-safe tests)** · `0` TypeScript errors · `0` Git hygiene findings.
   - **Programmatic Virtual WebAuthn Live Stellar Testnet E2E** *(explicitly distinguished from physical hardware authenticator tests)*: [`CDKWUUAY47R5KPCACM7XBFSD4OZAN4VVK4B7P7RWZDKCGNKNFXUIFJYH`](https://viewer.trustlesswork.com/testnet/v2/CDKWUUAY47R5KPCACM7XBFSD4OZAN4VVK4B7P7RWZDKCGNKNFXUIFJYH) — Client leftover `0.50 USDC` gasless withdrawal ([TX `6ddc56fd...`](https://stellar.expert/explorer/testnet/tx/6ddc56fd2aea84670569ced0cd1c7a4c9818f27ea4132bc33b050cd95e26f7b2), `0.0013003 XLM` net sponsored fee), Provider payout `0.25 USDC` gasless withdrawal ([TX `b1b28d7d...`](https://stellar.expert/explorer/testnet/tx/b1b28d7da0b2441c6db7fe7027b752a5fe5d9ef596432570ef530310e03f5693)), and 1-prompt empty-storage second-device reconnection against live Soroban Testnet RPC ([`docs/evidence/v036-auth-ux-testnet-withdrawals-and-reconnect.json`](./docs/evidence/v036-auth-ux-testnet-withdrawals-and-reconnect.json)).
-  - **Measured Browser 3-Role Guided Demo (`0%` TRAMA Fee, `21` clicks, `4` Pre-Sign modals, `7` receipts):** [`CBZU6ODPHUIK5KBSUJGAJ6NRECY6BPQA3KF7ZVYV6OQM3Q2D2N6KTK64`](https://viewer.trustlesswork.com/testnet/v2/CBZU6ODPHUIK5KBSUJGAJ6NRECY6BPQA3KF7ZVYV6OQM3Q2D2N6KTK64) ([Resolve TX `a90cfb91...`](https://stellar.expert/explorer/testnet/tx/a90cfb91685c770bbd59f7329214748f9812814c497fdd8843ad91fb7e362e61)).
+  - **Developer Manual Public Deployment Validation (`31 Dec 2026`):** Confirmed `0.2500000 USDC` gasless `USDC_SAC.transfer` on Stellar Testnet from Smart Account `CA7BUH2ITW3P6SXRWAUBASNRAJYJNF2ZF4CHOMLEHDVAMMIOOVU7E3TQ` (`sorobanCredentialsAddressV2`, `0.0013079 XLM` sponsored fee, Ledger `#6545525`) — [Horizon TX `2c031240...`](https://horizon-testnet.stellar.org/transactions/2c03124094e201d425fbf519be912810522e53ee40103c9df38ab40d1c23e51e) · [Stellar Expert](https://stellar.expert/explorer/testnet/tx/2c03124094e201d425fbf519be912810522e53ee40103c9df38ab40d1c23e51e) ([`docs/evidence/v036-developer-manual-transfer-2026-12-31.json`](./docs/evidence/v036-developer-manual-transfer-2026-12-31.json); recorded strictly as developer manual validation without claiming undocumented hardware specifics or external user studies).
+  - **Public Production 3-Role Guided Demo Smoke Test (`0%` TRAMA Fee, `7` receipts, `0.00 USDC` final escrow balance):** [`CAVMBXGR34422RDQ7E6BSYSOJCLR7YSWYTHF2SLOJSXCEKNIMEHCCSA2`](https://viewer.trustlesswork.com/testnet/v2/CAVMBXGR34422RDQ7E6BSYSOJCLR7YSWYTHF2SLOJSXCEKNIMEHCCSA2) ([Resolve TX `858cfd2e...`](https://stellar.expert/explorer/testnet/tx/858cfd2e4e3d814a46cc8a570d1a1643c82bf7b83e6e9e5e2a0a80872b45073a)) alongside local measured cycle [`CBZU6ODPHUIK5KBSUJGAJ6NRECY6BPQA3KF7ZVYV6OQM3Q2D2N6KTK64`](https://viewer.trustlesswork.com/testnet/v2/CBZU6ODPHUIK5KBSUJGAJ6NRECY6BPQA3KF7ZVYV6OQM3Q2D2N6KTK64).
 
 ---
 
